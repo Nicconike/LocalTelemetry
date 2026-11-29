@@ -5,7 +5,7 @@
  * and updating docs/.vitepress/versions.mjs before VitePress builds.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, copyFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -272,24 +272,17 @@ function cleanStaleVersionDirs(activeTags) {
     }
 }
 
-function main() {
-    const args = process.argv.slice(2);
-    const force = args.includes('--force');
-    const isDev = args.includes('--dev');
-    const tagArgIndex = args.indexOf('--tag');
-    const extraTag = tagArgIndex !== -1 && args[tagArgIndex + 1] ? args[tagArgIndex + 1] : process.env.RELEASE_TAG;
-
-    if (isDev) {
-        console.log('[build-versions] Dev mode: skipping past version extractions.');
-        cleanStaleVersionDirs([]);
-        updateVersionsFile([]);
-        console.log('[build-versions] Version check complete. Ready for VitePress.');
-        return;
+function ensureMermaidBundle() {
+    const mermaidOut = join(docsDir, 'public', 'mermaid.min.js');
+    if (!existsSync(mermaidOut)) {
+        const mermaidSource = join(docsDir, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js');
+        if (existsSync(mermaidSource)) {
+            copyFileSync(mermaidSource, mermaidOut);
+        }
     }
+}
 
-    console.log(`[build-versions] Scanning for release tags >= v${MIN_VERSION}...`);
-    const validTags = getValidReleaseTags(true);
-
+function resolveTagsToBuild(validTags, extraTag) {
     if (extraTag) {
         const normalizedTag = extraTag.startsWith('v') ? extraTag : `v${extraTag}`;
         if (compareSemVer(normalizedTag, MIN_VERSION) >= 0 && !validTags.includes(normalizedTag)) {
@@ -299,13 +292,9 @@ function main() {
     }
 
     if (validTags.length === 0) {
-        console.log(`[build-versions] No release tags >= v${MIN_VERSION} found yet. Serving Latest docs only.`);
-        cleanStaleVersionDirs([]);
-        updateVersionsFile([]);
-        return;
+        return [];
     }
 
-    // Build newest tag and latest stable release
     const latestStable = validTags.find((t) => !parseSemVer(t)?.prereleaseType);
     const tagsToBuild = [];
     if (validTags[0]) {
@@ -314,22 +303,49 @@ function main() {
     if (latestStable && !tagsToBuild.includes(latestStable)) {
         tagsToBuild.push(latestStable);
     }
-    console.log(`[build-versions] Release versions detected: ${tagsToBuild.join(', ')}`);
+    return tagsToBuild;
+}
 
+function extractAllDocs(tagsToBuild, force) {
     cleanStaleVersionDirs(tagsToBuild);
-
     const successfullyExtracted = [];
     for (const tag of tagsToBuild) {
-        const ok = extractDocsFromTag(tag, force);
-        if (ok) {
+        if (extractDocsFromTag(tag, force)) {
             successfullyExtracted.push(tag);
         } else {
             console.warn(`[build-versions] Warning: Could not extract docs from tag ${tag}`);
         }
     }
-
-    updateVersionsFile(successfullyExtracted);
-    console.log(`[build-versions] Version check complete. Ready for VitePress.`);
+    return successfullyExtracted;
 }
 
-main();
+ensureMermaidBundle();
+
+const args = process.argv.slice(2);
+const force = args.includes('--force');
+const isDev = args.includes('--dev');
+const tagArgIndex = args.indexOf('--tag');
+const extraTag = tagArgIndex !== -1 && args[tagArgIndex + 1] ? args[tagArgIndex + 1] : process.env.RELEASE_TAG;
+
+if (isDev) {
+    console.log('[build-versions] Dev mode: skipping past version extractions.');
+    if (!existsSync(versionsFile)) {
+        updateVersionsFile([]);
+    }
+    console.log('[build-versions] Version check complete. Ready for VitePress.');
+} else {
+    console.log(`[build-versions] Scanning for release tags >= v${MIN_VERSION}...`);
+    const validTags = getValidReleaseTags(true);
+    const tagsToBuild = resolveTagsToBuild(validTags, extraTag);
+
+    if (tagsToBuild.length === 0) {
+        console.log(`[build-versions] No release tags >= v${MIN_VERSION} found yet. Serving Latest docs only.`);
+        cleanStaleVersionDirs([]);
+        updateVersionsFile([]);
+    } else {
+        console.log(`[build-versions] Release versions detected: ${tagsToBuild.join(', ')}`);
+        const successfullyExtracted = extractAllDocs(tagsToBuild, force);
+        updateVersionsFile(successfullyExtracted);
+        console.log('[build-versions] Version check complete. Ready for VitePress.');
+    }
+}

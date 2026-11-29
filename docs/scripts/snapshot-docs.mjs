@@ -6,11 +6,6 @@
  * Usage:
  *   node scripts/snapshot-docs.mjs <version> [--force] [--dry-run]
  *   node scripts/snapshot-docs.mjs --remove <version> [--force] [--dry-run]
- *
- * Examples:
- *   node scripts/snapshot-docs.mjs 1.0.0-rc.1
- *   node scripts/snapshot-docs.mjs v1.0.0-rc.1
- *   node scripts/snapshot-docs.mjs --remove 1.0.0-rc.1
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync, statSync } from 'node:fs';

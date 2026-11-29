@@ -4,84 +4,94 @@ This page details the architectural design of the C# backend powering **LocalTel
 
 ## :layers: Core Architecture (LocalTelemetry.Core)
 
-`LocalTelemetry.Core` is built as a pure C# .NET 10 class library with zero UI dependencies, allowing hardware monitoring logic to remain completely decoupled, fast, and testable.
+`LocalTelemetry.Core` is built as a pure .NET 10 class library with zero UI dependencies, keeping hardware monitoring logic fast, testable, and isolated.
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}, 'flowchart': {'nodeSpacing': 35, 'rankSpacing': 42, 'curve': 'basis'}}}%%
+%%{init: {'theme': 'dark', 'themeVariables': {'fontFamily': 'Inter, system-ui, sans-serif', 'fontSize': '13px'}, 'flowchart': {'htmlLabels': true, 'nodeSpacing': 24, 'rankSpacing': 34, 'padding': 16, 'curve': 'basis'}}}%%
 flowchart TD
-    %% 1. HARDWARE SENSING & OS EVENT LAYER
-    subgraph Drivers["1. Hardware Sensing & OS Lifecycle Layer"]
-        direction TB
-        subgraph DriverRow[" "]
-            direction LR
-            PawnIO{{"<b>PawnIO Driver</b><br/>(CPU MSRs & SMU)"}}
-            GPUApis{{"<b>GPU APIs</b><br/>(NVML • ADL • IGCL • WDDM)"}}
-            WinCounters{{"<b>Windows Subsystems</b><br/>(Disk • Net • Bat)"}}
-        end
-        LifecycleMgr[["<b>HardwareLifecycleManager.cs</b><br/>OS Power • Display • PnP Events"]]
+    %% 1. HARDWARE DRIVERS & OS SENSING
+    subgraph Drivers["Hardware Drivers & OS Sensing"]
+        PawnIO["<b>PawnIO Driver</b><br/>CPU MSRs & SMU Registers"]
+        GPUApis["<b>GPU Vendor APIs</b><br/>NVML • ADL • IGCL • WDDM"]
+        WinSensors["<b>Windows Subsystems</b><br/>Storage • Network • Battery"]
+        OSEvents["<b>OS System Events</b><br/>Power State • Display PnP"]
     end
 
-    %% 2. CORE ENGINE
-    subgraph CoreEngine["2. LocalTelemetry.Core Engine (.NET 10)"]
-        direction TB
-        HWCoordinator[["<b>HardwareMonitor.cs</b><br/>Sensor Polling Coordinator"]]
+    %% 2. CORE TELEMETRY ENGINE
+    subgraph CoreEngine["LocalTelemetry.Core Engine (.NET 10)"]
+        LifecycleMgr["<b>HardwareLifecycleManager.cs</b><br/>Power & Display Lifecycle"]
+        HWCoordinator["<b>HardwareMonitor.cs</b><br/>Sensor Polling Coordinator"]
 
-        HWCoordinator -->|"Polls specs"| HWInventory[["<b>HardwareInventory.cs</b>"]]
-        HWCoordinator -->|"Reads config"| AppConfig[["<b>AppSettings.cs</b>"]]
-        HWCoordinator -->|"Polls network"| TrafficStore[["<b>TrafficHistoryStore.cs</b>"]]
+        HWInventory["<b>HardwareInventory.cs</b><br/>Hardware Fingerprinting"]
+        AppConfig["<b>AppSettings.cs</b><br/>Configuration Engine"]
+        TrafficStore["<b>TrafficHistoryStore.cs</b><br/>Bandwidth History Store"]
 
-        HWInventory <--> StateCache[("hardware_state.json")]
-        AppConfig <--> ConfigFile[("settings.json")]
-        TrafficStore <--> TrafficFile[("internet_usage.jsonl")]
+        StateCache[("hardware_state.json")]
+        ConfigFile[("settings.json")]
+        TrafficFile[("internet_usage.jsonl")]
 
-        HWInventory ==>|"Hardware specs"| Snapshot[["<b>TelemetrySnapshot</b><br/>Immutable Data Records"]]
-        ConfigFile ==>|"Active settings"| Snapshot
-        TrafficStore ==>|"Bandwidth usage"| Snapshot
+        Snapshot["<b>TelemetrySnapshot</b><br/>Immutable Telemetry Record"]
+
+        HWInventory <--> StateCache
+        AppConfig <--> ConfigFile
+        TrafficStore <--> TrafficFile
+
+        LifecycleMgr -->|"Lifecycle triggers"| HWCoordinator
+        HWCoordinator -->|"Queries specs"| HWInventory
+        HWCoordinator -->|"Reads config"| AppConfig
+        HWCoordinator -->|"Updates metrics"| TrafficStore
+        HWCoordinator ==>|"Builds snapshot"| Snapshot
     end
 
-    %% 3. HOST APP & IPC
-    subgraph HostApp["3. LocalTelemetry.App (WPF) & IPC"]
-        direction TB
-        AppLifecycle(["<b>App.xaml.cs</b><br/>DI Host Container & App Lifecycle"])
+    %% 3. HOST APPLICATION & UI SUBSYSTEM
+    subgraph HostApp["LocalTelemetry.App (WPF) & IPC"]
+        AppLifecycle["<b>App.xaml.cs</b><br/>DI Host & Event Dispatcher"]
 
-        OverlayMgr[["<b>TaskbarOverlayManager.cs</b><br/>Multi-Monitor Coordinator"]]
-        Overlay["<b>TaskbarOverlay.cs</b><br/>GDI+ Taskbar HWND"]
+        OverlayMgr["<b>TaskbarOverlayManager.cs</b><br/>Multi-Monitor Coordinator"]
+        Alerts["<b>AlertService.cs</b><br/>Threshold Monitor"]
+        SettingsWnd["<b>SettingsShell</b><br/>WebView2 Window"]
+
+        Overlay["<b>TaskbarOverlay.cs</b><br/>GDI+ Taskbar Band"]
         Tray["<b>TrayIconManager.cs</b><br/>NotifyIcon Tooltip"]
-        SettingsWnd(["<b>SettingsShell</b><br/>WebView2 Window"])
-        Alerts[["<b>AlertService.cs</b><br/>Threshold Monitor"]]
-        UpdateChecker[["<b>UpdateCheckService.cs</b><br/>GitHub Releases Client"]]
+        Notifier["<b>LocalTelemetry.Notifier</b><br/>Named Pipe Toasts"]
+        SvelteUI["<b>Svelte 5 Settings UI</b><br/>TypeScript & Runes"]
+        UpdateChecker["<b>UpdateCheckService.cs</b><br/>Release Client"]
+        GitHubAPI["<b>GitHub Releases API</b><br/>Version Endpoint"]
 
-        AppLifecycle ==>|"Updates"| OverlayMgr
-        OverlayMgr -->|"Manages"| Overlay
-        AppLifecycle ==>|"Updates"| Tray
-        AppLifecycle -.->|"Opens"| SettingsWnd
-        AppLifecycle ==>|"Evaluates"| Alerts
-        AppLifecycle ==>|"Checks"| UpdateChecker
+        AppLifecycle ==>|"Updates display"| OverlayMgr
+        AppLifecycle ==>|"Evaluates alerts"| Alerts
+        AppLifecycle -.->|"Hosts UI"| SettingsWnd
+        AppLifecycle ==>|"Checks version"| UpdateChecker
 
-        SettingsWnd <-->|"WebMessages"| SvelteUI(["<b>Svelte 5 Settings UI</b><br/>TypeScript & Runes"])
-        Alerts -->|"Named Pipe"| Notifier(["<b>LocalTelemetry.Notifier</b><br/>Named Pipe Toasts"])
-        UpdateChecker -->|"HTTPS API"| GitHubAPI[("GitHub Releases API")]
+        OverlayMgr --> Overlay
+        OverlayMgr -.-> Tray
+        Alerts -->|"Named Pipe"| Notifier
+        SettingsWnd <-->|"WebMessage"| SvelteUI
+        UpdateChecker -->|"HTTPS"| GitHubAPI
     end
 
-    PawnIO --> HWCoordinator
-    GPUApis --> HWCoordinator
-    WinCounters --> HWCoordinator
-    LifecycleMgr -->|"Power & display triggers"| HWCoordinator
+    %% INTER-LAYER DATA FLOWS
+    PawnIO -->|"CPU telemetry"| HWCoordinator
+    GPUApis -->|"GPU telemetry"| HWCoordinator
+    WinSensors -->|"Disk & net telemetry"| HWCoordinator
+    OSEvents -->|"OS notifications"| LifecycleMgr
 
-    Snapshot ==>|"SnapshotReady"| AppLifecycle
+    LifecycleMgr -.->|"Topology change"| AppLifecycle
+    Snapshot ==>|"SnapshotReady(snap)"| AppLifecycle
 
-    style DriverRow fill:none,stroke:none
-
-    class PawnIO,GPUApis,WinCounters driverNode
-    class LifecycleMgr,HWCoordinator,Snapshot,HWInventory,TrafficStore,AppConfig coreNode
+    %% STYLING & CLASSES
+    class PawnIO,GPUApis,WinSensors,OSEvents driverNode
+    class HWCoordinator,LifecycleMgr,HWInventory,AppConfig,TrafficStore coreNode
+    class Snapshot modelNode
     class StateCache,TrafficFile,ConfigFile,GitHubAPI dataNode
     class AppLifecycle,SettingsWnd,UpdateChecker appNode
-    class Overlay,Tray,Alerts shellNode
+    class Overlay,Tray,Alerts,OverlayMgr shellNode
     class Notifier notifierNode
     class SvelteUI uiNode
 
     classDef driverNode fill:#0a192f,stroke:#38bdf8,stroke-width:2px,color:#e0f2fe
     classDef coreNode fill:#1e1b4b,stroke:#6366f1,stroke-width:2px,color:#ffffff
+    classDef modelNode fill:#312e81,stroke:#818cf8,stroke-width:2px,color:#f5f3ff
     classDef dataNode fill:#271803,stroke:#f59e0b,stroke-width:2px,color:#fef3c7
     classDef appNode fill:#0c2b4d,stroke:#3b82f6,stroke-width:2px,color:#ffffff
     classDef shellNode fill:#062d1f,stroke:#10b981,stroke-width:2px,color:#ecfdf5
@@ -89,121 +99,63 @@ flowchart TD
     classDef uiNode fill:#3b1406,stroke:#f97316,stroke-width:2px,color:#ffedd5
 ```
 
-### :sliders-horizontal: AppSettings (Configuration Engine)
+---
 
-- Manages user preferences saved in `settings.json`.
-- Uses `InitPaths(exeDir)` to inspect for an `app.mode` marker file:
-  - If `app.mode` exists (installed mode), data directories point to `%LOCALAPPDATA%\LocalTelemetry`.
-  - If absent (portable mode), configuration and log files are stored directly alongside `LocalTelemetry.exe`.
-- Implements schema migration (`MigrateConfig`) to cleanly upgrade older settings schemas without losing user preferences.
-- Persists configuration to `settings.json`, protecting against corruption via automatic `.corrupt` backup creation and graceful fallback to defaults on load failure.
+## :sliders-horizontal: Configuration Engine (`AppSettings`)
 
-### :activity: HardwareMonitor (Telemetry Polling Coordinator)
+`AppSettings.cs` manages user preferences with atomic file persistence:
 
-- The central engine coordinating all sensor polling loops on a background worker timer (configured via `AppSettings.Monitoring.PollIntervalMs`, minimum `1000 ms`).
-- Subscribes to `HardwareLifecycleManager` events for power transitions, display changes, and network topology shifts.
-- Queries specialized hardware readers on each tick:
-  - `IntelMsrReader.cs` & `AmdMsrReader.cs` (via `PawnIo` kernel driver for temperature, clock frequency, and RAPL package power).
-  - `IntelPowerGadget.cs` (fallback driver for Intel core temperature and package wattage).
-  - `NvGpuMonitor.cs` (NVIDIA NVML P/Invoke bindings).
-  - `AmdGpuMonitor.cs` (AMD ADL P/Invoke bindings).
-  - `IntelGpuMonitor.cs` (Intel IGCL / ControlLib bindings).
-  - `WddmGpuMonitor.cs` (Windows WDDM GPU performance counters via `D3DKMTQueryStatistics`).
-  - `System.Diagnostics.PerformanceCounter` (Windows `PhysicalDisk` read/write bytes per second).
-  - `NetworkInterface.GetIPv4Statistics()` (Per-tick throughput delta calculation on the active physical network adapter).
-  - Battery charge & discharge wattage via WMI `root\wmi:BatteryStatus` and `GetSystemPowerStatus`.
-- Produces immutable `TelemetrySnapshot` records dispatched via `SnapshotReady` on every refresh tick.
+- **Path Initialization**: Detects `app.mode` marker file at startup.
+  - If `app.mode` exists (installer mode), data routes to `%LOCALAPPDATA%\LocalTelemetry`.
+  - If absent (portable mode), data routes to the executable directory.
+- **Atomic Commits**: Writes configuration updates to a temporary file before replacing `settings.json` to prevent partial write corruption.
+- **Schema Migration**: Automatically upgrades older configuration versions while preserving existing user preferences.
 
-### :refresh-cw: HardwareLifecycleManager (Dynamic OS & Hardware Lifecycle)
+### Atomic Persistence & Crash Resilience
 
-- Implemented in `HardwareLifecycleManager.cs`.
-- Listens to native Windows system events (`SystemEvents`) and network availability (`NetworkChange`):
-  - **Display & Graphics Resets (`DisplaySettingsChanged` / `WM_DISPLAYCHANGE`):** Debounced (3000 ms) and triggers dynamic refresh of WDDM GPU adapter state.
-  - **System Sleep (`PowerModes.Suspend`):** Immediately pauses the background polling timer to eliminate wakeups during standby.
-  - **System Resume (`PowerModes.Resume`):** Waits 3 seconds for hardware warm-up, executes `ResetGpuMonitors()` across NVML, WDDM, ADL, and IGCL backends, re-initializes network adapter counters, and resumes polling.
-  - **Network Topology Changes (`NetworkAddressChanged` / `NetworkAvailabilityChanged`):** Automatically detects adapter connections, disconnections, and IP address renewals.
-  - **PnP Device Changes (`WM_DEVICECHANGE`):** Refreshes storage drive mappings upon USB or NVMe disk hotplugging.
+To guarantee data integrity during sudden power failure, `AppSettings.Save()` uses a two-phase atomic write pattern:
 
-### :database: MetricSnapshot & TelemetrySnapshot (State Models)
+1. Serializes in-memory preferences to a temporary file (`settings.json.tmp`) using `System.Text.Json`.
+2. Flushes file buffers to disk storage.
+3. Swaps the temporary file into `settings.json` using atomic file replacement (`File.Replace` with fallback).
+4. If a failure occurs mid-write, the existing `settings.json` remains intact, avoiding corrupted configurations.
 
-- Represents the complete, immutable point-in-time state of all polled hardware sensors.
-- Contains normalized properties for CPU, GPU, RAM, Disk, Network, and Battery telemetry, ensuring UI consumers receive thread-safe, consistent snapshots with zero race conditions.
-- See the [C# Core API & Models Reference](reference/core-api.md) for complete property definitions.
+---
 
-### :fingerprint-pattern: HardwareInventory (Component Fingerprinting & Cache)
+## :vector-polygon: Hardware Coordinator (`HardwareMonitor`)
 
-- Implemented in `HardwareInventory.cs`.
-- On application launch, generates an SHA-256 system hardware fingerprint (combining motherboard serial, processor ID, GPU device IDs, RAM module serials, and disk hardware IDs).
-- Compares the fingerprint against `%LOCALAPPDATA%\LocalTelemetry\hardware_state.json`:
-  - If identical, emits a concise single-line confirmation in diagnostic logs, minimizing disk I/O and startup delay.
-  - If changed or on first launch, executes a comprehensive hardware discovery audit and updates the cached state file.
+`HardwareMonitor.cs` coordinates periodic polling across all hardware subsystems:
 
-### :hard-drive: DiskQuery & PhysicalDisk Performance Counters
+- Runs an asynchronous polling loop configured by `PollIntervalMs` (`1 s` to `5 s`).
+- Queries CPU registers, vendor GPU APIs, network adapter deltas, and storage performance counters.
+- Generates immutable `TelemetrySnapshot` records consumed by the taskbar overlay, tray tooltip, and alert service.
+- Halts inactive sensor loops when components are toggled off in Settings.
 
-- Rather than relying on fragile kernel drivers for storage, LocalTelemetry uses a hybrid approach:
-  - **I/O Rates**: Queried using high-performance Windows `PhysicalDisk` Performance Counters (`\PhysicalDisk(*)\Disk Read Bytes/sec` and `Disk Write Bytes/sec`), tracking both per-disk and system total throughput.
-  - **Drive Metadata**: Queried via `DiskQuery.cs` using Win32 storage IOCTLs (`IOCTL_STORAGE_QUERY_PROPERTY`, `IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS`) and WMI to resolve commercial drive capacities, vendor names, boot drive flags, and bus architectures (`NVMe`, `SATA`, `SCSI`).
+---
 
-### :network: WindowsNetworkUsageProvider & TrafficHistoryStore
+## :power: System Lifecycle Transitions (`HardwareLifecycleManager`)
 
-- Reads active network adapter traffic statistics and calculates bandwidth deltas.
-- Logs daily download, upload, and total usage to `internet_usage.jsonl` via `NetUsageLogger.cs`, `TrafficHistoryFile.cs`, and `TrafficHistoryStore.cs`.
-- Backfills historical bandwidth records from the Windows System Resource Usage Monitor (`SRUDB.dat`) database using the Extensible Storage Engine (ESE / `esent.dll`) via `WindowsNetworkUsageProvider.cs` and `EseNetworkUsageReader.cs`. Restores backups via `JsonlTrafficImporter.cs` and `DatImporter.cs`.
+`HardwareLifecycleManager.cs` listens for Windows power, display, and network topology events:
 
-### :palette: BrandColorDefaults (Hardware Palette Mapper)
+- **Power Resume**: Pauses polling during sleep and hibernations. When the system wakes, waits a 3-second stabilization delay before polling PCIe buses.
+- **Display Configuration Changes**: Re-initializes WDDM graphics handles and notifies `TaskbarOverlayManager` when resolution or monitor topology changes.
+- **Network Changes**: Refreshes interface lists and rebinds performance counters when network adapters connect or disconnect.
 
-- Maintains canonical brand color definitions and alias maps for hardware vendors across CPUs (Intel, AMD), GPUs (NVIDIA, AMD, Intel), RAM, Disks, Network Adapters, and Battery OEMs.
-- Automatically maps discovered system components to official brand hex palettes.
+---
 
-### :file-text: Log (Structured Diagnostics & Rotation Engine)
+## :fingerprint-pattern: Hardware Fingerprinting & Traffic Store
 
-- Zero-external-dependency static logging architecture located in `LocalTelemetry.Core.Diagnostics`:
-  - **System Diagnostics Stream (`logs/lt_system.log`)**: Always active. Captures application lifecycle sessions (`SessionStart`, `SessionEnd` with elapsed uptime), driver detection, and system exceptions.
-  - **Automatic Size Rotation**: Automatically rolls `lt_system.log` when it reaches 5 MB (`MaxSystemLogBytes = 5MB`), retaining up to 3 numbered archive files (`.1.log`, `.2.log`, `.3.log`).
-  - **Midnight Rollover**: Automatically inserts visual calendar separators at midnight (`-- DD-MM-YYYY --`) and smoothly rotates daily metric files.
-  - **Daily Metrics Stream (`logs/lt_DD-MM-YYYY.log`)**: Gated by user configuration (`EnableFileLogging` and per-category modes). Emits periodic sensor readings on each tick without blocking the UI.
-  - **Thread Safety**: Fully synchronized using non-reentrant private stream locks with automatic flushing (`AutoFlush = true`).
+- **`HardwareInventory.cs`**: Queries CPU specifications, memory modules, GPU adapters, and physical storage bus descriptors. Caches results in `hardware_state.json` to speed up subsequent launches.
+- **`TrafficHistoryStore.cs`**: Accumulates daily upload and download totals. Writes records to `internet_usage.jsonl` using JSON Lines format with automatic midnight date rollover.
 
-## :app-window: Application Host (LocalTelemetry.App)
+### Windows SRUM Forensic Importer (`EseNetworkUsageReader`)
 
-`LocalTelemetry.App` is a WPF application targeting .NET 10 Windows x64.
+LocalTelemetry includes a forensic backfill engine implemented in `EseNetworkUsageReader.cs` and `WindowsNetworkUsageProvider.cs`:
 
-### :terminal: Application Lifecycle & Dependency Injection
+- **Volume Shadow Copy Snapshot**: Windows locks the active System Resource Usage Monitor database (`C:\Windows\System32\sru\SRUDB.dat`). LocalTelemetry invokes `esentutl.exe /y /vss` to create a shadow copy in a temporary working folder.
+- **Extensible Storage Engine (ESE) Parsing**: Uses managed `Microsoft.Isam.Esent` Jet interop APIs to attach, mount, and scan table `{973F5D5C-1D90-4944-BE8E-24B94231A174}` (Network Data Usage).
+- **Date Aggregation & Deduplication**: Aggregates raw byte records into calendar-day buckets, discards loopback interfaces, and merges historical totals into `TrafficHistoryFile` without duplicating existing monitored days.
 
-- Application entry point implemented in [`App.xaml.cs`](https://github.com/Nicconike/LocalTelemetry/blob/master/src/LocalTelemetry.App/App.xaml.cs). Handles UAC elevation checks (`IsAdministrator()`), relaunching with `Verb = "runas"` and `--elevated` if unelevated.
-- Configures the Microsoft Dependency Injection container (`IServiceCollection`).
-- Subscribes to `HardwareMonitor.SnapshotReady` to dispatch immutable snapshots to `TaskbarOverlay`, `TrayIconManager`, `AlertService`, and `NetUsageLogger`.
-- Manages the process lifecycle of `HardwareMonitor`, `TaskbarOverlay`, `TrayIconManager`, `NotificationClient`, and child daemon `LocalTelemetry.Notifier.exe`.
-
-### :bell: AlertService (Threshold Evaluation & Notifications)
-
-- Evaluates live `TelemetrySnapshot` values against threshold limits defined in `AppSettings.Alerts`.
-- Applies anti-spike duration filtering (`SustainedSecs`) to suppress momentary boost spikes.
-- Implements 10°C thermal normalization hysteresis (and 2-unit non-thermal hysteresis) to eliminate notification flapping.
-- Controls persistent warning color states (`SetAlertActive`) and transient flashing commands in `TaskbarOverlay`.
-- Dispatches toast notification commands to `NotificationClient.cs` to trigger `LocalTelemetry.Notifier.exe` over Named Pipe IPC.
-- Writes structured breach (`[WARNING]`) and recovery (`[INFO]`) audit logs to disk.
-
-### :layout-dashboard: SettingsShell (WebView2 Host Window)
-
-- WPF host window managing the Microsoft WebView2 control (`Microsoft.Web.WebView2.Wpf`).
-- Binds Svelte 5 frontend build assets (`wwwroot/index.html`) using local virtual folder mapping (`localtelemetry.settings`).
-- Implements bidirectional JSON messaging between C# and Svelte via `WebMessageReceived` handlers.
-- See the [WebView2 IPC Protocol Reference](reference/ipc-protocol.md) for full message catalogs.
-
-### :refresh-cw: UpdateCheckService (GitHub Releases Client)
-
-- Implemented in `UpdateCheckService.cs`.
-- Periodically checks the GitHub Releases API based on configured frequency (`weekly`, `monthly`, or `manual`).
-- Parses semantic version strings using a SemVer 2.0 parser that compares major, minor, patch, and pre-release identifiers (`-rc`, `-beta`, `-alpha`).
-- Dispatches `updateCheckResult` WebMessages to the Svelte 5 frontend with changelogs and direct download URLs.
-
-## :refresh-cw: Tiered Polling Dynamics & Zero-Allocation Pipeline
-
-LocalTelemetry maintains a minimal CPU (< 0.1%) and memory footprint (~10–15 MB RAM in background mode, ~10–20 MB with the Settings window open via active working set trimming):
-
-- **Tiered Polling Architecture**: Dynamic rate counters (CPU %, GPU %, RAM %, Network RX/TX, and Disk MB/s) sample on your configured polling interval (minimum 1000 ms). Physical sensors with high thermal mass and PCIe bus implications (Storage Disk SMART temperatures) update on an adaptive 2-second thermal cadence (`Math.Max(2000, PollIntervalMs)`), eliminating bus wakeups on idle storage drives.
-- **Working Set Optimization**: Calls `EmptyWorkingSet()` upon WebView2 navigation and window close, releasing unreferenced pages immediately.
-- **Fixed-Size Buffers**: Fixed-size reusable byte and string buffers for register and IOCTL reading.
-- **Unmanaged GDI+ Buffering**: Double-buffered GDI+ drawing cached directly in unmanaged memory.
-- **Worker Thread Execution**: Telemetry timer ticks run on background worker threads without dispatching to the UI thread unless an overlay render tick is due.
+::: tip API Specifications
+For complete C# class signatures, method parameters, and event contracts, see the [C# Core API Reference](./reference/core-api.md).
+:::

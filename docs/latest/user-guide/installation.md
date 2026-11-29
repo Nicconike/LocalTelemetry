@@ -1,23 +1,23 @@
 # :list-checks: Installation & Requirements
 
-This page details system requirements, installation methods, administrative driver permissions, update procedures, and clean uninstallation for **LocalTelemetry**.
+This page details system requirements, installation methods, administrative permissions, updates, and uninstallation for **LocalTelemetry**.
 
 ## :laptop-minimal-check: System Requirements
 
-| Requirement          | Minimum Specification                                                                                                                                               | Recommended Specification                                                                                                     |
-| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------- |
-| **Operating System** | [**Windows 10**](https://learn.microsoft.com/en-us/windows/release-health/release-information) (64-bit, v2004+ / build 19041)                                       | [**Windows 11**](https://www.microsoft.com/en-in/windows/windows-11-specifications?r=1) (64-bit, v22H2 or newer)              |
-| **Architecture**     | [**x86-64 / AMD64**](https://en.wikipedia.org/wiki/X86-64) ([x64 compatible](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/x64-architecture)) | [**x86-64 / AMD64**](https://en.wikipedia.org/wiki/X86-64) (Intel or AMD)                                                     |
-| **Permissions**      | **Administrator (UAC)** *(required for hardware sensor driver)*                                                                                                     | **Administrator (UAC)** *(silent boot via Task Scheduler)*                                                                    |
-| **System RAM**       | **2 GB** (Windows 10) / [**4 GB**](https://www.microsoft.com/en-in/windows/windows-11-specifications?r=1) (Windows 11)                                              | **8 GB or higher**                                                                                                            |
-| **App Footprint**    | **~15–20 MB RAM** (background taskbar monitoring) / **~40–60 MB** (Settings window active)                                          | **~15–20 MB RAM**                                                                                                             |
-| **Disk Space**       | **~30 MB** Initial footprint (**36 MB** installation folder + **~30 MB** WebView2 user cache)                                                                       | **70 MB+** (recommended for long-term traffic history & logs)                                                                 |
-| **.NET Runtime**     | [**Microsoft .NET 10 Desktop Runtime (x64)**](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe)                                                        | [**.NET 10 Desktop Runtime**](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe) *(Auto-downloaded by installer)* |
-| **UI Runtime**       | [**Microsoft Edge WebView2 Runtime**](https://go.microsoft.com/fwlink/p/?LinkId=2124703)                                                                            | [**WebView2 Runtime**](https://go.microsoft.com/fwlink/p/?LinkId=2124703) *(Pre-installed on Windows 11)*                     |
-| **Hardware Driver**  | [**PawnIO Kernel Driver**](https://github.com/namazso/PawnIO) *(bundled with app, ~3.4 MB)*                                                                         | **PawnIO Kernel Driver** *(installed automatically offline)*                                                                  |
+| Requirement | Minimum Specification | Recommended Specification |
+| :--- | :--- | :--- |
+| **Operating System** | Windows 10 (64-bit, v2004+ / build 19041) | Windows 11 (64-bit, v22H2 or newer) |
+| **Architecture** | x86-64 / AMD64 (Intel or AMD) | x86-64 / AMD64 |
+| **Permissions** | Administrator (required for hardware sensors) | Administrator (silent boot via Task Scheduler) |
+| **Memory (RAM)** | 2 GB (Windows 10) / 4 GB (Windows 11) | 8 GB or higher |
+| **App Footprint** | ~15–20 MB RAM (taskbar monitor only) | ~15–20 MB RAM |
+| **Disk Space** | ~35 MB install footprint | 70 MB+ (for traffic history and logs) |
+| **.NET Runtime** | Microsoft .NET 10 Desktop Runtime (x64) | .NET 10 Desktop Runtime (installed automatically) |
+| **UI Runtime** | Microsoft Edge WebView2 Runtime | WebView2 Runtime (pre-installed on Windows 11) |
+| **Sensor Driver** | PawnIO Kernel Driver (bundled) | PawnIO Kernel Driver (installed automatically) |
 
 > [!WARNING]
-> **Unsupported Architectures**: 32-bit (x86) Windows editions and ARM processors (such as Qualcomm Snapdragon X Elite, Snapdragon Plus, Surface Pro X, etc.) are **not supported**. Under 64-bit Windows, [kernel-mode drivers cannot run under emulation](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/x64-architecture) and must execute natively on x86-64 hardware.
+> 32-bit (x86) Windows editions and ARM processors (such as Snapdragon X Elite) are **not supported**. Kernel-mode drivers cannot run under emulation on Windows.
 
 ---
 
@@ -26,186 +26,138 @@ This page details system requirements, installation methods, administrative driv
 ### :sparkles: Method 1: Standard Inno Setup Installer (Recommended)
 
 1. Download `LocalTelemetrySetup.exe` from the latest [GitHub Releases](https://github.com/Nicconike/LocalTelemetry/releases).
-2. Run the installer executable (Windows will present a standard UAC prompt for Administrator rights).
-3. **Automatic .NET 10 Runtime Download**: Because .NET 10 is a modern runtime that is not pre-installed on most Windows PCs, the installer will automatically detect its absence, download the official **.NET 10 Desktop Runtime** from Microsoft (~55 MB), and install it silently in the background.
-4. Choose your preferred installation directory (Default: `C:\Program Files\LocalTelemetry`).
-5. Select your desired tasks:
-    - **Create a Start Menu shortcut**
-    - **Create a Desktop shortcut**
-    - **Run LocalTelemetry at Windows startup** (registers a Windows Task Scheduler job with elevated rights)
-6. Click **Install**:
-    - Application binaries and the uninstaller are installed to `C:\Program Files\LocalTelemetry` (**~36 MB** total, as reported in Windows *Installed apps*).
-    - The bundled **PawnIO** kernel sensor driver (~3.4 MB) is registered and started silently offline without external downloads.
-    - An `app.mode` marker file (`standard`) is created in the installation folder. LocalTelemetry detects this file and routes configuration (`settings.json`), traffic history (`internet_usage.jsonl`), diagnostic logs, and WebView2 runtime cache (`webview2_data/`, **~30 MB**) to `%LOCALAPPDATA%\LocalTelemetry`.
-    - Upon completion, LocalTelemetry launches automatically, opening the Settings window and placing an icon in your System Tray.
+2. Run the installer executable and accept the Windows UAC elevation prompt.
+3. If missing, the installer automatically downloads and installs the official Microsoft .NET 10 Desktop Runtime.
+4. Select your installation folder (default: `C:\Program Files\LocalTelemetry`).
+5. Choose shortcut options and startup preferences.
+6. Click **Install**. The installer registers application files and starts the bundled PawnIO kernel driver.
 
-> [!IMPORTANT]
-> **Internet Connection for First-Time Setup**: Because most users will not have the .NET 10 Desktop Runtime installed, an active internet connection is required during initial setup so the installer can fetch the runtime package. Once installed, all subsequent launches, driver initialization, and telemetry operations run completely offline.
+User data and configuration files are saved to `%LOCALAPPDATA%\LocalTelemetry`.
 
-### :inbox: Method 2: Scoop Package Manager (Direct Repository Bucket)
+### :inbox: Method 2: Scoop Package Manager
 
-Install directly from the GitHub repository via [Scoop](https://scoop.sh/):
+Install directly from the official repository bucket via Scoop:
 
 ```powershell
-# Add repository as a bucket and install
 scoop bucket add localtelemetry https://github.com/Nicconike/LocalTelemetry
 scoop install localtelemetry
 ```
 
-To update LocalTelemetry to the latest release at any time:
+To update LocalTelemetry to the latest release:
 
 ```powershell
 scoop update localtelemetry
 ```
 
-### :folder-archive: Method 3: Portable ZIP (Zero Installation)
+### :folder-archive: Method 3: Portable ZIP
 
-1. **Install Prerequisites**: Because portable mode does not include an installation wizard to auto-fetch runtimes, ensure you have installed:
-    - [**Microsoft .NET 10 Desktop Runtime (x64)**](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe)
-    - [**Microsoft WebView2 Runtime**](https://go.microsoft.com/fwlink/p/?LinkId=2124703) *(Included by default on Windows 11)*
-2. Download `LocalTelemetry-win-x64.zip` from [GitHub Releases](https://github.com/Nicconike/LocalTelemetry/releases) (~10 MB archive).
-3. Extract the ZIP archive into any folder of your choice (e.g. `D:\Software\LocalTelemetry`). The extracted application requires **~33 MB** of disk space.
-4. Run `LocalTelemetry.exe` as Administrator.
+1. **Install Prerequisites**: Ensure you have installed the [.NET 10 Desktop Runtime (x64)](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe). On Windows 10, also install the [Microsoft Edge WebView2 Runtime](https://go.microsoft.com/fwlink/p/?LinkId=2124703) if missing (Windows 11 includes WebView2 by default).
+2. **Download Archive**: Download `LocalTelemetry-win-x64.zip` from [GitHub Releases](https://github.com/Nicconike/LocalTelemetry/releases).
+3. **Extract to Writable Folder**: Extract the ZIP into a user-writable folder (such as `D:\Software\LocalTelemetry`). Avoid protected folders like `C:\Program Files` because portable mode stores settings, logs, and cache directly inside the application folder.
+4. **Launch Application**: Double-click `LocalTelemetry.exe` and accept the standard Windows UAC prompt. The application manifest requests elevation automatically to initialize the bundled `PawnIO` sensor driver (`PawnIO_setup.exe`).
 
-> [!NOTE]
-> In portable mode (when no `app.mode` file exists in the executable folder), all configuration (`settings.json`), network usage history (`internet_usage.jsonl`), diagnostic logs, and the WebView2 runtime cache (`webview2_data/`, **~30 MB**) are stored directly inside the extracted folder alongside `LocalTelemetry.exe` (**~65 MB** total once launched). The bundled PawnIO kernel sensor driver initializes silently on first elevated launch.
+In portable mode, all configuration (`settings.json`), traffic history (`internet_usage.jsonl`), diagnostic logs (`logs/`), and WebView2 data remain inside the application folder. To completely remove the application and its driver later, run `Uninstall.bat` as administrator before deleting the folder.
 
-### :shield-check: Verifying Downloaded Binaries (Checksums, Cosign & SLSA)
+---
 
-Every GitHub Release includes cryptographic SHA-256 hashes (`checksums.txt`), Sigstore Cosign signature bundles (`.sigstore.json`), and SLSA provenance attestations:
+## :shield-check: Verifying Release Binaries
 
-#### 1. SHA-256 Checksum Verification
+Each GitHub release publishes official SHA-256 hashes in `checksums.txt` and Sigstore Cosign signature bundles:
 
-Download `checksums.txt` and your binary into the same directory. Compute the file hash in PowerShell:
+### Automated SHA-256 Checksum Verification
 
-```powershell
-Get-FileHash .\LocalTelemetrySetup.exe -Algorithm SHA256
-```
-
-Or verify all release binaries automatically against `checksums.txt`:
+Run the following commands in PowerShell from the directory where you downloaded the release file. The script downloads the official `checksums.txt` from the latest release and verifies all matching files:
 
 ```powershell
+# 1. Download official checksums.txt from the latest release
+Invoke-WebRequest -Uri "https://github.com/Nicconike/LocalTelemetry/releases/latest/download/checksums.txt" -OutFile "checksums.txt"
+
+# 2. Automatically verify downloaded release binaries against checksums.txt
 Get-Content .\checksums.txt | ForEach-Object {
     $expectedHash, $filename = -split $_
     if (Test-Path $filename) {
         $actualHash = (Get-FileHash $filename -Algorithm SHA256).Hash
-        [PSCustomObject]@{ File = $filename; Valid = ($actualHash -eq $expectedHash) }
+        [PSCustomObject]@{
+            File   = $filename
+            Status = if ($actualHash -eq $expectedHash) { "Verified (Match)" } else { "FAILED (Mismatch)" }
+        }
     }
 }
 ```
 
-#### 2. Keyless Signature Verification (Cosign)
+### Keyless Signature Verification (Cosign)
 
-Verify release binaries with Sigstore keyless OpenID Connect (OIDC) signatures:
+To verify the release binary signature with Sigstore Cosign, download the signature bundle and verify:
 
 ```powershell
+# Download signature bundle for the installer
+Invoke-WebRequest -Uri "https://github.com/Nicconike/LocalTelemetry/releases/latest/download/LocalTelemetrySetup.exe.sigstore.json" -OutFile "LocalTelemetrySetup.exe.sigstore.json"
+
+# Verify signature
 cosign verify-blob --bundle .\LocalTelemetrySetup.exe.sigstore.json `
     --certificate-identity-regexp "https://github.com/Nicconike/LocalTelemetry/.*" `
     --certificate-oidc-issuer "https://token.actions.githubusercontent.com" `
     .\LocalTelemetrySetup.exe
 ```
 
-#### 3. SLSA Build Provenance Verification
+---
 
-Verify build attestations directly with the GitHub CLI:
+## :user-shield: Administrator Rights & Elevation
 
-```powershell
-gh attestation verify .\LocalTelemetrySetup.exe --repo Nicconike/LocalTelemetry
-gh attestation verify .\LocalTelemetry-win-x64.zip --repo Nicconike/LocalTelemetry
-```
+### Why Administrator Rights are Required
 
-## :user-shield: Administrator Rights & UAC Explained
+LocalTelemetry queries low-level processor registers (MSR and SMU) via the bundled `PawnIO` kernel driver. Windows restricts direct hardware register access to administrator accounts to protect operating system security.
 
-### :shield-question-mark: Why does LocalTelemetry need Administrator rights?
+Standard user accounts can read basic counters (CPU usage %, RAM load, network throughput), but cannot read CPU package temperatures, MSR core clocks, or package wattage without elevation.
 
-To read low-level hardware sensors (such as CPU package temperatures, MSR clock registers, and RAPL power consumption), Windows requires direct communication with kernel-level driver interfaces (via `PawnIO`). Standard user accounts cannot read these low-level hardware registers directly due to Windows operating system security boundaries.
+### Silent Startup via Task Scheduler
 
-### :shield-alert: Sensor Privilege Breakdown
+When you enable **Start with Windows**, LocalTelemetry creates a Windows Task Scheduler task (`LocalTelemetry Startup`):
 
-LocalTelemetry requires Administrator privileges to load the `PawnIO` kernel driver for direct processor MSR and SMU access:
+- Runs with elevated privileges to load the sensor driver silently.
+- Starts in the background without showing a UAC prompt on login.
+- Runs without opening the Settings window.
+- Functions on both AC power and laptop battery.
 
-| Hardware Metric                 | Elevated (Default) | Unelevated | Underlying Mechanism                                              |
-| :------------------------------ | :----------------: | :--------: | :---------------------------------------------------------------- |
-| **CPU Usage (%)**               |      :check:       |  :check:   | Windows system time counters                                      |
-| **RAM Usage (% & GB)**          |      :check:       |  :check:   | Windows memory status subsystem                                   |
-| **Disk Read / Write Speeds**    |      :check:       |  :check:   | Windows Performance Data Helper counters                          |
-| **Network Speeds & Traffic**    |      :check:       |  :check:   | Windows network interface subsystem                               |
-| **Battery Level & Charge Rate** |      :check:       |  :check:   | Windows system power status & battery telemetry                   |
-| **GPU Telemetry (Usage, VRAM)** |      :check:       |  :check:   | Vendor display libraries (NVML, ADL, ControlLib) or WDDM graphics |
-| **CPU Package & Core Temp**     |      :check:       |    :x:     | Direct CPU temperature registers or SMU (via `PawnIO` driver)     |
-| **CPU Hardware Clocks**         |      :check:       |    :x:     | High-precision CPU core clock registers (via `PawnIO` driver)     |
-| **CPU Package Power (Watts)**   |      :check:       |    :x:     | CPU package energy telemetry (RAPL / SMU via `PawnIO` driver)     |
-
-### :badge-question-mark: How does elevation and driver initialization work?
-
-1. :shield-alert: **UAC Elevation Prompt**: Whenever you manually start LocalTelemetry, Windows displays a standard User Account Control (UAC) prompt to grant administrative privileges for kernel sensor drivers.
-2. :bell-off: **Silent Driver Setup**: LocalTelemetry verifies that the `PawnIO` hardware driver is present. If missing, it installs the driver silently in the background using the elevated process permissions.
-3. :settings: **Settings & Tray Launch**: Once hardware sensors are initialized, the Settings window opens on screen and the tray icon appears in the notification area.
-
-### :monitor-cog: How does "Start with Windows" avoid UAC prompts on reboot?
-
-When you enable **Start with Windows** in Settings (or during installation), LocalTelemetry registers a scheduled task in the **Windows Task Scheduler** (`LocalTelemetry Startup`):
-
-- **Highest Administrative Privileges**: Runs with full elevation to load kernel sensor drivers without presenting a UAC prompt on logon.
-- **Silent Launch**: Launches straight into the taskbar and system tray without opening the Settings window.
-- **Laptop Battery Support**: Configured to run seamlessly on battery power when booting or unplugging laptops.
-- **Infinite Runtime**: Explicitly overrides the default Windows Task Scheduler 72-hour auto-termination limit, ensuring 24/7 continuous operation.
-- **Reliable Execution**: Runs immediately even if a scheduled logon was briefly delayed.
-
-::: tip Technical Implementation
-To inspect the low-level kernel driver architecture, MSR register mappings (`0x1B1`, `0x1A2`, `0x606`), SMU PM tables, and Task Scheduler COM automation, see the [Hardware Drivers Architecture](/developer-guide/hardware-drivers) developer guide.
-:::
+---
 
 ## :refresh-cw: Updating LocalTelemetry
 
-- **Installer Users**: Download and run the new `LocalTelemetrySetup.exe`. If an existing instance of `LocalTelemetry.exe` or `LocalTelemetry.Notifier.exe` is running, the installer prompts to close it automatically, updates application binaries in `C:\Program Files\LocalTelemetry`, and preserves your existing settings and traffic history in `%LOCALAPPDATA%\LocalTelemetry`.
-- **Portable Users**: Extract the new portable ZIP package into your existing portable folder, replacing the old application binaries while keeping your `settings.json` and `internet_usage.jsonl` files intact.
-- **In-App Update Checks**: You can check for newer releases directly inside **Settings -> About**:
-  - Click **Check for Updates** to query the GitHub Releases API on demand.
-  - Set **Check Frequency** to `Weekly`, `Monthly`, or `Manual`.
-  - Toggle **Include pre-release & RC builds** (disabled by default) to receive Release Candidate versions.
-  - When a new version is detected, click the green **Download** button to navigate directly to the release assets.
+- **Installer Users**: Download and run the newer `LocalTelemetrySetup.exe`. The installer closes running processes, updates application files, and preserves your settings and network history.
+- **Portable Users**: Extract the new ZIP archive over your existing folder. Replace old application binaries while keeping your `settings.json` and `internet_usage.jsonl` files.
+- **In-App Update Checks**: Go to **Settings -> About** and click **Check for Updates** to query the GitHub Releases API.
 
-## :shredder: Uninstallation & Complete Driver Cleanup
+---
 
-### :trash: Standard Installer Uninstallation
+## :shredder: Uninstallation & Driver Cleanup
 
-1. Open **Windows Settings -> Installed apps** (or Control Panel -> Programs and Features).
-2. Locate **LocalTelemetry** and click **Uninstall**.
-3. **Running Process Detection**: If LocalTelemetry or its notification helper is running, the uninstaller prompts you to close the application automatically before proceeding:
+### Installer Uninstallation
+
+1. Open **Windows Settings -> Installed apps**.
+2. Find **LocalTelemetry** and click **Uninstall**.
+3. If the application is running, the uninstaller prompts you to close it:
 
 ![Running Process Detection Prompt](/images/uninstall.png)
-*Prompt displayed if LocalTelemetry or the notification helper is active when uninstallation starts.*
+*Prompt displayed if LocalTelemetry is active when uninstallation starts.*
 
-1. **Complete Driver & System Cleanup**:
-    - Shuts down running application processes and waits 2 seconds for kernel driver handles to release.
-    - Deletes the `LocalTelemetry Startup` scheduled task from Windows Task Scheduler (`schtasks.exe`).
-    - Stops and removes the `PawnIO` kernel service via Windows Service Control Manager (`sc.exe`).
-    - Uninstalls and removes the `pawnio.inf` driver package from the Windows DriverStore using `pnputil.exe`.
-    - **DriverStore Reboot Notification (Code 3010)**: If Windows reports that the kernel driver handle is locked in memory by the OS, a dialog informs you that a system restart is required to fully flush the driver before reinstalling.
-    - Cleans up PawnIO uninstallation registry keys and removes `C:\Program Files\LocalTelemetry`.
+4. The uninstaller terminates processes, stops the `PawnIO` service, and purges the driver package from the Windows DriverStore.
+5. The uninstaller displays the user data cleanup dialog:
 
-2. **User Data Removal Prompt**:
-    - The uninstaller presents a custom cleanup dialog to select items to delete across all user profiles:
-    ![Uninstallation User Data Removal Prompt](/images/uninstall-settings.png)
-    *Selective cleanup dialog with independent toggles for configuration, traffic records, and diagnostic caches.*
-    - **Application Settings** (`settings.json`, `hardware_state.json`): Checked by default.
-    - **Traffic History** (`internet_usage.jsonl`, `internet_usage.dat`): **Unchecked by default** to prevent accidental loss of recorded network bandwidth history.
-    - **Cache & Diagnostic Logs** (`logs/`, `webview2_data/`, `temp/`): Checked by default.
-    - **Remove Selected** (Default button): Permanently deletes selected items. The uninstaller displays a confirmation prompt that accurately lists the removed items and the exact folder paths of any preserved data (such as network traffic history).
-    - **Keep All**: Preserves all data. The uninstaller displays the exact folder paths where all configuration, traffic history and logs remain.
-    - **Silent Uninstallation**: In silent mode (`/SILENT` or `/VERYSILENT`), the dialog is skipped. All user data remains safely preserved by default.
+![Application Data Cleanup Options](/images/uninstall-options.png)
+*Select which application data items to remove or preserve.*
 
-### :folder-x: Portable Mode Removal
+- **Application Settings & Preferences**: Removes `settings.json`, custom layouts, and preferences.
+- **Network Traffic History**: Unchecked by default to preserve recorded bandwidth usage databases.
+- **Cache & Diagnostic Logs**: Removes log files and WebView2 cache.
 
-To ensure no residual kernel driver, service, or temporary driver cache remains on your system when removing the portable edition:
+6. If you choose to preserve network traffic history, the uninstaller displays a confirmation notice with the preserved data path:
 
-1. Close LocalTelemetry (right-click the system tray icon or taskbar overlay and click **Quit**).
-2. Right-click **`Uninstall.bat`** (located in your portable folder) and select **Run as administrator**:
-    - Automatically terminates any active `LocalTelemetry.exe` or `LocalTelemetry.Notifier.exe` processes.
-    - Stops and deletes the `PawnIO` kernel service via `sc stop PawnIO` and `sc delete PawnIO`.
-    - Forces the uninstallation and removal of the `pawnio.inf` driver package from the Windows DriverStore via `pnputil.exe /delete-driver /uninstall /force`.
-    - Alerts you via a Windows MessageBox if Windows requires a system restart (code `3010`) to completely purge driver memory.
-    - Removes leftover `PawnIO` uninstaller registry entries from `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`.
-    - Cleans up residual temporary directories (`C:\Program Files\PawnIO`, `%ProgramData%\LocalTelemetry`, and `%LocalAppData%\Temp\PawnIo`).
-3. Once the batch script displays `Cleanup complete!`, delete the portable application folder from your disk.
+![Data Preservation Notice](/images/uninstall-preserved.png)
+*Notice confirming retained network history location when data preservation is selected.*
+
+### Portable Mode Cleanup
+
+1. Close LocalTelemetry (right-click the tray icon and select **Quit**).
+2. Right-click **`Uninstall.bat`** in your portable folder and select **Run as administrator**.
+3. The script stops and removes the `PawnIO` service, purges the driver from DriverStore, and removes temporary registry keys.
+4. Delete the portable application folder from your disk.

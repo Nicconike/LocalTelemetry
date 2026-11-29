@@ -96,7 +96,6 @@ docs/                             # VitePress documentation site
 
 ### Documentation Standards
 
-- Write documentation, explanations, and PR descriptions in ASD-STE100 Simplified Technical English.
 - Keep sentences short and direct (maximum 20-25 words per sentence).
 - Use active voice and consistent technical terms.
 

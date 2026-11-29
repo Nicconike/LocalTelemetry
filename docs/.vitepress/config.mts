@@ -1,29 +1,8 @@
-import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
 import { defineConfig, type HeadConfig } from 'vitepress';
 import type { DefaultTheme } from 'vitepress/theme';
-import { withMermaid } from 'vitepress-plugin-mermaid';
-import { version as packageVersion } from '../package.json';
+import { MermaidMarkdown } from 'vitepress-plugin-mermaid';
 import { lucideMarkdownPlugin, lucideFrontmatterPlugin } from './markdown-lucide.js';
 import { versions } from './versions.mjs';
-
-const gitCandidates =
-    process.platform === 'win32'
-        ? [join(process.env.ProgramFiles ?? String.raw`C:\Program Files`, 'Git', 'cmd', 'git.exe')]
-        : ['/usr/bin/git', '/usr/local/bin/git'];
-
-const version = (() => {
-    for (const git of gitCandidates) {
-        try {
-            const tag = execFileSync(git, ['describe', '--tags', '--abbrev=0'], { encoding: 'utf-8' }).trim();
-            return tag.startsWith('v') ? tag.slice(1) : tag;
-        } catch {
-            continue; // Try next candidate; fall back below if none resolves.
-        }
-    }
-    return packageVersion || 'dev';
-})();
-const isPrerelease = /[-+]/.test(version);
 
 // Retrieve Umami Website ID from environment variable
 const umamiWebsiteId = process.env.UMAMI_WEBSITE_ID;
@@ -46,8 +25,7 @@ if (umamiWebsiteId && umamiWebsiteId !== 'UMAMI_WEBSITE_ID') {
         {
             defer: '',
             src: 'https://cloud.umami.is/script.js',
-            'data-website-id': umamiWebsiteId,
-            'data-auto-track': 'false'
+            'data-website-id': umamiWebsiteId
         }
     ]);
 }
@@ -104,7 +82,7 @@ const developerGuideSidebar = [
         items: [
             { text: 'C# Core API & Models', link: 'reference/core-api' },
             { text: 'WebView2 & Named Pipe IPC Protocol', link: 'reference/ipc-protocol' },
-            { text: 'settings.json Configuration Schema', link: 'reference/settings-schema' }
+            { text: 'Configuration Settings Schema', link: 'reference/settings-schema' }
         ]
     },
     {
@@ -156,131 +134,108 @@ function buildSidebar(): DefaultTheme.Sidebar {
     return sidebar;
 }
 
-export default withMermaid(
-    defineConfig({
-        title: 'LocalTelemetry',
-        description: 'Real-time hardware telemetry displayed on the Windows taskbar',
-        lang: 'en-US',
-        base,
-        cleanUrls: true,
-        lastUpdated: true,
-        head: headConfigs,
+export default defineConfig({
+    title: 'LocalTelemetry',
+    description: 'Real-time hardware telemetry displayed on the Windows taskbar',
+    lang: 'en-US',
+    base,
+    cleanUrls: true,
+    lastUpdated: true,
+    head: headConfigs,
 
-        markdown: {
-            headers: {
-                level: [2, 3]
-            },
-            config: (md) => {
-                md.use(lucideMarkdownPlugin);
-            }
+    markdown: {
+        headers: {
+            level: [2, 3]
         },
-
-        rewrites: {
-            'latest/index.md': 'index.md',
-            'latest/about/:path': 'about/:path',
-            'latest/user-guide/:path': 'user-guide/:path',
-            'latest/developer-guide/:path': 'developer-guide/:path',
-            'latest/developer-guide/reference/:path': 'developer-guide/reference/:path'
-        },
-
-        mermaid: {
-            theme: 'dark',
-            themeVariables: {
-                fontFamily: 'Inter, system-ui, sans-serif',
-                fontSize: '13px'
-            },
-            flowchart: {
-                useMaxWidth: false,
-                htmlLabels: true,
-                padding: 16,
-                subGraphTitleMargin: {
-                    top: 12,
-                    bottom: 20
-                }
-            },
-            sequence: {
-                useMaxWidth: false,
-                showSequenceNumbers: true
-            }
-        },
-
-        vite: {
-            plugins: [lucideFrontmatterPlugin()],
-            optimizeDeps: {
-                include: ['fastdom', 'mermaid', 'debug', 'dayjs']
-            },
-            build: {
-                chunkSizeWarningLimit: 3000
-            }
-        },
-
-        themeConfig: {
-            siteTitle: 'LocalTelemetry',
-            logo: '/app.ico',
-
-            nav: [
-                { text: 'Home', link: '/' },
-                {
-                    text: 'User Guide',
-                    link: '/user-guide/',
-                    activeMatch: String.raw`^/(?:v\d[^/]+/)?user-guide`
-                },
-                {
-                    text: 'Developer Guide',
-                    link: '/developer-guide/',
-                    activeMatch: String.raw`^/(?:v\d[^/]+/)?developer-guide`
-                },
-                {
-                    text: 'About',
-                    link: '/about/',
-                    activeMatch: String.raw`^/(?:v\d[^/]+/)?about`
-                },
-                {
-                    component: 'VersionNavDropdown'
-                }
-            ],
-
-            sidebar: buildSidebar(),
-
-            editLink: {
-                pattern: 'https://github.com/Nicconike/LocalTelemetry/edit/master/docs/:path',
-                text: 'Edit this page on GitHub'
-            },
-
-            docFooter: {
-                prev: 'Previous page',
-                next: 'Next page'
-            },
-
-            lastUpdated: {
-                text: 'Last updated',
-                formatOptions: {
-                    dateStyle: 'medium',
-                    timeStyle: 'short'
-                }
-            },
-
-            search: {
-                provider: 'local'
-            },
-
-            outline: {
-                level: [2, 3],
-                label: 'On this page'
-            },
-
-            returnToTopLabel: 'Return to top',
-            externalLinkIcon: true,
-
-            socialLinks: [
-                { icon: 'discord', link: 'https://discord.gg/M2QevSgW3S' },
-                { icon: 'github', link: 'https://github.com/Nicconike/LocalTelemetry' }
-            ],
-
-            footer: {
-                message: 'Released under the GNU General Public License v3.0',
-                copyright: 'Copyright © 2026 Nicconike'
-            }
+        config: (md) => {
+            md.use(lucideMarkdownPlugin);
+            md.use(MermaidMarkdown);
         }
-    })
-);
+    },
+
+    rewrites: {
+        'latest/index.md': 'index.md',
+        'latest/about/:path': 'about/:path',
+        'latest/user-guide/:path': 'user-guide/:path',
+        'latest/developer-guide/:path': 'developer-guide/:path',
+        'latest/developer-guide/reference/:path': 'developer-guide/reference/:path'
+    },
+
+    vite: {
+        plugins: [lucideFrontmatterPlugin()],
+        build: {
+            chunkSizeWarningLimit: 3000,
+            reportCompressedSize: false,
+            target: 'esnext'
+        }
+    },
+
+    themeConfig: {
+        siteTitle: 'LocalTelemetry',
+        logo: '/app.ico',
+
+        nav: [
+            { text: 'Home', link: '/' },
+            {
+                text: 'User Guide',
+                link: '/user-guide/',
+                activeMatch: String.raw`^/(?:v\d[^/]+/)?user-guide`
+            },
+            {
+                text: 'Developer Guide',
+                link: '/developer-guide/',
+                activeMatch: String.raw`^/(?:v\d[^/]+/)?developer-guide`
+            },
+            {
+                text: 'About',
+                link: '/about/',
+                activeMatch: String.raw`^/(?:v\d[^/]+/)?about`
+            },
+            {
+                component: 'VersionNavDropdown'
+            }
+        ],
+
+        sidebar: buildSidebar(),
+
+        editLink: {
+            pattern: 'https://github.com/Nicconike/LocalTelemetry/edit/master/docs/:path',
+            text: 'Edit this page on GitHub'
+        },
+
+        docFooter: {
+            prev: 'Previous page',
+            next: 'Next page'
+        },
+
+        lastUpdated: {
+            text: 'Last updated',
+            formatOptions: {
+                dateStyle: 'medium',
+                timeStyle: 'short'
+            }
+        },
+
+        search: {
+            provider: 'local'
+        },
+
+        outline: {
+            level: [2, 3],
+            label: 'On this page'
+        },
+
+        returnToTopLabel: 'Return to top',
+        externalLinkIcon: true,
+
+        socialLinks: [
+            { icon: 'discord', link: 'https://discord.gg/M2QevSgW3S' },
+            { icon: 'github', link: 'https://github.com/Nicconike/LocalTelemetry' }
+        ],
+
+        footer: {
+            message: 'Released under the GNU General Public License v3.0',
+            copyright: 'Copyright © 2026 Nicconike'
+        }
+    }
+});

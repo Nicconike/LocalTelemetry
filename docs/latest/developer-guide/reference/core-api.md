@@ -67,7 +67,7 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
 
 ---
 
-## :fingerprint-pattern: Hardware Inventory Subsystem
+## :shelving-unit: Hardware Inventory Subsystem
 
 ### `HardwareInventory`
 

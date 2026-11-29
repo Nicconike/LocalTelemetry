@@ -1,19 +1,21 @@
 # :radio: Standalone Notifier IPC Subsystem
 
-**LocalTelemetry.Notifier** is a standalone, lightweight WinForms executable (`LocalTelemetry.Notifier.exe`) targeting .NET 10 Windows x64, dedicated to rendering non-blocking desktop toast alert windows.
+**LocalTelemetry.Notifier** is a standalone WinForms executable (`LocalTelemetry.Notifier.exe`) targeting .NET 10, dedicated to displaying non-blocking desktop toast windows.
 
 ## :shield-question-mark: Why a Standalone Process?
 
-Rendering alert windows with slide-in animations and auto-dismiss timers inside the main application process carries two key risks:
+Rendering alert windows with animations directly in the main host process introduces two risks:
 
-1. **Focus Stealing**: Window activation during full-screen gaming or video playback could cause games to lose keyboard focus or minimize to desktop
-2. **UI Thread Blocking**: Animation loops on the main UI thread could delay telemetry sensor polling ticks
+1. **Focus Stealing**: Window activation during full-screen games or video playback can cause applications to lose keyboard focus or minimize to the desktop.
+2. **UI Thread Blocking**: Animation timers on the main thread can delay hardware telemetry polling ticks.
 
-By spinning up `LocalTelemetry.Notifier.exe` as a secondary process, notifications display smoothly without stealing foreground focus or blocking hardware monitoring threads.
+Spinning up `LocalTelemetry.Notifier.exe` as an independent secondary process isolates toast windows so they never interrupt full-screen games.
+
+---
 
 ## :audio-lines: Named Pipe IPC Communication
 
-`LocalTelemetry.App` launches `LocalTelemetry.Notifier.exe` passing its **Parent Process ID (PID)** as `args[0]`. Inter-process communication takes place over an asynchronous Windows **Named Pipe** (`LocalTelemetryNotifier`).
+`LocalTelemetry.App` starts `LocalTelemetry.Notifier.exe`, passing its **Parent Process ID (PID)** as `args[0]`. Communication takes place over an asynchronous Windows **Named Pipe** (`LocalTelemetryNotifier`):
 
 ```mermaid
 %%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}, 'sequence': {'useMaxWidth': false, 'showSequenceNumbers': true}}}%%
@@ -60,69 +62,39 @@ sequenceDiagram
     end
 ```
 
-## :recycle: On-Demand Process Lifecycle
+---
 
-To conserve system resources, `LocalTelemetry.Notifier.exe` is **not** kept running unconditionally. `App.xaml.cs` dynamically controls the process lifecycle:
+## :recycle: On-Demand Lifecycle Management
 
-- **`EnsureNotifierLaunched()`**: Invoked on startup or when the user enables threshold alerts with toast notifications in Settings. Launches the executable with the current process ID as `args[0]`.
-- **`EnsureNotifierStopped()`**: Invoked when alerts or toast notifications are disabled in Settings, or when LocalTelemetry is closing. Dispatches a `Shutdown` IPC message over the named pipe and waits up to 2 seconds for a clean shutdown before terminating the process.
+`LocalTelemetry.Notifier.exe` runs only when threshold alerts and toast notifications are active:
 
-### :file-code: JSON Message Contract (`NotificationMessage`)
+- **`EnsureNotifierLaunched()`**: Starts the notifier process with the parent PID when alerts and toasts are enabled in Settings.
+- **`EnsureNotifierStopped()`**: Dispatches a `Shutdown` message over the named pipe and waits up to 2 seconds for clean exit before killing the process.
+- **Parent PID Watchdog**: If the main host crashes or terminates unexpectedly, the notifier's background watchdog detects parent termination and exits immediately.
 
-`NotificationClient.cs` serializes messages over the pipe in UTF-8 JSON Lines format:
+---
 
-```json
-{
-    "Action": "ShowToast",
-    "Title": "CPU Temperature Warning",
-    "Body": "CPU reached 88°C (Limit: 85°C)",
-    "Tag": "cpu_temp"
-}
-```
+## :hat-glasses: Non-Activating Window Styling (`WS_EX_NOACTIVATE`)
+
+`ToastForm.cs` configures Win32 window styles to prevent focus interruption:
 
 ```csharp
-private sealed record NotificationMessage
+protected override bool ShowWithoutActivation => true;
+
+protected override CreateParams CreateParams
 {
-    public string Action { get; set; } = string.Empty;
-    public string? Title { get; set; }
-    public string? Body { get; set; }
-    public string? Tag { get; set; }
+    get
+    {
+        const int WS_EX_NOACTIVATE = 0x08000000;
+        const int WS_EX_TOOLWINDOW = 0x00000080;
+        CreateParams cp = base.CreateParams;
+        cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        return cp;
+    }
 }
 ```
 
-### :terminal: Command Actions
-
-- `ShowToast`: Triggers `ToastForm` rendering on screen with `Title` and `Body`
-- `Shutdown`: Gracefully cancels `CancellationTokenSource` and closes `HiddenForm`
-
-## :hat-glasses: Hidden Message Pump (`HiddenForm`)
-
-Inside `Program.cs`, an invisible `HiddenForm` provides a WinForms message pump:
-
-- Hidden from Alt+Tab via `WS_EX_TOOLWINDOW` (`0x00000080`) extended window style
-- `ShowInTaskbar = false`, `WindowState = Minimized`, `Opacity = 0`
-- Receives pipe messages on a background thread (`RunPipeServerAsync`) and dispatches toast creation to the UI thread via `hiddenForm.BeginInvoke(...)`
-
-## :mop-sparkles: Toast Window Rendering & Animation
-
-Implemented in [`ToastForm.cs`](https://github.com/Nicconike/LocalTelemetry/blob/master/src/LocalTelemetry.Notifier/ToastForm.cs), the window renders a custom dark alert popup:
-
-- **Dimensions**: `320px` width × `90px` height.
-- **Appearance**: Dark background (`Color.FromArgb(32, 32, 32)`), rounded corners (`CornerRadius = 8` via `GraphicsPath`), border pen (`Color.FromArgb(60, 60, 60)`).
-- **Audio Cue**: Plays system exclamation sound (`SystemSounds.Exclamation.Play()`).
-- **Ease-Out Slide-In Animation**: `OnLoad` animates the window position from below the screen working area using a cubic ease-out curve (`1.0 - Math.Pow(1.0 - t, 3)`) over `300ms`.
-- **Auto-Dismiss**: A `System.Windows.Forms.Timer` automatically closes the toast window after `5000ms`.
-
-## :square-arrow-right-exit: Parent Process Monitoring & Auto-Exit
-
-When `LocalTelemetry.Notifier.exe` receives `parentPid` as `args[0]`:
-
-1. Launches a background worker task: `Process.GetProcessById(parentPid).WaitForExitAsync()`.
-2. When the parent `LocalTelemetry.exe` process exits, the notifier process automatically logs exit and shuts down cleanly.
-
-## :file-text: Notifier Diagnostic Logging
-
-Implemented in [`NotifierLog.cs`](https://github.com/Nicconike/LocalTelemetry/blob/master/src/LocalTelemetry.Notifier/NotifierLog.cs), `LocalTelemetry.Notifier` records its operational lifecycle, named pipe connections, and toast animations directly to `lt_notifier.log`:
-
-- **File Location**: Uses the identical directory resolution rule as `AppSettings` (located in `%LOCALAPPDATA%\LocalTelemetry\lt_notifier.log` in standard mode, or alongside the executable in portable mode).
-- **Clean Shutdown**: `NotifierLog.Shutdown()` flushes buffered log entries to disk when the message pump exits.
+- `TopMost = true`: Keeps the toast visible above background windows.
+- `WS_EX_TOOLWINDOW`: Hides the notification window from the Alt+Tab task switcher.
+- `WS_EX_NOACTIVATE`: Prevents the window from stealing focus when displayed or animated.
+- `ShowWithoutActivation`: Overrides standard WinForms focus behavior so keyboard input remains in the active game or application.

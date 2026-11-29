@@ -5,30 +5,28 @@ import PageFeedback from './PageFeedback.vue';
 import BackToTop from './BackToTop.vue';
 import VersionBanner from './VersionBanner.vue';
 import MermaidViewer from './MermaidViewer.vue';
+import Mermaid from './Mermaid.vue';
 import VersionNavDropdown from './VersionNavDropdown.vue';
-import { initTelemetryListeners, resetScrollTracking, trackPageView, track404, trackEvent } from './telemetry.js';
+import { initTelemetryListeners, resetScrollTracking, track404, trackEvent } from './telemetry.js';
 import './custom.css';
 
 function extractDocVersion(pathname: string): string {
-    const match = pathname.match(/(?:^|\/)(v\d[\w.-]*)(?:\/|$)/);
+    const match = /(?:^|\/)(v\d[\w.-]*)(?:\/|$)/.exec(pathname);
     return match ? match[1] : 'Latest';
 }
 
 let currentDocVersion = typeof window !== 'undefined' ? extractDocVersion(window.location.pathname) : 'Latest';
 
-function dispatchCurrentRouteTelemetry(path: string): void {
-    nextTick(() => {
-        const is404 =
-            document.title.includes('404') ||
-            document.title.toLowerCase().includes('page not found') ||
-            document.querySelector('.VPNotFound') !== null;
+async function checkAndTrack404(path: string): Promise<void> {
+    await nextTick();
+    const is404 =
+        document.title.includes('404') ||
+        document.title.toLowerCase().includes('page not found') ||
+        document.querySelector('.VPNotFound') !== null;
 
-        if (is404) {
-            track404(path || window.location.pathname, document.referrer);
-        } else {
-            trackPageView(path || window.location.pathname, document.title);
-        }
-    });
+    if (is404) {
+        track404(path || window.location.pathname, document.referrer);
+    }
 }
 
 export default {
@@ -41,13 +39,14 @@ export default {
         });
     },
     enhanceApp({ app, router }: EnhanceAppContext) {
+        app.component('Mermaid', Mermaid);
         app.component('VersionNavDropdown', VersionNavDropdown);
 
         if (inBrowser) {
             initTelemetryListeners();
 
-            // Track initial page load after DOM hydration
-            dispatchCurrentRouteTelemetry(window.location.pathname);
+            // Check 404 state on initial page load after DOM hydration
+            void checkAndTrack404(window.location.pathname);
 
             // Track client-side route transitions
             router.onAfterRouteChange = (to: string) => {
@@ -63,7 +62,7 @@ export default {
                     currentDocVersion = newVersion;
                 }
 
-                dispatchCurrentRouteTelemetry(to);
+                void checkAndTrack404(to);
             };
         }
     }

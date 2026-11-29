@@ -14,54 +14,42 @@ declare global {
     }
 }
 
-/**
- * Dispatches a named custom event to Umami.
- */
-export function trackEvent(eventName: string, eventData: Record<string, unknown> = {}): void {
-    if (typeof window === 'undefined') return;
-
-    const dispatch = () => {
-        try {
-            if (window.umami && typeof window.umami.track === 'function') {
-                window.umami.track(eventName, eventData);
-            }
-        } catch (err) {
-            console.debug('[telemetry] Event dispatch failed:', err);
+function withUmami(action: (umami: NonNullable<Window['umami']>) => void, attempts = 0): void {
+    try {
+        if (window.umami && typeof window.umami.track === 'function') {
+            action(window.umami);
+            return;
         }
-    };
+    } catch (err) {
+        console.debug('[telemetry] Dispatch failed:', err);
+        return;
+    }
 
-    if (window.umami) {
-        dispatch();
-    } else {
-        setTimeout(dispatch, 300);
+    if (attempts < 10) {
+        setTimeout(() => withUmami(action, attempts + 1), 250);
     }
 }
 
 /**
- * Dispatches a standard page view event to Umami.
+ * Dispatches a named custom event to Umami with automatic retries for deferred script loading.
+ */
+export function trackEvent(eventName: string, eventData: Record<string, unknown> = {}): void {
+    if (typeof window === 'undefined') return;
+    withUmami((umami) => umami.track(eventName, eventData));
+}
+
+/**
+ * Dispatches a manual page view event to Umami if needed.
  */
 export function trackPageView(pagePath: string, pageTitle: string): void {
     if (typeof window === 'undefined') return;
-
-    const dispatch = () => {
-        try {
-            if (window.umami && typeof window.umami.track === 'function') {
-                window.umami.track((props: Record<string, unknown>) => ({
-                    ...props,
-                    url: pagePath,
-                    title: pageTitle
-                }));
-            }
-        } catch (err) {
-            console.debug('[telemetry] Page view dispatch failed:', err);
-        }
-    };
-
-    if (window.umami) {
-        dispatch();
-    } else {
-        setTimeout(dispatch, 300);
-    }
+    withUmami((umami) =>
+        umami.track((props: Record<string, unknown>) => ({
+            ...props,
+            url: pagePath,
+            title: pageTitle
+        }))
+    );
 }
 
 /**
@@ -159,7 +147,7 @@ function handleClick(e: MouseEvent): void {
 
     // 2. Outbound / External link clicks
     const anchor = target.closest('a');
-    if (!anchor || !anchor.href) return;
+    if (!anchor?.href) return;
 
     const url = anchor.href;
     if (url.includes('github.com/Nicconike/LocalTelemetry/releases')) {

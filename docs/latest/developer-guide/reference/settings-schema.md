@@ -1,4 +1,4 @@
-# :file-cog: Configuration Settings Schema Reference
+# :file-cog: Configuration Settings Schema
 
 This document specifies the complete configuration schema for LocalTelemetry's settings file (`settings.json`).
 
@@ -47,6 +47,10 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
   },
   "overlay": {
     "visible": false,
+    "displayMode": "primary",
+    "enabledDisplays": [
+      "primary"
+    ],
     "placement": "left",
     "placementOffset": 0,
     "doubleClickAction": "settings",
@@ -80,23 +84,34 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
     "userCustomizedMetricColors": [],
     "userCustomizedGroupColors": [],
     "layoutPreset": "default",
-    "row1": [
-      "cpu_pct",
-      "cpu_temp",
-      "gpu_pct",
-      "gpu_temp",
-      "gpu_vram",
-      "net_total",
-      "ram_pct",
-      "ram_used",
-      "net_down",
-      "net_up"
+    "columns": [
+      [
+        "cpu_pct",
+        "cpu_temp"
+      ],
+      [
+        "gpu_pct",
+        "gpu_temp"
+      ],
+      [
+        "gpu_vram",
+        "net_total"
+      ],
+      [
+        "ram_pct",
+        "ram_used"
+      ],
+      [
+        "net_down",
+        "net_up"
+      ]
     ]
   },
   "alerts": {
     "enabled": false,
     "alertCpuTemp": false,
     "alertGpuTemp": false,
+    "alertDiskTemp": false,
     "alertCpuUsage": false,
     "alertRamUsage": false,
     "alertGpuUsage": false,
@@ -110,6 +125,7 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
     "alertNetMonthly": false,
     "cpuTempMaxC": 90.0,
     "gpuTempMaxC": 85.0,
+    "diskTempMaxC": 70.0,
     "cpuUsageMaxPct": 95.0,
     "ramUsageMaxPct": 90.0,
     "gpuUsageMaxPct": 95.0,
@@ -133,6 +149,7 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
   "updates": {
     "checkFrequency": "manual",
     "includePrereleases": false,
+    "userExplicitlySetIncludePrereleases": false,
     "lastCheckUtc": "0001-01-01T00:00:00Z"
   }
 }
