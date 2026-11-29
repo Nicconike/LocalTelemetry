@@ -690,12 +690,16 @@ public class SystemInfoTests
             var batNameField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static);
             var batCapField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
             var batFccField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
+            var batCapMwhField = typeof(SystemInfo).GetField("_batteryDesignCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
+            var batFccMwhField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
 
             object? origHasBat = hasBatField!.GetValue(null);
             object? origMfr = batMfrField!.GetValue(null);
             object? origName = batNameField!.GetValue(null);
             object? origCap = batCapField!.GetValue(null);
             object? origFcc = batFccField!.GetValue(null);
+            object? origCapMwh = batCapMwhField!.GetValue(null);
+            object? origFccMwh = batFccMwhField!.GetValue(null);
 
             try
             {
@@ -704,6 +708,8 @@ public class SystemInfoTests
                 batNameField.SetValue(null, null);
                 batCapField.SetValue(null, null);
                 batFccField.SetValue(null, null);
+                batCapMwhField.SetValue(null, null);
+                batFccMwhField.SetValue(null, null);
 
                 SystemInfo.GetBatteryManufacturer().Should().NotBeNullOrEmpty();
                 SystemInfo.GetBatteryDeviceName().Should().NotBeNullOrEmpty();
@@ -721,6 +727,8 @@ public class SystemInfoTests
                 batNameField.SetValue(null, origName);
                 batCapField.SetValue(null, origCap);
                 batFccField.SetValue(null, origFcc);
+                batCapMwhField.SetValue(null, origCapMwh);
+                batFccMwhField.SetValue(null, origFccMwh);
             }
         });
     }

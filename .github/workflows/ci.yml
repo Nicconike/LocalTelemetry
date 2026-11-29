@@ -48,9 +48,12 @@ jobs:
                   ln -s src/LocalTelemetry.App/Settings/wwwroot/node_modules ./node_modules
 
             - name: Verify Commits
-              uses: wagoid/commitlint-github-action@b948419dd99f3fd78a6548d48f94e3df7f6bf3ed # v6.2.1
-              with:
-                  configFile: commitlint.config.mjs
+              run: |
+                  if [ "${{ github.event_name }}" = "pull_request" ]; then
+                      ./node_modules/.bin/commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --config commitlint.config.mjs --verbose
+                  else
+                      ./node_modules/.bin/commitlint --from "${{ github.event.before }}" --to "${{ github.sha }}" --config commitlint.config.mjs --verbose
+                  fi
 
     test-frontend:
         name: Frontend Tests
