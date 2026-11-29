@@ -7,7 +7,7 @@ This guide explains how to clone, configure, build, and run **LocalTelemetry** f
 Ensure the following tools are installed on your Windows machine:
 
 1. **Operating System**: Windows 10 (v2004+ / build 19041+) or Windows 11 (64-bit x64).
-2. **.NET 11 SDK**: Install the official [.NET 11.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0).
+2. **.NET 11 SDK**: Install the official [.NET 11.0 SDK](https://dotnet.microsoft.com/download/dotnet/11.0).
 3. **Bun JavaScript Runtime**: Install [Bun](https://bun.sh/) for building the Svelte 5 frontend:
    ```powershell
    powershell -c "irm bun.sh/install.ps1 | iex"

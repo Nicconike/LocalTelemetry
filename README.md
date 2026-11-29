@@ -41,7 +41,7 @@
         </p>
         <p align="center">
             <a href="https://dotnet.microsoft.com/">
-                <img src="https://img.shields.io/badge/.NET-10.0-0DBCBF?logo=dotnet&logoColor=white&labelColor=101318" alt=".NET 11" />
+                <img src="https://img.shields.io/badge/.NET-11.0-0DBCBF?logo=dotnet&logoColor=white&labelColor=101318" alt=".NET 11" />
             </a>
             <a href="https://svelte.dev/">
                 <img src="https://img.shields.io/badge/Frontend-Svelte%205-0DBCBF?logo=svelte&logoColor=FF3E00&labelColor=101318" alt="Svelte 5" />
@@ -132,7 +132,7 @@ scoop install localtelemetry
 ### Option 3: Portable ZIP
 
 1. Ensure the required runtimes are installed:
-   - [**Microsoft .NET 11 Desktop Runtime (x64)**](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe)
+   - [**Microsoft .NET 11 Desktop Runtime (x64)**](https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe)
    - [**Microsoft Edge WebView2 Runtime (x64)**](https://go.microsoft.com/fwlink/p/?LinkId=2124703) *(pre-installed on Windows 11)*
 2. Download `LocalTelemetry-win-x64.zip` from [**GitHub Releases**](https://github.com/Nicconike/LocalTelemetry/releases).
 3. Extract and run `LocalTelemetry.exe` as Administrator.
