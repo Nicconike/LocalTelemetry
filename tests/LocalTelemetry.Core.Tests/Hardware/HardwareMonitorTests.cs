@@ -110,7 +110,7 @@ public class HardwareMonitorTests
         var pollMethod = typeof(HardwareMonitor).GetMethod("Poll", BindingFlags.NonPublic | BindingFlags.Instance);
         pollMethod?.Invoke(monitor, null);
 
-        var completedSnapshot = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var completedSnapshot = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         completedSnapshot.Should().NotBeNull();
 
         received.Should().NotBeNull();
@@ -2309,7 +2309,7 @@ public class HardwareMonitorTests
             HardwareMonitor.PowerResumeWarmUpDelayMs = 10;
             var onResumed = typeof(HardwareMonitor).GetMethod("OnPowerResumed", BindingFlags.NonPublic | BindingFlags.Instance)!;
             onResumed.Invoke(monitor, null);
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -2757,7 +2757,7 @@ public class HardwareMonitorTests
             HardwareMonitor.ThrowInPowerResumeWarmUpForTesting = true;
             var onResumed = typeof(HardwareMonitor).GetMethod("OnPowerResumed", BindingFlags.NonPublic | BindingFlags.Instance);
             onResumed?.Invoke(monitor, null);
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -2877,7 +2877,7 @@ public class HardwareMonitorTests
             onLockChanged.Invoke(monitor, [true]);
 
             onResumed.Invoke(monitor, null);
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
 
             var needsWarmUp = (bool)typeof(HardwareMonitor).GetField("_needsPowerResumeWarmUp", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(monitor)!;
             needsWarmUp.Should().BeTrue();

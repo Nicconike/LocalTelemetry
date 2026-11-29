@@ -12,7 +12,7 @@ This page details system requirements, installation methods, administrative perm
 | **Memory (RAM)** | 2 GB (Windows 10) / 4 GB (Windows 11) | 8 GB or higher |
 | **App Footprint** | ~15–20 MB RAM (taskbar monitor only) | ~15–20 MB RAM |
 | **Disk Space** | ~35 MB install footprint | 70 MB+ (for traffic history and logs) |
-| **.NET Runtime** | Microsoft .NET 10 Desktop Runtime (x64) | .NET 10 Desktop Runtime (installed automatically) |
+| **.NET Runtime** | Microsoft .NET 11 Desktop Runtime (x64) | .NET 11 Desktop Runtime (installed automatically) |
 | **UI Runtime** | Microsoft Edge WebView2 Runtime | WebView2 Runtime (pre-installed on Windows 11) |
 | **Sensor Driver** | PawnIO Kernel Driver (bundled) | PawnIO Kernel Driver (installed automatically) |
 
@@ -27,7 +27,7 @@ This page details system requirements, installation methods, administrative perm
 
 1. Download `LocalTelemetrySetup.exe` from the latest [GitHub Releases](https://github.com/Nicconike/LocalTelemetry/releases).
 2. Run the installer executable and accept the Windows UAC elevation prompt.
-3. If missing, the installer automatically downloads and installs the official Microsoft .NET 10 Desktop Runtime.
+3. If missing, the installer automatically downloads and installs the official Microsoft .NET 11 Desktop Runtime.
 4. Select your installation folder (default: `C:\Program Files\LocalTelemetry`).
 5. Choose shortcut options and startup preferences.
 6. Click **Install**. The installer registers application files and starts the bundled PawnIO kernel driver.
@@ -51,7 +51,7 @@ scoop update localtelemetry
 
 ### :folder-archive: Method 3: Portable ZIP
 
-1. **Install Prerequisites**: Ensure you have installed the [.NET 10 Desktop Runtime (x64)](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe). On Windows 10, also install the [Microsoft Edge WebView2 Runtime](https://go.microsoft.com/fwlink/p/?LinkId=2124703) if missing (Windows 11 includes WebView2 by default).
+1. **Install Prerequisites**: Ensure you have installed the [.NET 11 Desktop Runtime (x64)](https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe). On Windows 10, also install the [Microsoft Edge WebView2 Runtime](https://go.microsoft.com/fwlink/p/?LinkId=2124703) if missing (Windows 11 includes WebView2 by default).
 2. **Download Archive**: Download `LocalTelemetry-win-x64.zip` from [GitHub Releases](https://github.com/Nicconike/LocalTelemetry/releases).
 3. **Extract to Writable Folder**: Extract the ZIP into a user-writable folder (such as `D:\Software\LocalTelemetry`). Avoid protected folders like `C:\Program Files` because portable mode stores settings, logs, and cache directly inside the application folder.
 4. **Launch Application**: Double-click `LocalTelemetry.exe` and accept the standard Windows UAC prompt. The application manifest requests elevation automatically to initialize the bundled `PawnIO` sensor driver (`PawnIO_setup.exe`).

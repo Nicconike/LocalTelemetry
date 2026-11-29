@@ -18,7 +18,7 @@ LocalTelemetry/
 │   │   │   └── reference/       # API, IPC, and Settings specifications
 │   │   └── about/               # Background and project motivation
 │   └── public/                  # Static images, icons, and videos
-├── src/                         # Production source code (.NET 10 + Svelte 5)
+├── src/                         # Production source code (.NET 11 + Svelte 5)
 │   ├── LocalTelemetry.Core/     # Hardware polling, PawnIO MSR/SMU, SystemInfo, Config
 │   │   ├── Config/              # AppSettings.cs and JSON persistence
 │   │   ├── Diagnostics/         # Log.cs structured file logger
@@ -48,20 +48,20 @@ LocalTelemetry/
 
 ## :layers: Module Responsibilities
 
-### `LocalTelemetry.Core` (.NET 10)
+### `LocalTelemetry.Core` (.NET 11)
 - Domain and hardware layer with zero UI dependencies.
 - Interfaces with the `PawnIO` kernel driver for processor MSRs and AMD SMU readings.
 - Discovers hardware specifications (`HardwareInventory.cs`) and manages configuration (`AppSettings.cs`).
 - Tracks network usage and imports historical records from Windows SRUM (`TrafficHistoryStore.cs`).
 
-### `LocalTelemetry.App` (.NET 10 WPF)
+### `LocalTelemetry.App` (.NET 11 WPF)
 - Primary application host process.
 - Embeds the layered transparent overlay into the Windows taskbar shell (`TaskbarEmbedder.cs`).
 - Manages the system tray icon, tooltips, and context menus (`TrayIconManager.cs`).
 - Evaluates threshold alerts and dispatches warnings (`AlertService.cs`).
 - Hosts the Svelte 5 settings panel inside Microsoft WebView2 (`SettingsShell.xaml.cs`).
 
-### `LocalTelemetry.Notifier` (.NET 10 WinForms)
+### `LocalTelemetry.Notifier` (.NET 11 WinForms)
 - Standalone out-of-process toast notification helper.
 - Communicates with the main app through an asynchronous Windows Named Pipe (`LocalTelemetryNotifier`).
 - Displays non-activating slide-in windows (`WS_EX_NOACTIVATE`) to protect gaming focus.

@@ -6,7 +6,7 @@ using LocalTelemetry.Core.Hardware.PawnIo;
 using NSubstitute;
 using Xunit;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
 
 namespace LocalTelemetry.Core.Tests.Hardware;
 

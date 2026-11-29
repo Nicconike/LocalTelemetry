@@ -62,7 +62,7 @@ public class WindowsNetworkUsageProviderTests
             DateTime tenDaysAgo = DateTime.Today.AddDays(-10);
 
             // 1. Inverted date range -> returns failure
-            var invertedResult = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, yesterday, tenDaysAgo);
+            var invertedResult = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, yesterday, tenDaysAgo, TestContext.Current.CancellationToken);
             invertedResult.Success.Should().BeFalse();
             invertedResult.ErrorMessage.Should().Contain("Start date must be before or equal to End date");
 
@@ -104,7 +104,7 @@ public class WindowsNetworkUsageProviderTests
             historyFile.SetDay(yesterday.Year, yesterday.Month, yesterday.Day, 1000, 2000, "Ethernet", "Test");
 
             // Up-to-date run
-            await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile);
+            await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, TestContext.Current.CancellationToken);
 
             // ImportTodayBaselineAsync via reflection with empty vs existing
             var importToday = typeof(WindowsNetworkUsageProvider).GetMethod("ImportTodayBaselineAsync", BindingFlags.NonPublic | BindingFlags.Static);
@@ -154,7 +154,7 @@ public class WindowsNetworkUsageProviderTests
             DateTime startDate = DateTime.Today.AddDays(-2);
             DateTime futureDate = DateTime.Today.AddDays(10);
 
-            var result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, futureDate);
+            var result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, futureDate, TestContext.Current.CancellationToken);
             result.Should().NotBeNull();
         }
         finally
@@ -212,11 +212,11 @@ public class WindowsNetworkUsageProviderTests
     public async Task WindowsNetworkUsageProvider_GetUsageAsync_SingleDay_And_HistoricalRange_Coverage()
     {
         // 1. Single day (start == end)
-        var singleDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today);
+        var singleDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
         singleDay.Should().NotBeNull();
 
         // 2. Historical chunk range (different dates)
-        var multiDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-3), DateTime.Today.AddDays(-1));
+        var multiDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-3), DateTime.Today.AddDays(-1), TestContext.Current.CancellationToken);
         multiDay.Should().NotBeNull();
 
         // 3. With cancelled token
@@ -460,12 +460,12 @@ public class WindowsNetworkUsageProviderTests
             DateTime endDate = DateTime.Today.AddDays(-1);
 
             // Import past range
-            var result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, endDate);
+            var result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, endDate, TestContext.Current.CancellationToken);
             result.Success.Should().BeTrue();
             result.DaysImported.Should().BeGreaterThanOrEqualTo(0);
 
             // Re-import same range -> days imported should be 0 and message indicates up-to-date or no activity
-            var reimport = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, endDate);
+            var reimport = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, endDate, TestContext.Current.CancellationToken);
             reimport.Success.Should().BeTrue();
             reimport.Message.Should().NotBeNullOrEmpty();
         }
@@ -655,27 +655,27 @@ public class WindowsNetworkUsageProviderTests
         {
             // 1. Null adapter
             WindowsNetworkUsageProvider.AdapterFactory = () => null;
-            var nullRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today);
+            var nullRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             nullRes.Should().BeEmpty();
 
             // 2. Non-physical IANA type
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockNonPhysical", "guid-nonphys", 99u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([]));
-            var nonPhysRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today);
+            var nonPhysRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             nonPhysRes.Should().BeEmpty();
 
             // 3. Single day query success
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockEthernet", "guid-eth", 6u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(1000UL, 500UL), (200UL, 100UL)]));
-            var singleRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today);
+            var singleRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             singleRes.Should().ContainSingle(r => r.DownBytes == 1200 && r.UpBytes == 600);
 
             // 4. Single day query throws exception
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockThrow", "guid-throw", 6u, (_, _, _) => throw new InvalidOperationException("API failure"));
-            var throwRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today);
+            var throwRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             throwRes.Should().BeEmpty();
 
             // 5. Multi-day 35-day query success
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockMulti", "guid-multi", 71u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(500UL, 250UL)]));
-            var multiRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-35), DateTime.Today);
+            var multiRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-35), DateTime.Today, TestContext.Current.CancellationToken);
             multiRes.Should().NotBeEmpty();
 
             // 6. Multi-day query with 30-day failure falling back to 7-day slices
@@ -686,12 +686,12 @@ public class WindowsNetworkUsageProviderTests
                 if (callCount == 1) throw new InvalidOperationException("30-day query failed");
                 return Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(300UL, 150UL)]);
             });
-            var fallbackRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-14), DateTime.Today);
+            var fallbackRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-14), DateTime.Today, TestContext.Current.CancellationToken);
             fallbackRes.Should().NotBeEmpty();
 
             // 7. Multi-day slice query throwing on all attempts
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockSliceThrow", "guid-fail", 6u, (_, _, _) => throw new InvalidOperationException("Slice failure"));
-            var allFailRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-5), DateTime.Today);
+            var allFailRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-5), DateTime.Today, TestContext.Current.CancellationToken);
             allFailRes.Should().BeEmpty();
         }
         finally
@@ -717,7 +717,7 @@ public class WindowsNetworkUsageProviderTests
             updated.Should().BeTrue();
 
             // 2. RefreshTodayUsageAsync normal flow
-            await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile);
+            await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, TestContext.Current.CancellationToken);
 
             // 3. Catch path in RefreshTodayUsageAsync
             var actRefreshThrow = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(null!);
@@ -728,7 +728,7 @@ public class WindowsNetworkUsageProviderTests
             await actImportSaveThrow.Should().NotThrowAsync();
 
             // 5. Catch path in ImportDateRangeAsync
-            var resultRange = await WindowsNetworkUsageProvider.ImportDateRangeAsync(null!, DateTime.Today.AddDays(-2), DateTime.Today);
+            var resultRange = await WindowsNetworkUsageProvider.ImportDateRangeAsync(null!, DateTime.Today.AddDays(-2), DateTime.Today, TestContext.Current.CancellationToken);
             resultRange.Success.Should().BeFalse();
 
             // 6. ImportHistoricalRecordsAsync when history is already up to date
@@ -851,7 +851,7 @@ public class WindowsNetworkUsageProviderTests
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter(
                 "MockEth", Guid.NewGuid().ToString("D"), 6u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([]));
 
-            var res = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end);
+            var res = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end, TestContext.Current.CancellationToken);
             res.Success.Should().BeTrue();
             res.DaysImported.Should().Be(0);
         }
@@ -871,7 +871,7 @@ public class WindowsNetworkUsageProviderTests
             // Test ThrowInGetDefaultAdapterForTesting
             WindowsNetworkUsageProvider.ThrowInGetDefaultAdapterForTesting = true;
             WindowsNetworkUsageProvider.AdapterFactory = null;
-            var usage = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today);
+            var usage = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             usage.Should().BeEmpty();
         }
         finally
@@ -915,7 +915,7 @@ public class WindowsNetworkUsageProviderTests
                 6u,
                 (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(5000UL, 3000UL)]));
 
-            await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile);
+            await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, TestContext.Current.CancellationToken);
             var today = DateTime.Today;
             var entry = historyFile.Find(today.Year, today.Month, today.Day, "Ethernet");
             entry.HasValue.Should().BeTrue();

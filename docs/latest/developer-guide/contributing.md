@@ -9,7 +9,7 @@ Contributions to **LocalTelemetry** are welcome. Follow these coding standards, 
 Ensure the following tools are installed before contributing:
 
 - **Operating System**: Windows 10 or Windows 11 (64-bit x64).
-- **Runtime & SDK**: [.NET 10 SDK](https://dotnet.microsoft.com/download) (latest release).
+- **Runtime & SDK**: [.NET 11 SDK](https://dotnet.microsoft.com/download) (latest release).
 - **Frontend Runtime**: [Bun](https://bun.sh/) (exclusive package manager for Svelte assets).
 - **IDE**: Visual Studio 2022+ (with desktop workload) or VS Code (with C# Dev Kit).
 
@@ -22,7 +22,7 @@ bun install
 bun run build
 cd ../../../..
 
-# 2. Build the full .NET 10 solution
+# 2. Build the full .NET 11 solution
 dotnet build --configuration Debug
 
 # 3. Verify tests pass
@@ -33,7 +33,7 @@ dotnet test --configuration Debug
 
 ## :file-text: Coding Standards
 
-### :file-code: C# Backend Standards (.NET 10 / C# 13)
+### :file-code: C# Backend Standards (.NET 11 / C# 13)
 
 - **File-Scoped Namespaces**: Use file-scoped namespaces for all C# files (`namespace LocalTelemetry.Core;`).
 - **Class Sealing**: Mark all internal and concrete classes as `sealed` unless designing explicitly for inheritance.

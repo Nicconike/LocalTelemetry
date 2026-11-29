@@ -2,7 +2,7 @@
 
 This document describes the public classes, interfaces, enums, and data contracts in `LocalTelemetry.Core`.
 
-All components target **.NET 10** on Windows x64.
+All components target **.NET 11** on Windows x64.
 
 ---
 

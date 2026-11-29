@@ -527,7 +527,7 @@ public class ProgramTests
         using var waitToken = new CancellationTokenSource(2000);
         while (!cts.IsCancellationRequested && !waitToken.IsCancellationRequested)
         {
-            await Task.Delay(10);
+            await Task.Delay(10, TestContext.Current.CancellationToken);
         }
 
         cts.IsCancellationRequested.Should().BeTrue();
@@ -552,7 +552,7 @@ public class ProgramTests
         using var waitToken = new CancellationTokenSource(3000);
         while (!cts.IsCancellationRequested && !waitToken.IsCancellationRequested)
         {
-            await Task.Delay(20);
+            await Task.Delay(20, TestContext.Current.CancellationToken);
         }
 
         cts.IsCancellationRequested.Should().BeTrue();

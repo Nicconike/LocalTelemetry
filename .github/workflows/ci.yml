@@ -141,9 +141,9 @@ jobs:
                   restore-keys: ${{ runner.os }}-nuget-
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+              uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
               with:
-                  dotnet-version: 10.0.x
+                  dotnet-version: 11.0.x
 
             - name: Format Check
               run: dotnet format --verify-no-changes
@@ -152,40 +152,40 @@ jobs:
               run: dotnet build --configuration Debug
 
             - name: Test Core
-              run: dotnet test tests/LocalTelemetry.Core.Tests/LocalTelemetry.Core.Tests.csproj --configuration Debug --no-build --verbosity minimal --collect:"XPlat Code Coverage" --results-directory TestResults/core -p:Platform=x64
+              run: dotnet test --project tests/LocalTelemetry.Core.Tests/LocalTelemetry.Core.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --results-directory TestResults/core
 
             - name: Upload Core Coverage
               uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   slug: Nicconike/LocalTelemetry
-                  files: TestResults/core/**/coverage.cobertura.xml
+                  files: TestResults/core/**/coverage.cobertura*.xml
                   flags: core
                   disable_search: true
                   plugins: noop
 
             - name: Test Notifier
-              run: dotnet test tests/LocalTelemetry.Notifier.Tests/LocalTelemetry.Notifier.Tests.csproj --configuration Debug --no-build --verbosity minimal --collect:"XPlat Code Coverage" --results-directory TestResults/notifier -p:Platform=x64
+              run: dotnet test --project tests/LocalTelemetry.Notifier.Tests/LocalTelemetry.Notifier.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --results-directory TestResults/notifier
 
             - name: Upload Notifier Coverage
               uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   slug: Nicconike/LocalTelemetry
-                  files: TestResults/notifier/**/coverage.cobertura.xml
+                  files: TestResults/notifier/**/coverage.cobertura*.xml
                   flags: notifier
                   disable_search: true
                   plugins: noop
 
             - name: Test App
-              run: dotnet test tests/LocalTelemetry.App.Tests/LocalTelemetry.App.Tests.csproj --configuration Debug --no-build --verbosity minimal --collect:"XPlat Code Coverage" --results-directory TestResults/app -p:Platform=x64
+              run: dotnet test --project tests/LocalTelemetry.App.Tests/LocalTelemetry.App.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --coverlet-include "[LocalTelemetry]*" --coverlet-exclude "[LocalTelemetry.Core]*" --results-directory TestResults/app
 
             - name: Upload App Coverage
               uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   slug: Nicconike/LocalTelemetry
-                  files: TestResults/app/**/coverage.cobertura.xml
+                  files: TestResults/app/**/coverage.cobertura*.xml
                   flags: app
                   disable_search: true
                   plugins: noop

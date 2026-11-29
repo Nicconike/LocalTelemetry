@@ -5,7 +5,7 @@ Thank you for contributing to LocalTelemetry!
 ## Prerequisites
 
 - Windows 10/11 (64-bit x64)
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - [Bun](https://bun.sh/) (runtime and package manager for frontend)
 - [Visual Studio 2022+](https://visualstudio.microsoft.com/) or [VS Code](https://code.visualstudio.com/) with C# Dev Kit
 

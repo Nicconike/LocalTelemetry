@@ -567,7 +567,7 @@ public class DiskQueryTests
                 return true;
             };
 
-            var busRes = (string)queryBusMethod.Invoke(null, [101])!;
+            var busRes = (string)queryBusMethod.Invoke(null, [10101])!;
             busRes.Should().Be("NVMe");
 
             // Case 2: BusType = 0 (Unknown)
@@ -576,7 +576,7 @@ public class DiskQueryTests
                 Array.Clear(outBuf, 0, outBuf.Length);
                 return true;
             };
-            busRes = (string)queryBusMethod.Invoke(null, [102])!;
+            busRes = (string)queryBusMethod.Invoke(null, [10102])!;
             busRes.Should().BeEmpty();
 
             // Case 3: BusType = 99 (> 32 garbage)
@@ -588,7 +588,7 @@ public class DiskQueryTests
                 }
                 return true;
             };
-            busRes = (string)queryBusMethod.Invoke(null, [103])!;
+            busRes = (string)queryBusMethod.Invoke(null, [10103])!;
             busRes.Should().BeEmpty();
 
             // Case 4: Exception during parsing
@@ -596,7 +596,7 @@ public class DiskQueryTests
             {
                 throw new InvalidOperationException("Simulated IOCTL error");
             };
-            busRes = (string)queryBusMethod.Invoke(null, [104])!;
+            busRes = (string)queryBusMethod.Invoke(null, [10104])!;
             busRes.Should().BeEmpty();
 
             // Case 5: Boot drive extents via IOCTL

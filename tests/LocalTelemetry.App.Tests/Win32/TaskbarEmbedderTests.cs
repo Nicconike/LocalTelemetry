@@ -1340,8 +1340,10 @@ public class TaskbarEmbedderTests
         var queryAppList = typeof(TaskbarEmbedder).GetMethod("QueryAppListRightEdgeFromAutomation", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         var origExplorerTray = TaskbarEmbedder.ExplorerTrayWndOverride;
+        var lastWidgetQueryTicksField = typeof(TaskbarEmbedder).GetField("_lastWidgetQueryTicks", BindingFlags.NonPublic | BindingFlags.Static);
         try
         {
+            lastWidgetQueryTicksField?.SetValue(null, 0L);
             TaskbarEmbedder.ExplorerTrayWndOverride = () => IntPtr.Zero;
             var wRes = queryWidgets.Invoke(null, [IntPtr.Zero, 1920]);
             wRes.Should().Be((-1, -1));
@@ -2301,7 +2303,12 @@ public class TaskbarEmbedderTests
     [WpfFact]
     public void TaskbarEmbedder_ComputeBandWin10X_SpaceConstrained_ClampsWithoutOverlappingApps()
     {
-        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1000, 40) };
+        using var parentForm = new Form
+        {
+            StartPosition = FormStartPosition.Manual,
+            FormBorderStyle = FormBorderStyle.None,
+            Bounds = new Rectangle(0, 0, 1000, 40)
+        };
         using var bandForm = new Form { Bounds = new Rectangle(0, 0, 800, 40) };
         parentForm.Show();
         bandForm.Show();

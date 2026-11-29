@@ -20,7 +20,7 @@ using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
 
 namespace LocalTelemetry.App.Tests;
 
@@ -1423,8 +1423,10 @@ public class AppTests
 
         // 2. LaunchTaskManager reflection invocation
         var origTaskMgr = App.TaskManagerProcessLauncher;
+        var origTaskMgrAction = App.TaskManagerLauncherAction;
         try
         {
+            App.TaskManagerLauncherAction = null;
             bool taskMgrFired = false;
             App.TaskManagerProcessLauncher = _ => taskMgrFired = true;
             var launchTaskMgr = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -1433,6 +1435,7 @@ public class AppTests
         }
         finally
         {
+            App.TaskManagerLauncherAction = origTaskMgrAction;
             App.TaskManagerProcessLauncher = origTaskMgr;
         }
     }

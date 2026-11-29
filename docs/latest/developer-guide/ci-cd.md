@@ -30,7 +30,7 @@ flowchart LR
         Commitlint["<b>1. Commitlint</b><br/>Conventional Commits"]
         Vitest["<b>2. Bun Vitest</b><br/>Svelte 5 Runes Tests"]
         ReleaseTest["<b>3. Release Tests</b><br/>Changelog & Release Suite"]
-        DotNetBuild["<b>4. .NET 10 Build</b><br/>Compile & Format Check"]
+        DotNetBuild["<b>4. .NET 11 Build</b><br/>Compile & Format Check"]
         DotNetTest["<b>5. xUnit Tests</b><br/>Core • App • Notifier"]
         Coverage["<b>6. Code Coverage</b><br/>Codecov & SonarCloud"]
 
@@ -101,8 +101,8 @@ flowchart LR
 - **Triggers**: Pushes and pull requests targeting `master` and `develop`.
 - **Validation**: Enforces Conventional Commits using `commitlint`.
 - **Frontend Verification**: Executes Svelte 5 Vitest unit tests with coverage reporting via Bun.
-- **Backend Verification**: Compiles `.NET 10` solution in `Debug`, validates code formatting with `dotnet format --verify-no-changes`, and executes xUnit test suites for `Core`, `App`, and `Notifier`.
-- **Coverage**: Collects XPlat Code Coverage metrics and uploads reports to Codecov.
+- **Backend Verification**: Compiles `.NET 11` solution in `Debug`, validates code formatting with `dotnet format --verify-no-changes`, and executes xUnit v3 (MTP) test suites for `Core`, `App`, and `Notifier`.
+- **Coverage**: Collects Coverlet MTP Cobertura coverage metrics and uploads reports to Codecov.
 
 ### 2. Automated Release & Packaging (`release.yml`)
 - **Triggers**: Pushes to `master` (stable release) and `develop` (beta release).

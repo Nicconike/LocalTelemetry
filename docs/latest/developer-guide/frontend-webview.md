@@ -26,7 +26,7 @@ Communication between the C# WPF host (`SettingsShell.xaml.cs`) and the Svelte f
 sequenceDiagram
     autonumber
 
-    box "WPF Host Process (.NET 10)" #0c2b4d
+    box "WPF Host Process (.NET 11)" #0c2b4d
     participant CSharp as SettingsShell.xaml.cs<br/>(C# WPF Controller)
     end
 
