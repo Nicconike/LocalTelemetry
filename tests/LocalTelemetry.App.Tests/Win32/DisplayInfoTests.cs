@@ -93,4 +93,32 @@ public sealed class DisplayInfoTests : IDisposable
         embedder.TargetDisplay.Should().Be(secDisplay);
         embedder.GetTargetTrayWnd().Should().Be(new IntPtr(0x5555));
     }
+
+    [Fact]
+    public void DisplayInfo_HasTaskbar_WithRealIsWindowCheck_ReturnsFalseForInvalidHwnd()
+    {
+        DisplayInfo.SkipIsWindowCheckForTesting = false;
+        var d = new DisplayInfo { TaskbarHwnd = new IntPtr(0x123456) };
+        d.HasTaskbar.Should().BeFalse();
+    }
+
+    [Fact]
+    public void DisplayInfo_EnumerateDisplays_LiveScreens_And_ErrorHandling()
+    {
+        DisplayInfo.EnumerateDisplaysOverride = null;
+        using var dummyTray = new System.Windows.Forms.Form { Bounds = new Rectangle(0, 0, 100, 40) };
+        _ = dummyTray.Handle;
+
+        TaskbarEmbedder.ExplorerTrayWndOverride = () => dummyTray.Handle;
+        TaskbarEmbedder.ExplorerSecondaryTrayWndsOverride = () => [dummyTray.Handle];
+
+        var list = DisplayInfo.EnumerateDisplays();
+        list.Should().NotBeEmpty();
+        list[0].IsPrimary.Should().BeTrue();
+
+        // Catch path when ExplorerTrayWndOverride throws
+        TaskbarEmbedder.ExplorerTrayWndOverride = () => throw new InvalidOperationException("Simulated display error");
+        var emptyOnError = DisplayInfo.EnumerateDisplays();
+        emptyOnError.Should().BeEmpty();
+    }
 }

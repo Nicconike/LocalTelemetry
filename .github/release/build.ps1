@@ -48,8 +48,8 @@ Invoke-WebRequest -Uri $pawnUrl -OutFile "./publish/PawnIO_setup.exe"
 
 # Ensure WebView2Loader.dll native interop is present in publish directory
 $wv2Paths = @(
-    "src/LocalTelemetry.App/bin/Release/net10.0-windows10.0.19041.0/win-x64/WebView2Loader.dll",
-    "src/LocalTelemetry.App/bin/Debug/net10.0-windows10.0.19041.0/win-x64/WebView2Loader.dll"
+    "src/LocalTelemetry.App/bin/Release/net11.0-windows10.0.19041.0/win-x64/WebView2Loader.dll",
+    "src/LocalTelemetry.App/bin/Debug/net11.0-windows10.0.19041.0/win-x64/WebView2Loader.dll"
 )
 foreach ($wv2 in $wv2Paths) {
     if (Test-Path $wv2) {

@@ -6,7 +6,7 @@ using LocalTelemetry.Core.Hardware.PawnIo;
 using NSubstitute;
 using Xunit;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
 
 namespace LocalTelemetry.Core.Tests.Hardware;
 
@@ -690,12 +690,16 @@ public class SystemInfoTests
             var batNameField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static);
             var batCapField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
             var batFccField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
+            var batCapMwhField = typeof(SystemInfo).GetField("_batteryDesignCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
+            var batFccMwhField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
 
             object? origHasBat = hasBatField!.GetValue(null);
             object? origMfr = batMfrField!.GetValue(null);
             object? origName = batNameField!.GetValue(null);
             object? origCap = batCapField!.GetValue(null);
             object? origFcc = batFccField!.GetValue(null);
+            object? origCapMwh = batCapMwhField!.GetValue(null);
+            object? origFccMwh = batFccMwhField!.GetValue(null);
 
             try
             {
@@ -704,6 +708,8 @@ public class SystemInfoTests
                 batNameField.SetValue(null, null);
                 batCapField.SetValue(null, null);
                 batFccField.SetValue(null, null);
+                batCapMwhField.SetValue(null, null);
+                batFccMwhField.SetValue(null, null);
 
                 SystemInfo.GetBatteryManufacturer().Should().NotBeNullOrEmpty();
                 SystemInfo.GetBatteryDeviceName().Should().NotBeNullOrEmpty();
@@ -721,6 +727,8 @@ public class SystemInfoTests
                 batNameField.SetValue(null, origName);
                 batCapField.SetValue(null, origCap);
                 batFccField.SetValue(null, origFcc);
+                batCapMwhField.SetValue(null, origCapMwh);
+                batFccMwhField.SetValue(null, origFccMwh);
             }
         });
     }
@@ -2796,6 +2804,18 @@ public class SystemInfoTests
             SystemInfo.ThrowInRegistrySpeedForTesting = false;
             SystemInfo.ResetCaches();
         }
+    }
+
+    [Fact]
+    public void SystemInfo_ResolveBatteryVendorToken_HandlesPatternsCodesAndBoundaries()
+    {
+        SystemInfo.ResolveBatteryVendorToken("").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("   ").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("Sunwoda Electronics").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("SWD").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("123-SWD-456").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("XSWDX").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("UnknownBrandXYZ").Should().BeEmpty();
     }
 
     private sealed class MockPawnIoSpeedTransport(ulong[] returnValues) : IPawnIoTransport

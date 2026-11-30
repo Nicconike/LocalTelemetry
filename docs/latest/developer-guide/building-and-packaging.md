@@ -20,10 +20,10 @@ cd ../../../..
 `LocalTelemetry.App.csproj` automatically copies `LocalTelemetry.Notifier.exe`, embedded frontend assets from `wwwroot/dist`, `PawnIO_setup.exe`, and `Uninstall.bat`:
 
 ```powershell
-# Framework-dependent build (requires .NET 10 Desktop Runtime, used in release pipeline)
+# Framework-dependent build (requires .NET 11 Desktop Runtime, used in release pipeline)
 dotnet publish src/LocalTelemetry.App/LocalTelemetry.App.csproj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -o ./publish/
 
-# Self-contained build (bundles the full .NET 10 runtime)
+# Self-contained build (bundles the full .NET 11 runtime)
 dotnet publish src/LocalTelemetry.App/LocalTelemetry.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o ./publish/
 ```
 
@@ -44,7 +44,7 @@ LocalTelemetry uses **Inno Setup 7** to compile `LocalTelemetrySetup.exe` using 
 ### Installer Automation Features
 
 - **Process Detection**: Prompts to close active `LocalTelemetry.exe` or `LocalTelemetry.Notifier.exe` processes before updating.
-- **Runtime Bootstrapper**: Detects whether .NET 10 Desktop Runtime is present. If missing, downloads and installs it automatically with a progress bar.
+- **Runtime Bootstrapper**: Detects whether .NET 11 Desktop Runtime is present. If missing, downloads and installs it automatically with a progress bar.
 - **Driver Provisioning**: Registers and starts the `PawnIO` service silently.
 - **Scheduled Task Registration**: Uses Task Scheduler COM automation to create `LocalTelemetry Startup` with highest privileges.
 - **Selective Data Cleanup**: Prompts the user during uninstallation to select whether configuration, logs, or traffic history should be deleted.

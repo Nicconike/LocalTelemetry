@@ -71,13 +71,13 @@ public class NotificationClientTests
             await server.WaitForConnectionAsync();
             using var reader = new StreamReader(server, Encoding.UTF8);
             received = await reader.ReadLineAsync();
-        });
+        }, TestContext.Current.CancellationToken);
 
-        if (serverReady.Wait(TimeSpan.FromSeconds(2)))
+        if (serverReady.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken))
         {
             using var client = new NotificationClient(pipeName, 2000);
-            await client.SendToastAsync("Test Title", "Test Body", "TestTag");
-            await serverTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await client.SendToastAsync("Test Title", "Test Body", "TestTag", TestContext.Current.CancellationToken);
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
             received.Should().NotBeNullOrEmpty();
             received.Should().Contain("ShowToast");
@@ -100,13 +100,13 @@ public class NotificationClientTests
             await server.WaitForConnectionAsync();
             using var reader = new StreamReader(server, Encoding.UTF8);
             received = await reader.ReadLineAsync();
-        });
+        }, TestContext.Current.CancellationToken);
 
-        if (serverReady.Wait(TimeSpan.FromSeconds(2)))
+        if (serverReady.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken))
         {
             using var client = new NotificationClient(pipeName, 2000);
-            await client.SendShutdownAsync();
-            await serverTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await client.SendShutdownAsync(TestContext.Current.CancellationToken);
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
             received.Should().NotBeNullOrEmpty();
             received.Should().Contain("Shutdown");

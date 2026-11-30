@@ -20,7 +20,7 @@ using Microsoft.Extensions.Logging;
 using NSubstitute;
 using Xunit;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
 
 namespace LocalTelemetry.App.Tests;
 
@@ -1423,8 +1423,10 @@ public class AppTests
 
         // 2. LaunchTaskManager reflection invocation
         var origTaskMgr = App.TaskManagerProcessLauncher;
+        var origTaskMgrAction = App.TaskManagerLauncherAction;
         try
         {
+            App.TaskManagerLauncherAction = null;
             bool taskMgrFired = false;
             App.TaskManagerProcessLauncher = _ => taskMgrFired = true;
             var launchTaskMgr = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -1433,6 +1435,7 @@ public class AppTests
         }
         finally
         {
+            App.TaskManagerLauncherAction = origTaskMgrAction;
             App.TaskManagerProcessLauncher = origTaskMgr;
         }
     }
@@ -2014,6 +2017,569 @@ public class AppTests
         {
             App.NotifierLauncherAction = origLauncher;
             typeof(App).GetField("_notifierLaunched", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, false);
+        }
+    }
+
+    [WpfFact]
+    public void App_SettingsWaitHandles_And_ExitSettingsProcess_Coverage()
+    {
+        var app = GetOrCreateApp();
+        var origEnforce = App.EnforceSingleInstance;
+        try
+        {
+            App.EnforceSingleInstance = true;
+            var regWait = typeof(App).GetMethod("RegisterSettingsWaitHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            regWait.Invoke(app, null);
+
+            var regSingle = typeof(App).GetMethod("RegisterSingleInstanceWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            regSingle.Invoke(app, null);
+
+            // ActivateSettingsShellWindow when _settingsShell is null (no-op)
+            var activate = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            activate.Invoke(app, null);
+
+            // ExitSettingsProcess cleans up handles cleanly
+            var exitSettings = typeof(App).GetMethod("ExitSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var exitArgsCtor = typeof(System.Windows.ExitEventArgs).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(int)], null);
+            var exitArgs = (System.Windows.ExitEventArgs)exitArgsCtor!.Invoke([0]);
+            var act = () => exitSettings.Invoke(app, [exitArgs]);
+            act.Should().NotThrow();
+        }
+        finally
+        {
+            App.EnforceSingleInstance = origEnforce;
+        }
+    }
+
+    [WpfFact]
+    public void App_PowerSuspension_And_SessionLock_StateCoverage()
+    {
+        var app = GetOrCreateApp();
+
+        var onSuspended = typeof(App).GetMethod("HandlePowerSuspended", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var onResumed = typeof(App).GetMethod("HandlePowerResumed", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var onLock = typeof(App).GetMethod("HandleSessionLockStateChanged", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        // Suspend -> resume while unlocked
+        onSuspended.Invoke(app, null);
+        ((bool)typeof(App).GetField("_isAppPowerSuspended", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!).Should().BeTrue();
+
+        onResumed.Invoke(app, null);
+        ((bool)typeof(App).GetField("_isAppPowerSuspended", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!).Should().BeFalse();
+
+        // Lock session -> resume while locked (should not resume timers)
+        onLock.Invoke(app, [true]);
+        ((bool)typeof(App).GetField("_isAppSessionLocked", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!).Should().BeTrue();
+
+        onSuspended.Invoke(app, null);
+        onResumed.Invoke(app, null);
+
+        // Unlock session while suspended (should not resume timers)
+        onSuspended.Invoke(app, null);
+        onLock.Invoke(app, [false]);
+
+        // Clean state: resume and unlock
+        onResumed.Invoke(app, null);
+        onLock.Invoke(app, [false]);
+        ((bool)typeof(App).GetField("_isAppPowerSuspended", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!).Should().BeFalse();
+        ((bool)typeof(App).GetField("_isAppSessionLocked", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app)!).Should().BeFalse();
+    }
+
+    [WpfFact]
+    public void App_SignalTrafficUpdated_And_CloseExternalSettingsProcess_Coverage()
+    {
+        var app = GetOrCreateApp();
+        string testTrafficEvent = @"Local\Test_TrafficUpdated_" + Guid.NewGuid().ToString("N");
+        string testCloseEvent = @"Local\Test_SettingsClose_" + Guid.NewGuid().ToString("N");
+
+        var origTrafficName = App.SettingsTrafficUpdatedEventName;
+        var origCloseName = App.SettingsCloseEventName;
+
+        try
+        {
+            App.SettingsTrafficUpdatedEventName = testTrafficEvent;
+            App.SettingsCloseEventName = testCloseEvent;
+
+            var signalTraffic = typeof(App).GetMethod("SignalTrafficUpdated", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var closeExternal = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            // 1. When events do not exist (TryOpenExisting returns false)
+            var actTrafficMissing = () => signalTraffic.Invoke(null, null);
+            actTrafficMissing.Should().NotThrow();
+
+            var actCloseMissing = () => closeExternal.Invoke(app, null);
+            actCloseMissing.Should().NotThrow();
+
+            // 2. When events exist (signal sets them)
+            using (var trafficWaitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testTrafficEvent))
+            {
+                signalTraffic.Invoke(null, null);
+                trafficWaitHandle.WaitOne(500).Should().BeTrue();
+            }
+
+            using (var closeWaitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testCloseEvent))
+            {
+                closeExternal.Invoke(app, null);
+                closeWaitHandle.WaitOne(500).Should().BeTrue();
+            }
+
+            var cleanUpHandles = typeof(App).GetMethod("CleanUpIpcAndInstanceHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            cleanUpHandles.Invoke(app, null);
+        }
+        finally
+        {
+            App.SettingsTrafficUpdatedEventName = origTrafficName;
+            App.SettingsCloseEventName = origCloseName;
+        }
+    }
+
+    [WpfFact]
+    public void App_SetupSettingsProcessMainWindow_And_ActivateSettingsShell_Coverage()
+    {
+        var app = GetOrCreateApp();
+        var origSuppress = App.SuppressSettingsWindowForTesting;
+        var origReloadEvent = App.SettingsReloadEventName;
+        string testReloadName = @"Local\Test_SettingsReload_" + Guid.NewGuid().ToString("N");
+
+        try
+        {
+            App.SuppressSettingsWindowForTesting = true;
+            App.SettingsReloadEventName = testReloadName;
+
+            var setupSettings = typeof(App).GetMethod("SetupSettingsProcessMainWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            setupSettings.Invoke(app, null);
+
+            var shell = (SettingsShell?)typeof(App).GetField("_settingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app);
+            shell.Should().NotBeNull();
+
+            // Test ActivateSettingsShellWindow when minimized
+            shell.WindowState = WindowState.Minimized;
+            var activate = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            activate.Invoke(app, null);
+            shell.WindowState.Should().Be(WindowState.Normal);
+
+            // Test settings applied handler attached by SetupSettingsProcessMainWindow
+            using (var reloadWaitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testReloadName))
+            {
+                var appliedField = typeof(SettingsShell).GetField("SettingsApplied", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                if (appliedField?.GetValue(shell) is Action appliedHandler)
+                {
+                    appliedHandler.Invoke();
+                    reloadWaitHandle.WaitOne(500).Should().BeTrue();
+                }
+            }
+
+            // Static helper kill orphaned notifiers call
+            var killOrphans = typeof(App).GetMethod("KillOrphanedNotifierProcesses", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var actKill = () => killOrphans.Invoke(null, null);
+            actKill.Should().NotThrow();
+        }
+        finally
+        {
+            App.SuppressSettingsWindowForTesting = origSuppress;
+            App.SettingsReloadEventName = origReloadEvent;
+        }
+    }
+
+    [WpfFact]
+    public void App_SignalRunningInstances_And_QuitApp_Coverage()
+    {
+        var app = GetOrCreateApp();
+
+        // 1. SignalRunningMainInstance with and without event
+        var sigMain = typeof(App).GetMethod("SignalRunningMainInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var actSigMain = () => sigMain.Invoke(null, null);
+        actSigMain.Should().NotThrow();
+
+        string testMainEvent = @"Local\Test_MainInst_" + Guid.NewGuid().ToString("N");
+        var origMainName = App.SingleInstanceEventName;
+        try
+        {
+            App.SingleInstanceEventName = testMainEvent;
+            using var waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testMainEvent);
+            sigMain.Invoke(null, null);
+            waitHandle.WaitOne(500).Should().BeTrue();
+        }
+        finally
+        {
+            App.SingleInstanceEventName = origMainName;
+        }
+
+        // 2. SignalRunningSettingsInstance with and without event
+        var sigSettings = typeof(App).GetMethod("SignalRunningSettingsInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var actSigSettings = () => sigSettings.Invoke(null, null);
+        actSigSettings.Should().NotThrow();
+
+        string testSettingsEvent = @"Local\Test_SettingsInst_" + Guid.NewGuid().ToString("N");
+        var origSettingsName = App.SettingsShowEventName;
+        try
+        {
+            App.SettingsShowEventName = testSettingsEvent;
+            using var waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testSettingsEvent);
+            sigSettings.Invoke(null, null);
+            waitHandle.WaitOne(500).Should().BeTrue();
+        }
+        finally
+        {
+            App.SettingsShowEventName = origSettingsName;
+        }
+
+        // 3. TryActivateExistingSettingsShell when null and when set
+        var tryActivate = typeof(App).GetMethod("TryActivateExistingSettingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ((bool)tryActivate.Invoke(app, null)!).Should().BeFalse();
+
+        // 4. QuitApp with QuitAppAction override
+        bool quitFired = false;
+        var origQuit = App.QuitAppAction;
+        try
+        {
+            App.QuitAppAction = () => quitFired = true;
+            var quitMethod = typeof(App).GetMethod("QuitApp", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            quitMethod.Invoke(app, null);
+            quitFired.Should().BeTrue();
+        }
+        finally
+        {
+            App.QuitAppAction = origQuit;
+        }
+    }
+
+    [WpfFact]
+    public void App_CleanUpIpcAndInstanceHandles_FullCoverage()
+    {
+        var app = GetOrCreateApp();
+
+        using var evReload = new EventWaitHandle(false, EventResetMode.AutoReset);
+        using var evShow = new EventWaitHandle(false, EventResetMode.AutoReset);
+        using var evClose = new EventWaitHandle(false, EventResetMode.AutoReset);
+        using var evTraffic = new EventWaitHandle(false, EventResetMode.AutoReset);
+        using var evSingle = new EventWaitHandle(false, EventResetMode.AutoReset);
+
+        var whReload = ThreadPool.RegisterWaitForSingleObject(evReload, (_, _) => { }, null, -1, true);
+        var whShow = ThreadPool.RegisterWaitForSingleObject(evShow, (_, _) => { }, null, -1, true);
+        var whClose = ThreadPool.RegisterWaitForSingleObject(evClose, (_, _) => { }, null, -1, true);
+        var whTraffic = ThreadPool.RegisterWaitForSingleObject(evTraffic, (_, _) => { }, null, -1, true);
+        var whSingle = ThreadPool.RegisterWaitForSingleObject(evSingle, (_, _) => { }, null, -1, true);
+
+        var mutexSettings = new Mutex(false);
+        var mutexSingle = new Mutex(false);
+
+        typeof(App).GetField("_settingsReloadEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evReload);
+        typeof(App).GetField("_settingsReloadWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whReload);
+        typeof(App).GetField("_settingsShowEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evShow);
+        typeof(App).GetField("_settingsShowWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whShow);
+        typeof(App).GetField("_settingsCloseEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evClose);
+        typeof(App).GetField("_settingsCloseWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whClose);
+        typeof(App).GetField("_settingsTrafficUpdatedEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evTraffic);
+        typeof(App).GetField("_settingsTrafficUpdatedWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whTraffic);
+        typeof(App).GetField("_singleInstanceEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evSingle);
+        typeof(App).GetField("_singleInstanceWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whSingle);
+        typeof(App).GetField("_settingsMutex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, mutexSettings);
+        typeof(App).GetField("_singleInstanceMutex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, mutexSingle);
+
+        var cleanup = typeof(App).GetMethod("CleanUpIpcAndInstanceHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        cleanup.Invoke(app, null);
+
+        typeof(App).GetField("_settingsReloadEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app).Should().BeNull();
+        typeof(App).GetField("_settingsShowEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app).Should().BeNull();
+        typeof(App).GetField("_settingsMutex", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app).Should().BeNull();
+    }
+
+    [WpfFact]
+    public void App_LaunchSettingsProcess_Coverage()
+    {
+        var app = GetOrCreateApp();
+
+        string testMutex = @"Local\Test_SettingsMut_" + Guid.NewGuid().ToString("N");
+        string testShow = @"Local\Test_SettingsShow_" + Guid.NewGuid().ToString("N");
+
+        var origMutexName = App.SettingsMutexName;
+        var origShowName = App.SettingsShowEventName;
+        var origLauncher = App.SettingsProcessLauncher;
+
+        try
+        {
+            App.SettingsMutexName = testMutex;
+            App.SettingsShowEventName = testShow;
+
+            // 1. Mutex and event exist -> signals event
+            using var mutex = new Mutex(false, testMutex);
+            using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, testShow);
+
+            var launch = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            launch.Invoke(app, null);
+            showEvent.WaitOne(500).Should().BeTrue();
+
+            // 2. Neither exists -> launches process via SettingsProcessLauncher
+            App.SettingsMutexName = @"Local\NonExistent_" + Guid.NewGuid().ToString("N");
+            App.SettingsShowEventName = @"Local\NonExistent_" + Guid.NewGuid().ToString("N");
+
+            bool launcherCalled = false;
+            App.SettingsProcessLauncher = _ => launcherCalled = true;
+            launch.Invoke(app, null);
+            launcherCalled.Should().BeTrue();
+        }
+        finally
+        {
+            App.SettingsMutexName = origMutexName;
+            App.SettingsShowEventName = origShowName;
+            App.SettingsProcessLauncher = origLauncher;
+        }
+    }
+
+    [WpfFact]
+    public void App_EnsureNotifierStopped_WithProcess_Coverage()
+    {
+        var app = GetOrCreateApp();
+
+        using var dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!;
+        dummyProc.WaitForExit(2000);
+
+        typeof(App).GetField("_notifierProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, dummyProc);
+        typeof(App).GetField("_notifierLaunched", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, true);
+
+        app.EnsureNotifierStopped();
+        typeof(App).GetField("_notifierProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app).Should().BeNull();
+    }
+
+    [WpfFact]
+    public void App_SettingsProcessAndLifecycle_FullCoverage()
+    {
+        var app = GetOrCreateApp();
+
+        // 1. CloseExternalSettingsProcess with exited and running processes
+        using (var exitedProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!)
+        {
+            exitedProc.WaitForExit(2000);
+            typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, exitedProc);
+            var closeMethod = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            closeMethod.Invoke(app, null);
+        }
+
+        using (var runningProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 > nul") { CreateNoWindow = true, UseShellExecute = false })!)
+        {
+            typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, runningProc);
+            var closeMethod = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            closeMethod.Invoke(app, null);
+        }
+
+        // 2. LaunchSettingsProcess with ProcessStarter
+        var origLauncher = App.SettingsProcessLauncher;
+        var origStarter = App.ProcessStarter;
+        try
+        {
+            App.SettingsProcessLauncher = null;
+            App.ProcessStarter = _ => null;
+            var launchMethod = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            launchMethod.Invoke(app, null);
+        }
+        finally
+        {
+            App.SettingsProcessLauncher = origLauncher;
+            App.ProcessStarter = origStarter;
+        }
+
+        // 3. TryActivateExistingSettingsShell & WireSettingsShellLifecycle
+        var origSuppress = App.SuppressSettingsWindowForTesting;
+        try
+        {
+            App.SuppressSettingsWindowForTesting = false;
+            var shell = new SettingsShell(new AppSettings());
+            new System.Windows.Interop.WindowInteropHelper(shell).EnsureHandle();
+            typeof(App).GetField("_settingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, shell);
+
+            shell.WindowState = WindowState.Minimized;
+            var tryActivate = typeof(App).GetMethod("TryActivateExistingSettingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            ((bool)tryActivate.Invoke(app, null)!).Should().BeTrue();
+
+            var wireLifecycle = typeof(App).GetMethod("WireSettingsShellLifecycle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Action<bool, int> dummySlotHandler = (_, _) => { };
+            wireLifecycle.Invoke(app, [dummySlotHandler]);
+
+            shell.Close();
+        }
+        finally
+        {
+            App.SuppressSettingsWindowForTesting = origSuppress;
+        }
+
+        // 4. ExitSettingsProcess with active handles
+        using var evShow = new EventWaitHandle(false, EventResetMode.AutoReset);
+        using var evClose = new EventWaitHandle(false, EventResetMode.AutoReset);
+        using var evTraffic = new EventWaitHandle(false, EventResetMode.AutoReset);
+        var whShow = ThreadPool.RegisterWaitForSingleObject(evShow, (_, _) => { }, null, -1, true);
+        var whClose = ThreadPool.RegisterWaitForSingleObject(evClose, (_, _) => { }, null, -1, true);
+        var whTraffic = ThreadPool.RegisterWaitForSingleObject(evTraffic, (_, _) => { }, null, -1, true);
+        var mutexSettings = new Mutex(false);
+
+        typeof(App).GetField("_settingsShowEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evShow);
+        typeof(App).GetField("_settingsShowWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whShow);
+        typeof(App).GetField("_settingsCloseEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evClose);
+        typeof(App).GetField("_settingsCloseWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whClose);
+        typeof(App).GetField("_settingsTrafficUpdatedEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evTraffic);
+        typeof(App).GetField("_settingsTrafficUpdatedWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whTraffic);
+        typeof(App).GetField("_settingsMutex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, mutexSettings);
+
+        var exitSettings = typeof(App).GetMethod("ExitSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var exitArgsCtor = typeof(System.Windows.ExitEventArgs).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(int)], null);
+        var exitArgs = (System.Windows.ExitEventArgs)exitArgsCtor!.Invoke([0]);
+        var actExit = () => exitSettings.Invoke(app, [exitArgs]);
+        actExit.Should().NotThrow();
+    }
+
+    [WpfFact]
+    public void App_CrossProcessSignaling_And_WaitHandles_ErrorCoverage()
+    {
+        var app = GetOrCreateApp();
+
+        // 1. SignalRunningMainInstance with invalid event name
+        var origMainName = App.SingleInstanceEventName;
+        try
+        {
+            App.SingleInstanceEventName = new string('X', 300);
+            var sigMain = typeof(App).GetMethod("SignalRunningMainInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var act = () => sigMain.Invoke(null, null);
+            act.Should().NotThrow();
+        }
+        finally
+        {
+            App.SingleInstanceEventName = origMainName;
+        }
+
+        // 2. SignalRunningSettingsInstance with invalid event name
+        var origSettingsName = App.SettingsShowEventName;
+        try
+        {
+            App.SettingsShowEventName = new string('X', 300);
+            var sigSettings = typeof(App).GetMethod("SignalRunningSettingsInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var act = () => sigSettings.Invoke(null, null);
+            act.Should().NotThrow();
+        }
+        finally
+        {
+            App.SettingsShowEventName = origSettingsName;
+        }
+
+        // 3. RegisterSettingsWaitHandles catch blocks
+        var origShow = App.SettingsShowEventName;
+        var origClose = App.SettingsCloseEventName;
+        var origTraffic = App.SettingsTrafficUpdatedEventName;
+        try
+        {
+            App.SettingsShowEventName = new string('X', 300);
+            App.SettingsCloseEventName = new string('X', 300);
+            App.SettingsTrafficUpdatedEventName = new string('X', 300);
+            var regHandles = typeof(App).GetMethod("RegisterSettingsWaitHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var act = () => regHandles.Invoke(app, null);
+            act.Should().NotThrow();
+        }
+        finally
+        {
+            App.SettingsShowEventName = origShow;
+            App.SettingsCloseEventName = origClose;
+            App.SettingsTrafficUpdatedEventName = origTraffic;
+        }
+
+        // 4. RegisterSettingsReloadListener catch block
+        var origReload = App.SettingsReloadEventName;
+        try
+        {
+            App.SettingsReloadEventName = new string('X', 300);
+            var regReload = typeof(App).GetMethod("RegisterSettingsReloadListener", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var act = () => regReload.Invoke(app, null);
+            act.Should().NotThrow();
+        }
+        finally
+        {
+            App.SettingsReloadEventName = origReload;
+        }
+
+        // 5. RegisterSingleInstanceWaitHandle catch block
+        var origSingle = App.SingleInstanceEventName;
+        try
+        {
+            App.SingleInstanceEventName = new string('X', 300);
+            var regSingle = typeof(App).GetMethod("RegisterSingleInstanceWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var act = () => regSingle.Invoke(app, null);
+            act.Should().NotThrow();
+        }
+        finally
+        {
+            App.SingleInstanceEventName = origSingle;
+        }
+
+        // 6. QuitApp with existing settings close event
+        string testCloseName = @"Local\Test_CloseEvent_" + Guid.NewGuid().ToString("N");
+        var origCloseEv = App.SettingsCloseEventName;
+        try
+        {
+            App.SettingsCloseEventName = testCloseName;
+            using var closeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, testCloseName);
+            var quitMethod = typeof(App).GetMethod("QuitApp", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            quitMethod.Invoke(app, null);
+            closeEvent.WaitOne(500).Should().BeTrue();
+        }
+        finally
+        {
+            App.SettingsCloseEventName = origCloseEv;
+        }
+    }
+
+    [WpfFact]
+    public async Task App_OpenSettings_ThreadAndException_Coverage()
+    {
+        var app = GetOrCreateApp();
+        var origSuppress = App.SuppressSettingsWindowForTesting;
+        var origLauncher = App.SettingsProcessLauncher;
+        try
+        {
+            App.SuppressSettingsWindowForTesting = false;
+            App.SettingsProcessLauncher = _ => { };
+
+            // 1. OpenSettings from background thread (Dispatcher.CheckAccess() == false)
+            var openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            await Task.Run(() => openSettings.Invoke(app, null));
+
+            // 2. RunInProcessSettings catch block
+            var origFactory = App.SettingsShellFactory;
+            try
+            {
+                App.SettingsShellFactory = (_, _) => throw new InvalidOperationException("Simulated shell open failure");
+                var runInProc = typeof(App).GetMethod("RunInProcessSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var act = () => runInProc.Invoke(app, null);
+                act.Should().NotThrow();
+            }
+            finally
+            {
+                App.SettingsShellFactory = origFactory;
+            }
+
+            // 3. ActivateSettingsShellWindow with valid HWND
+            var shell = new SettingsShell(new AppSettings());
+            new System.Windows.Interop.WindowInteropHelper(shell).EnsureHandle();
+            typeof(App).GetField("_settingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, shell);
+            var actWindow = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var actActWindow = () => actWindow.Invoke(app, null);
+            actActWindow.Should().NotThrow();
+            shell.Close();
+
+            // 4. LaunchSettingsProcess with exited _settingsProcess
+            var psi = new ProcessStartInfo("cmd.exe", "/c exit 0")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            };
+            var proc = Process.Start(psi)!;
+            await proc.WaitForExitAsync();
+            typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, proc);
+
+            var launchSettings = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            launchSettings.Invoke(app, null);
+        }
+        finally
+        {
+            App.SettingsProcessLauncher = origLauncher;
+            App.SuppressSettingsWindowForTesting = origSuppress;
         }
     }
 }

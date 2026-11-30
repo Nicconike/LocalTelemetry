@@ -4,7 +4,7 @@ Welcome to the **LocalTelemetry Developer Guide**. This section describes system
 
 ## :layers: High-Level System Architecture
 
-LocalTelemetry comprises three C# (.NET 10) projects, an embedded Svelte 5 frontend, and automated test suites:
+LocalTelemetry comprises three C# (.NET 11) projects, an embedded Svelte 5 frontend, and automated test suites:
 
 ```mermaid
 %%{init: {'theme': 'dark', 'themeVariables': {'fontFamily': 'Inter, system-ui, sans-serif', 'fontSize': '13px'}, 'flowchart': {'htmlLabels': true, 'nodeSpacing': 30, 'rankSpacing': 36, 'padding': 18, 'curve': 'basis'}}}%%
@@ -14,7 +14,7 @@ flowchart TD
     GpuApis["<b>GPU & System APIs</b><br/>NVML • ADL • WDDM • PDH"]
 
     %% Rank 2: Core
-    Core["<b>LocalTelemetry.Core (.NET 10)</b><br/>Hardware Sensing Engine"]
+    Core["<b>LocalTelemetry.Core (.NET 11)</b><br/>Hardware Sensing Engine"]
     Storage["<b>Storage & System State</b><br/>settings.json • hardware_state.json"]
 
     %% Rank 3: Apps
@@ -100,8 +100,8 @@ flowchart TD
 
 | Project / Directory | Target Framework | Primary Responsibilities |
 | :--- | :--- | :--- |
-| `src/LocalTelemetry.Core` | .NET 10 | Hardware sensors, PawnIO MSR/SMU reader, SystemInfo, traffic store |
-| `src/LocalTelemetry.App` | .NET 10 (WPF) | Taskbar overlay docking, system tray icon, alert service, settings window |
-| `src/LocalTelemetry.Notifier` | .NET 10 (WinForms) | Out-of-process toast popups, named pipe server, non-activating window |
+| `src/LocalTelemetry.Core` | .NET 11 | Hardware sensors, PawnIO MSR/SMU reader, SystemInfo, traffic store |
+| `src/LocalTelemetry.App` | .NET 11 (WPF) | Taskbar overlay docking, system tray icon, alert service, settings window |
+| `src/LocalTelemetry.Notifier` | .NET 11 (WinForms) | Out-of-process toast popups, named pipe server, non-activating window |
 | `src/.../Settings/wwwroot` | Svelte 5 / TypeScript | Single-page settings UI, visual themes, WebView2 message client |
 | `tests/` | xUnit & Vitest | Automated test suites for hardware, IPC, UI components, and packaging |

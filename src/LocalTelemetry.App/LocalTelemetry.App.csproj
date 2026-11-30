@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
-        <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+        <TargetFramework>net11.0-windows10.0.19041.0</TargetFramework>
         <UseWPF>true</UseWPF>
         <UseWindowsForms>true</UseWindowsForms>
         <Nullable>enable</Nullable>
@@ -50,11 +50,11 @@
         </None>
     </ItemGroup>
     <ItemGroup>
-        <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="10.0.12.*" />
-        <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
-        <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.12" />
-        <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.12" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="11.0.0" />
+        <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+        <PackageReference Include="Microsoft.Extensions.Logging" Version="11.0.0" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
 
         <ProjectReference Include="..\LocalTelemetry.Core\LocalTelemetry.Core.csproj" />
         <ProjectReference Include="..\LocalTelemetry.Notifier\LocalTelemetry.Notifier.csproj"
@@ -92,9 +92,12 @@
             <WebView2Files Include="$(OutDir)WebView2Loader.dll" />
             <WebView2NativeFiles Include="$(OutDir)runtimes\win-x64\native\WebView2Loader.dll" />
         </ItemGroup>
-        <Copy Condition="'$(PublishDir)' != '' and Exists('$(OutDir)WebView2Loader.dll')" SourceFiles="@(WebView2Files)"
+        <Copy Condition="'$(PublishDir)' != '' and Exists('$(OutDir)WebView2Loader.dll')"
+            SourceFiles="@(WebView2Files)"
             DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
-        <Copy Condition="'$(PublishDir)' != '' and Exists('$(OutDir)runtimes\win-x64\native\WebView2Loader.dll')" SourceFiles="@(WebView2NativeFiles)"
+        <Copy
+            Condition="'$(PublishDir)' != '' and Exists('$(OutDir)runtimes\win-x64\native\WebView2Loader.dll')"
+            SourceFiles="@(WebView2NativeFiles)"
             DestinationFolder="$(PublishDir)runtimes\win-x64\native" SkipUnchangedFiles="true" />
     </Target>
 </Project>

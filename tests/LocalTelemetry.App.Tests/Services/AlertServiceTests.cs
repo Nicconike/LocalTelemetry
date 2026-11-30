@@ -635,4 +635,36 @@ public class AlertServiceTests
         service.Evaluate(recoveredSnap);
         overlay.IsAlertActive("disk_disk0_temp").Should().BeFalse();
     }
+
+    [WpfFact]
+    public void AlertService_CleanUpDisabledAlerts_And_Cooldowns_Coverage()
+    {
+        var cfg = new AppSettings();
+        cfg.Alerts.Enabled = true;
+        cfg.Alerts.AlertCpuTemp = true;
+        cfg.Alerts.CpuTempMaxC = 80f;
+        cfg.Alerts.SustainedSecs = 0;
+        cfg.Alerts.FireOncePerSession = false;
+        cfg.Alerts.CooldownSecs = 60;
+
+        var (service, overlay, _) = CreateService(cfg);
+
+        // 1. Trigger CPU alert
+        service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
+        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
+
+        // 2. Disable CPU alert while keeping alerts enabled -> CleanUpDisabledAlerts removes it
+        cfg.Alerts.AlertCpuTemp = false;
+        service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
+        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+
+        // 3. IsMetricAlertEnabled with unknown metric ID returns false
+        var isEnabledMethod = typeof(AlertService).GetMethod("IsMetricAlertEnabled", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ((bool)isEnabledMethod.Invoke(service, ["unknown_metric"])!).Should().BeFalse();
+
+        // 4. CanFireAlert with CooldownSecs returning false
+        var canFireMethod = typeof(AlertService).GetMethod("CanFireAlert", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ((bool)canFireMethod.Invoke(service, ["test_cooldown"])!).Should().BeTrue();
+        ((bool)canFireMethod.Invoke(service, ["test_cooldown"])!).Should().BeFalse();
+    }
 }

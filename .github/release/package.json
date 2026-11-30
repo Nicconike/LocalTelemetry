@@ -2,14 +2,14 @@
     "type": "module",
     "devDependencies": {
         "@octokit/rest": "^22.0.1",
-        "@semantic-release/changelog": "^6.0.3",
+        "@semantic-release/changelog": "^7.0.0",
         "@semantic-release/commit-analyzer": "^13.0.1",
-        "@semantic-release/exec": "^6.0.3",
-        "@semantic-release/git": "^10.0.1",
-        "@semantic-release/github": "^11.0.6",
+        "@semantic-release/exec": "^7.1.0",
+        "@semantic-release/git": "^11.0.1",
+        "@semantic-release/github": "^12.0.11",
         "@semantic-release/release-notes-generator": "^14.1.1",
-        "@types/node": "^26.6.5",
-        "semantic-release": "^24.2.9"
+        "@types/node": "^26.6.11",
+        "semantic-release": "^26.0.1"
     },
     "private": true,
     "name": "localtelemetry-release",
@@ -20,7 +20,7 @@
         "changelog": "bun ./preview-changelog.ts"
     },
     "dependencies": {
-        "conventional-changelog-conventionalcommits": "^8.0.0"
+        "conventional-changelog-conventionalcommits": "^10.4.1"
     },
     "overrides": {
         "braces": "npm:@franciscosolis/braces@^3.1.1",

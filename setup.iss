@@ -132,12 +132,12 @@ begin
     end;
 end;
 
-function IsDotNet10DesktopInstalled: Boolean;
+function IsDotNet11DesktopInstalled: Boolean;
 var
   FindRec: TFindRec;
 begin
   Result := False;
-  if FindFirst(ExpandConstant('{pf64}\dotnet\shared\Microsoft.WindowsDesktop.App\10.*'), FindRec) then
+  if FindFirst(ExpandConstant('{pf64}\dotnet\shared\Microsoft.WindowsDesktop.App\11.*'), FindRec) then
   begin
     try
       repeat
@@ -175,66 +175,54 @@ end;
 procedure InitializeWizard;
 begin
     RequiresReboot := False;
-    DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading .NET 10 Desktop Runtime...', nil);
+    DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading .NET 11 Desktop Runtime...', nil);
     DownloadPage.ShowBaseNameInsteadOfUrl := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): string;
 var
-  ResultCode: Integer;
-  Attempt: Integer;
-  DownloadUrl: string;
+    ResultCode: Integer;
+    DownloadUrl: string;
+    DownloadSha256: string;
 begin
-  Result := '';
-  DotNetDownloaded := False;
+    Result := '';
+    DotNetDownloaded := False;
 
-  if not IsDotNet10DesktopInstalled then
-  begin
-    for Attempt := 1 to 2 do
+    if not IsDotNet11DesktopInstalled then
     begin
-      // Attempt 1 uses aka.ms (evergreen redirect); Attempt 2 falls back directly to builds.dotnet.microsoft.com CDN
-      if Attempt = 1 then
-        DownloadUrl := 'https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe'
-      else
-        DownloadUrl := 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.11/windowsdesktop-runtime-10.0.11-win-x64.exe';
+        DownloadUrl := 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/11.0.0/windowsdesktop-runtime-11.0.0-win-x64.exe';
+        DownloadSha256 := '8c0eafd5eb480e4603aa63619aeffe378157e07b2f0f8dd3db9b5226ac890d4a';
 
-      DownloadPage.Clear;
-      DownloadPage.Add(DownloadUrl, 'dotnet_installer.exe', '');
-      DownloadPage.Show;
-      try
+        DownloadPage.Clear;
+        DownloadPage.Add(DownloadUrl, 'dotnet_installer.exe', DownloadSha256);
+        DownloadPage.Show;
         try
-          DownloadPage.Download;
-          DotNetDownloaded := True;
-          Log('.NET 10 Desktop Runtime downloaded successfully on attempt ' + IntToStr(Attempt) + '.');
-          Break;
-        except
-          Log('.NET 10 Desktop Runtime download failed on attempt ' + IntToStr(Attempt) + ': ' + GetExceptionMessage);
-          if DownloadPage.AbortedByUser then
-          begin
-            Result := 'Installation cancelled by user.';
-            Break;
-          end;
-          if Attempt = 2 then
-          begin
-            Result := 'Failed to download the required .NET 10 Desktop Runtime.' + #13#10 + #13#10 +
-                      'Error: ' + GetExceptionMessage + #13#10 + #13#10 +
-                      'Please ensure you have an active internet connection and run Setup again.';
-          end;
+            try
+                DownloadPage.Download;
+                DotNetDownloaded := True;
+                Log('.NET 11 Desktop Runtime downloaded successfully.');
+            except
+                Log('.NET 11 Desktop Runtime download failed: ' + GetExceptionMessage);
+                if DownloadPage.AbortedByUser then
+                    Result := 'Installation cancelled by user.'
+                else
+                    Result := 'Failed to download the required .NET 11 Desktop Runtime.' + #13#10 + #13#10 +
+                              'Error: ' + GetExceptionMessage + #13#10 + #13#10 +
+                              'Please ensure you have an active internet connection and run Setup again.';
+            end;
+        finally
+            DownloadPage.Hide;
         end;
-      finally
-        DownloadPage.Hide;
-      end;
-    end;
 
-    if DotNetDownloaded then
-    begin
-      WizardForm.StatusLabel.Caption := 'Installing .NET 10 Desktop Runtime...';
-      if not Exec(ExpandConstant('{tmp}\dotnet_installer.exe'), '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
-      begin
-        Result := 'Failed to install the .NET 10 Desktop Runtime. Setup cannot continue.';
-      end;
+        if DotNetDownloaded then
+        begin
+            WizardForm.StatusLabel.Caption := 'Installing .NET 11 Desktop Runtime...';
+            if not Exec(ExpandConstant('{tmp}\dotnet_installer.exe'), '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+            begin
+                Result := 'Failed to install the .NET 11 Desktop Runtime. Setup cannot continue.';
+            end;
+        end;
     end;
-  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

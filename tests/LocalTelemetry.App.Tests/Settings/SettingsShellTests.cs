@@ -2374,6 +2374,122 @@ public class SettingsShellTests
         }
     }
 
+    [WpfFact]
+    public void SettingsShell_TrafficTimers_And_OpenSpecificFolder_Coverage()
+    {
+        using var ctx = new ShellContext();
+        var shell = ctx.Shell;
+
+        var priorSkip = SettingsShell.SkipShowForTesting;
+        try
+        {
+            SettingsShell.SkipShowForTesting = true;
+            var onTick = typeof(SettingsShell).GetMethod("OnTrafficTodayTimerTick", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var actTick = () => onTick.Invoke(shell, null);
+            actTick.Should().NotThrow();
+
+            typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(shell, false);
+            shell.RefreshTrafficHistory();
+
+            typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(shell, true);
+            shell.RefreshTrafficHistory();
+        }
+        finally
+        {
+            SettingsShell.SkipShowForTesting = priorSkip;
+        }
+
+        bool folderLaunched = false;
+        var priorLauncher = SettingsShell.FolderLauncherAction;
+        try
+        {
+            SettingsShell.FolderLauncherAction = _ => folderLaunched = true;
+            var openFolder = typeof(SettingsShell).GetMethod("OpenSpecificFolder", BindingFlags.NonPublic | BindingFlags.Static)!;
+            openFolder.Invoke(null, [AppContext.BaseDirectory]);
+            folderLaunched.Should().BeTrue();
+        }
+        finally
+        {
+            SettingsShell.FolderLauncherAction = priorLauncher;
+        }
+    }
+
+    [WpfFact]
+    public void SettingsShell_HandleExportDatabase_Exception_Coverage()
+    {
+        using var ctx = new ShellContext();
+        var shell = ctx.Shell;
+
+        var priorSave = SettingsShell.SaveFileDialogOverride;
+        try
+        {
+            SettingsShell.SaveFileDialogOverride = _ => throw new IOException("Disk error");
+            var jsonDoc = System.Text.Json.JsonDocument.Parse("{\"payload\":{\"content\":\"test\",\"defaultFileName\":\"data.jsonl\"}}");
+            var actThrow = () => shell.HandleExportDatabase(jsonDoc.RootElement);
+            actThrow.Should().NotThrow();
+
+            // Cancelled dialog branch
+            SettingsShell.SaveFileDialogOverride = _ => (false, null);
+            var actCancel = () => shell.HandleExportDatabase(jsonDoc.RootElement);
+            actCancel.Should().NotThrow();
+        }
+        finally
+        {
+            SettingsShell.SaveFileDialogOverride = priorSave;
+        }
+    }
+
+    [WpfFact]
+    public void SettingsShell_OpenSpecificFolder_DefaultProcess_And_WorkingSet_Coverage()
+    {
+        var cfg = new AppSettings();
+        string tempPath = Path.Combine(Path.GetTempPath(), $"traffic_spec_{Guid.NewGuid():N}.dat");
+        try
+        {
+            var historyFile = new TrafficHistoryFile(tempPath);
+            using var netLogger = new NetUsageLogger(cfg, historyFile);
+            var shell = new SettingsShell(cfg, netLogger);
+
+            // 1. OpenSpecificFolder with FolderLauncherAction == null and FolderProcessLauncher set
+            var priorLauncher = SettingsShell.FolderLauncherAction;
+            var priorProcess = SettingsShell.FolderProcessLauncher;
+            try
+            {
+                System.Diagnostics.ProcessStartInfo? capturedPsi = null;
+                SettingsShell.FolderLauncherAction = null;
+                SettingsShell.FolderProcessLauncher = psi => capturedPsi = psi;
+
+                var openSpecific = typeof(SettingsShell).GetMethod("OpenSpecificFolder", BindingFlags.Static | BindingFlags.NonPublic)!;
+                openSpecific.Invoke(null, [Path.GetTempPath()]);
+                capturedPsi.Should().NotBeNull();
+                capturedPsi.FileName.Should().Contain("explorer.exe");
+            }
+            finally
+            {
+                SettingsShell.FolderLauncherAction = priorLauncher;
+                SettingsShell.FolderProcessLauncher = priorProcess;
+            }
+
+            // 2. OnAppUsageTick when SkipShowForTesting is false and WindowState is Minimized
+            var priorSkip = SettingsShell.SkipShowForTesting;
+            try
+            {
+                SettingsShell.SkipShowForTesting = false;
+                shell.WindowState = System.Windows.WindowState.Minimized;
+                var act = () => shell.OnAppUsageTick(null, EventArgs.Empty);
+                act.Should().NotThrow();
+            }
+            finally
+            {
+                SettingsShell.SkipShowForTesting = priorSkip;
+            }
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
     private sealed class MockAppNetworkAdapter(
         string profileName,
         string adapterId,

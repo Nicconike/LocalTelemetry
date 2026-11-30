@@ -10,12 +10,12 @@
         "docs:snapshot": "node scripts/snapshot-docs.mjs"
     },
     "devDependencies": {
-        "@iconify-json/lucide": "^1.2.143",
-        "@types/node": "^26.6.5",
+        "@iconify-json/lucide": "^1.2.161",
+        "@types/node": "^26.6.11",
         "dayjs": "^1.11.23",
         "debug": "^4.4.3",
         "fastdom": "^1.0.12",
-        "mermaid": "^12.2.0",
+        "mermaid": "^12.4.0",
         "typescript": "^7.0.2",
         "vitepress": "^1.6.4",
         "vitepress-plugin-mermaid": "^2.0.17"

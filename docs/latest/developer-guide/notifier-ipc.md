@@ -1,6 +1,6 @@
 # :radio: Standalone Notifier IPC Subsystem
 
-**LocalTelemetry.Notifier** is a standalone WinForms executable (`LocalTelemetry.Notifier.exe`) targeting .NET 10, dedicated to displaying non-blocking desktop toast windows.
+**LocalTelemetry.Notifier** is a standalone WinForms executable (`LocalTelemetry.Notifier.exe`) targeting .NET 11, dedicated to displaying non-blocking desktop toast windows.
 
 ## :shield-question-mark: Why a Standalone Process?
 

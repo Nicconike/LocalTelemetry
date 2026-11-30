@@ -1340,8 +1340,10 @@ public class TaskbarEmbedderTests
         var queryAppList = typeof(TaskbarEmbedder).GetMethod("QueryAppListRightEdgeFromAutomation", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         var origExplorerTray = TaskbarEmbedder.ExplorerTrayWndOverride;
+        var lastWidgetQueryTicksField = typeof(TaskbarEmbedder).GetField("_lastWidgetQueryTicks", BindingFlags.NonPublic | BindingFlags.Static);
         try
         {
+            lastWidgetQueryTicksField?.SetValue(null, 0L);
             TaskbarEmbedder.ExplorerTrayWndOverride = () => IntPtr.Zero;
             var wRes = queryWidgets.Invoke(null, [IntPtr.Zero, 1920]);
             wRes.Should().Be((-1, -1));
@@ -2301,7 +2303,12 @@ public class TaskbarEmbedderTests
     [WpfFact]
     public void TaskbarEmbedder_ComputeBandWin10X_SpaceConstrained_ClampsWithoutOverlappingApps()
     {
-        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1000, 40) };
+        using var parentForm = new Form
+        {
+            StartPosition = FormStartPosition.Manual,
+            FormBorderStyle = FormBorderStyle.None,
+            Bounds = new Rectangle(0, 0, 1000, 40)
+        };
         using var bandForm = new Form { Bounds = new Rectangle(0, 0, 800, 40) };
         parentForm.Show();
         bandForm.Show();
@@ -2378,6 +2385,166 @@ public class TaskbarEmbedderTests
             TaskbarEmbedder.AppListRightEdgeOverride = null;
             parentForm.Close();
             bandForm.Close();
+        }
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_SecondaryTray_And_RightSlotWidth_Coverage()
+    {
+        var origFind = TaskbarEmbedder.FindWindowExOverride;
+        var origThrow = TaskbarEmbedder.ThrowInExplorerLookupForTesting;
+        try
+        {
+            using var f = new Form { Bounds = new Rectangle(0, 0, 100, 40) };
+            _ = f.Handle;
+            int call = 0;
+            TaskbarEmbedder.FindWindowExOverride = (_, _, cls, _) =>
+            {
+                if (cls == "Shell_SecondaryTrayWnd" && call++ == 0) return f.Handle;
+                return IntPtr.Zero;
+            };
+            TaskbarEmbedder.ThrowInExplorerLookupForTesting = true;
+            var res = TaskbarEmbedder.FindExplorerSecondaryTrayWnds();
+            res.Should().BeEmpty();
+        }
+        finally
+        {
+            TaskbarEmbedder.FindWindowExOverride = origFind;
+            TaskbarEmbedder.ThrowInExplorerLookupForTesting = origThrow;
+        }
+
+        // ResolveSecondaryTrayLeftEdge fallback to trayRect.Right when no clock/elements exist
+        var resolveSec = typeof(TaskbarEmbedder).GetMethod("ResolveSecondaryTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var rect = new NativeMethods.Rect { Left = 0, Top = 1040, Right = 1920, Bottom = 1080 };
+        var secEdge = (int)resolveSec.Invoke(null, [IntPtr.Zero, rect])!;
+        secEdge.Should().Be(1920);
+
+        // CalculateRightSlotWidth with both valid and -1 rightBoundary
+        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1000, 40) };
+        _ = parentForm.Handle;
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, parentForm.Handle);
+        var calcRight = typeof(TaskbarEmbedder).GetMethod("CalculateRightSlotWidth", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        try
+        {
+            TaskbarEmbedder.RightWidgetLeftEdgeOverride = () => 800;
+            TaskbarEmbedder.AppListRightEdgeOverride = () => 400;
+            int w1 = (int)calcRight.Invoke(embedder, [new NativeMethods.Rect { Left = 0, Top = 0, Right = 1000, Bottom = 40 }, 5])!;
+            w1.Should().BeGreaterThanOrEqualTo(0);
+
+            TaskbarEmbedder.RightWidgetLeftEdgeOverride = () => -1;
+            int w2 = (int)calcRight.Invoke(embedder, [new NativeMethods.Rect { Left = 0, Top = 0, Right = 1000, Bottom = 40 }, 5])!;
+            w2.Should().BeGreaterThanOrEqualTo(0);
+        }
+        finally
+        {
+            TaskbarEmbedder.RightWidgetLeftEdgeOverride = null;
+            TaskbarEmbedder.AppListRightEdgeOverride = null;
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_CalculationsAndSlotWidth_Coverage()
+    {
+        // 1. IsRightDockedId
+        TaskbarEmbedder.IsRightDockedId("NotificationChevron").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("ClockButton").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("SystemTrayIcons").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("RandomButton").Should().BeFalse();
+
+        // 2. CalculateTrayLeft
+        var emptyRects = new List<System.Windows.Rect>();
+        TaskbarEmbedder.CalculateTrayLeft(emptyRects, 1920).Should().Be(-1);
+
+        var validRects = new List<System.Windows.Rect>
+        {
+            new System.Windows.Rect(1600, 0, 50, 40),
+            new System.Windows.Rect(1700, 0, 100, 40)
+        };
+        TaskbarEmbedder.CalculateTrayLeft(validRects, 1920, 0).Should().Be(1600);
+
+        // 3. CalculateAvailableSlotWidth
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+
+        // Parent HWND zero -> 0
+        embedder.CalculateAvailableSlotWidth().Should().Be(0);
+
+        // Parent HWND set
+        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1920, 40) };
+        _ = parentForm.Handle;
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, parentForm.Handle);
+
+        // Placement = "left"
+        cfg.Overlay.Placement = "left";
+        var actLeft = () => embedder.CalculateAvailableSlotWidth();
+        actLeft.Should().NotThrow();
+
+        // Placement = "right"
+        cfg.Overlay.Placement = "right";
+        var actRight = () => embedder.CalculateAvailableSlotWidth();
+        actRight.Should().NotThrow();
+
+        // 4. ResolveSecondaryTrayLeftEdge & ResolvePrimaryTrayLeftEdge
+        var secResolve = typeof(TaskbarEmbedder).GetMethod("ResolveSecondaryTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+        int secResult = (int)secResolve.Invoke(null, [parentForm.Handle, new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 }])!;
+        secResult.Should().Be(1920);
+
+        var primResolve = typeof(TaskbarEmbedder).GetMethod("ResolvePrimaryTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+        int primResult = (int)primResolve.Invoke(null, [parentForm.Handle, new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 }, false])!;
+        primResult.Should().Be(1920);
+
+        // 5. QueryWidgetsButtonEdge with simulated throw
+        var priorThrow = TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting;
+        try
+        {
+            TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting = true;
+            var queryWidgets = typeof(TaskbarEmbedder).GetMethod("QueryWidgetsButtonEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var actWidgets = () => queryWidgets.Invoke(null, [parentForm.Handle, 1920]);
+            actWidgets.Should().NotThrow();
+        }
+        finally
+        {
+            TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting = priorThrow;
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_ResolveTrayLeftEdge_EdgeCases_Coverage()
+    {
+        var rect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 };
+
+        // 1. ThrowInTrayLeftEdgeForTesting
+        var priorThrow = TaskbarEmbedder.ThrowInTrayLeftEdgeForTesting;
+        try
+        {
+            TaskbarEmbedder.ThrowInTrayLeftEdgeForTesting = true;
+            TaskbarEmbedder.ResolveTrayLeftEdge(IntPtr.Zero, false).Should().Be(-1);
+            TaskbarEmbedder.ResolveTrayLeftEdge(IntPtr.Zero, true).Should().Be(-1);
+        }
+        finally
+        {
+            TaskbarEmbedder.ThrowInTrayLeftEdgeForTesting = priorThrow;
+        }
+
+        // 2. TrayLeftEdgeAutomationOverride
+        var priorOverride = TaskbarEmbedder.TrayLeftEdgeAutomationOverride;
+        try
+        {
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = _ => 1550;
+            var primResolve = typeof(TaskbarEmbedder).GetMethod("ResolvePrimaryTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+            int res = (int)primResolve.Invoke(null, [IntPtr.Zero, rect, false])!;
+            res.Should().Be(1550);
+
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = _ => -1;
+            int fallback = (int)primResolve.Invoke(null, [IntPtr.Zero, rect, false])!;
+            fallback.Should().BeGreaterThan(0);
+        }
+        finally
+        {
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = priorOverride;
         }
     }
 }

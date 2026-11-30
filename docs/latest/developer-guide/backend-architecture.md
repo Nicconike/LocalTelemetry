@@ -4,7 +4,7 @@ This page details the architectural design of the C# backend powering **LocalTel
 
 ## :layers: Core Architecture (LocalTelemetry.Core)
 
-`LocalTelemetry.Core` is built as a pure .NET 10 class library with zero UI dependencies, keeping hardware monitoring logic fast, testable, and isolated.
+`LocalTelemetry.Core` is built as a pure .NET 11 class library with zero UI dependencies, keeping hardware monitoring logic fast, testable, and isolated.
 
 ```mermaid
 %%{init: {'theme': 'dark', 'themeVariables': {'fontFamily': 'Inter, system-ui, sans-serif', 'fontSize': '13px'}, 'flowchart': {'htmlLabels': true, 'nodeSpacing': 24, 'rankSpacing': 34, 'padding': 16, 'curve': 'basis'}}}%%
@@ -18,7 +18,7 @@ flowchart TD
     end
 
     %% 2. CORE TELEMETRY ENGINE
-    subgraph CoreEngine["LocalTelemetry.Core Engine (.NET 10)"]
+    subgraph CoreEngine["LocalTelemetry.Core Engine (.NET 11)"]
         LifecycleMgr["<b>HardwareLifecycleManager.cs</b><br/>Power & Display Lifecycle"]
         HWCoordinator["<b>HardwareMonitor.cs</b><br/>Sensor Polling Coordinator"]
 

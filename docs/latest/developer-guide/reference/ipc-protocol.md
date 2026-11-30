@@ -341,7 +341,7 @@ Supplies comprehensive hardware discovery specifications.
   "version": "1.2.0",
   "buildDate": "03-10-2026, 04:30 PM",
   "deploymentMode": "Standard",
-  "targetRuntime": ".NET 10.0.0",
+  "targetRuntime": ".NET 11.0.0",
   "deviceName": "DESKTOP-RIG",
   "os": "Windows 11 Pro 23H2 (Build 22631.4169)",
   "cpu": "Intel(R) Core(TM) i9-14900K",

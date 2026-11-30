@@ -110,7 +110,7 @@ public class HardwareMonitorTests
         var pollMethod = typeof(HardwareMonitor).GetMethod("Poll", BindingFlags.NonPublic | BindingFlags.Instance);
         pollMethod?.Invoke(monitor, null);
 
-        var completedSnapshot = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        var completedSnapshot = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         completedSnapshot.Should().NotBeNull();
 
         received.Should().NotBeNull();
@@ -2309,7 +2309,7 @@ public class HardwareMonitorTests
             HardwareMonitor.PowerResumeWarmUpDelayMs = 10;
             var onResumed = typeof(HardwareMonitor).GetMethod("OnPowerResumed", BindingFlags.NonPublic | BindingFlags.Instance)!;
             onResumed.Invoke(monitor, null);
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -2757,7 +2757,7 @@ public class HardwareMonitorTests
             HardwareMonitor.ThrowInPowerResumeWarmUpForTesting = true;
             var onResumed = typeof(HardwareMonitor).GetMethod("OnPowerResumed", BindingFlags.NonPublic | BindingFlags.Instance);
             onResumed?.Invoke(monitor, null);
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -2877,7 +2877,7 @@ public class HardwareMonitorTests
             onLockChanged.Invoke(monitor, [true]);
 
             onResumed.Invoke(monitor, null);
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
 
             var needsWarmUp = (bool)typeof(HardwareMonitor).GetField("_needsPowerResumeWarmUp", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(monitor)!;
             needsWarmUp.Should().BeTrue();
@@ -2915,5 +2915,34 @@ public class HardwareMonitorTests
         var onPnP = typeof(HardwareMonitor).GetMethod("OnDevicePnPChanged", BindingFlags.NonPublic | BindingFlags.Instance)!;
         onPnP.Invoke(m, null);
         cachedTemps.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void HardwareMonitor_DiskArchitecture_And_ComputeMetricDemands_Coverage()
+    {
+        HardwareMonitor.ExtractDiskArchitecture(null, null).Should().Be("Disk");
+        HardwareMonitor.ExtractDiskArchitecture("NVMe PCIe 4.0", null).Should().Be("NVMe");
+        HardwareMonitor.ExtractDiskArchitecture(null, "SATA").Should().Be("SATA");
+        HardwareMonitor.ExtractDiskArchitecture(null, "SCSI").Should().Be("SCSI");
+        HardwareMonitor.ExtractDiskArchitecture(null, "USB").Should().Be("USB");
+        HardwareMonitor.ExtractDiskArchitecture("SSD", null).Should().Be("SSD");
+        HardwareMonitor.ExtractDiskArchitecture("HDD", null).Should().Be("HDD");
+        HardwareMonitor.ExtractDiskArchitecture("BusTypeUnknown", null).Should().Be("Disk");
+        HardwareMonitor.ExtractDiskArchitecture("BusTypeRAID", null).Should().Be("RAID");
+
+        var labels = HardwareMonitor.ComputeDiskArchitectureLabels([("NVMe", null), ("NVMe", null), (null, null)]);
+        labels.Should().Equal("NVMe 1", "NVMe 2", "Disk 3");
+
+        var compute = typeof(HardwareMonitor).GetMethod("ComputeMetricDemands", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var row = new HashSet<string>
+        {
+            "cpu_temp", "cpu_freq", "cpu_power", "ram_pct", "gpu_temp", "gpu_vram", "gpu_freq", "gpu_power",
+            "net_down", "disk_read", "battery_pct"
+        };
+        var demands = compute.Invoke(null, [row, new LocalTelemetry.Core.Config.AlertConfig()])!;
+        demands.Should().NotBeNull();
+
+        var emptyDemands = compute.Invoke(null, [null, null])!;
+        emptyDemands.Should().NotBeNull();
     }
 }
