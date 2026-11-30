@@ -2530,9 +2530,11 @@ public class AppTests
     {
         var app = GetOrCreateApp();
         var origSuppress = App.SuppressSettingsWindowForTesting;
+        var origLauncher = App.SettingsProcessLauncher;
         try
         {
             App.SuppressSettingsWindowForTesting = false;
+            App.SettingsProcessLauncher = _ => { };
 
             // 1. OpenSettings from background thread (Dispatcher.CheckAccess() == false)
             var openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -2571,20 +2573,12 @@ public class AppTests
             await proc.WaitForExitAsync();
             typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, proc);
 
-            var origLauncher = App.SettingsProcessLauncher;
-            try
-            {
-                App.SettingsProcessLauncher = _ => { };
-                var launchSettings = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                launchSettings.Invoke(app, null);
-            }
-            finally
-            {
-                App.SettingsProcessLauncher = origLauncher;
-            }
+            var launchSettings = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            launchSettings.Invoke(app, null);
         }
         finally
         {
+            App.SettingsProcessLauncher = origLauncher;
             App.SuppressSettingsWindowForTesting = origSuppress;
         }
     }
