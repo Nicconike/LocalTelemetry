@@ -1085,4 +1085,119 @@ public class TaskbarOverlayTests
         var act = () => drawContent.Invoke(overlay, [g]);
         act.Should().NotThrow();
     }
+
+    [WpfFact]
+    public void TaskbarOverlay_Alerts_MouseHook_And_ThemeDetection_Coverage()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        // 1. Alert activation and deactivation
+        overlay.SetAlertActive("cpu", true);
+        overlay.SetAlertActive("cpu", true); // duplicate add
+        overlay.SetAlertActive("cpu", false);
+        overlay.SetAlertActive("cpu", false); // duplicate remove
+
+        // 2. Mouse hook state and stop
+        overlay.IsMouseHookActive.Should().BeFalse();
+        overlay.StopMouseHook();
+
+        // 3. IsOverlayOrTaskbarAtPoint
+        var pt = new LocalTelemetry.App.Win32.NativeMethods.Point { X = 100, Y = 100 };
+        var priorSkipEmbed = TaskbarOverlay.SkipEmbedForTesting;
+        var priorSkipShow = TaskbarOverlay.SkipShowWindowForTesting;
+        try
+        {
+            TaskbarOverlay.SkipEmbedForTesting = true;
+            overlay.IsOverlayOrTaskbarAtPoint(pt).Should().BeTrue();
+
+            TaskbarOverlay.SkipEmbedForTesting = false;
+            TaskbarOverlay.SkipShowWindowForTesting = false;
+            overlay.IsOverlayOrTaskbarAtPoint(pt).Should().BeFalse();
+        }
+        finally
+        {
+            TaskbarOverlay.SkipEmbedForTesting = priorSkipEmbed;
+            TaskbarOverlay.SkipShowWindowForTesting = priorSkipShow;
+        }
+
+        // 4. HandleOutsideContextMenuClick & TryHandleOverlayClick
+        var hookStruct = new LocalTelemetry.App.Win32.NativeMethods.MsllHookStruct
+        {
+            pt = new LocalTelemetry.App.Win32.NativeMethods.Point { X = 200, Y = 200 }
+        };
+        IntPtr ptr = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(hookStruct));
+        try
+        {
+            System.Runtime.InteropServices.Marshal.StructureToPtr(hookStruct, ptr, false);
+
+            var handleOutside = typeof(TaskbarOverlay).GetMethod("HandleOutsideContextMenuClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            handleOutside.Invoke(overlay, [LocalTelemetry.App.Win32.NativeMethods.WM_LBUTTONDOWN, ptr]);
+
+            // With IsContextMenuOpen returning true
+            overlay.IsContextMenuOpen = () => true;
+            overlay.CloseContextMenuAction = () => { };
+            overlay.IsPointInsideContextMenu = _ => false;
+            handleOutside.Invoke(overlay, [LocalTelemetry.App.Win32.NativeMethods.WM_LBUTTONDOWN, ptr]);
+
+            var tryHandle = typeof(TaskbarOverlay).GetMethod("TryHandleOverlayClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            object?[] tryArgs = [LocalTelemetry.App.Win32.NativeMethods.WM_MOUSEMOVE, ptr, IntPtr.Zero];
+            var resMove = (bool)tryHandle.Invoke(overlay, tryArgs)!;
+            resMove.Should().BeFalse();
+
+            tryArgs = [LocalTelemetry.App.Win32.NativeMethods.WM_RBUTTONDOWN, ptr, IntPtr.Zero];
+            tryHandle.Invoke(overlay, tryArgs);
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
+        }
+
+        // 5. ThemeTick and DetectSystemTheme
+        var themeTick = typeof(TaskbarOverlay).GetMethod("ThemeTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var actTheme = () => themeTick.Invoke(overlay, null);
+        actTheme.Should().NotThrow();
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_MouseHook_And_Timers_Coverage()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        // 1. StartMouseHook with SkipMouseHookForTesting = false
+        var priorSkipHook = TaskbarOverlay.SkipMouseHookForTesting;
+        try
+        {
+            TaskbarOverlay.SkipMouseHookForTesting = false;
+            var startHook = typeof(TaskbarOverlay).GetMethod("StartMouseHook", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            startHook.Invoke(overlay, null);
+            overlay.IsMouseHookActive.Should().BeTrue();
+            overlay.StopMouseHook();
+            overlay.IsMouseHookActive.Should().BeFalse();
+        }
+        finally
+        {
+            TaskbarOverlay.SkipMouseHookForTesting = priorSkipHook;
+        }
+
+        // 2. ResumeTimers and PosTick with SkipTimersForTesting = false
+        var priorSkipTimers = TaskbarOverlay.SkipTimersForTesting;
+        try
+        {
+            TaskbarOverlay.SkipTimersForTesting = false;
+            overlay.PauseTimers();
+            overlay.ResumeTimers();
+
+            var posTick = typeof(TaskbarOverlay).GetMethod("PosTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var actPos = () => posTick.Invoke(overlay, null);
+            actPos.Should().NotThrow();
+        }
+        finally
+        {
+            TaskbarOverlay.SkipTimersForTesting = priorSkipTimers;
+        }
+    }
 }

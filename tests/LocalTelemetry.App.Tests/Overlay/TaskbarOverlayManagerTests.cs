@@ -263,4 +263,105 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         createdOverlays.Should().HaveCount(1);
         createdOverlays[0].TargetDisplay?.Id.Should().Be("primary");
     }
+
+    [WpfFact]
+    public void TaskbarOverlayManager_Lifecycle_Sync_Timers_And_Constraints()
+    {
+        var displays = new List<DisplayInfo>
+        {
+            new() { Id = "primary", Index = 0, IsPrimary = true, FriendlyName = "Display 1", TaskbarHwnd = new IntPtr(0x1001) },
+            new() { Id = "display_2", Index = 1, IsPrimary = false, FriendlyName = "Display 2", TaskbarHwnd = new IntPtr(0x2002) }
+        };
+        DisplayInfo.EnumerateDisplaysOverride = () => displays;
+
+        var cfg = new AppSettings();
+        cfg.Overlay.Visible = true;
+        cfg.Overlay.DisplayMode = "all";
+
+        var manager = new TaskbarOverlayManager(cfg);
+        manager.OverlayFactory = (c, d) => new TaskbarOverlay(c, d);
+
+        // Before Show: properties return defaults
+        manager.IsTaskbarSpaceConstrained.Should().BeFalse();
+        manager.AvailableSlotWidth.Should().Be(0);
+
+        bool constraintFired = false;
+        manager.TaskbarSpaceConstraintChanged += (_, _) => constraintFired = true;
+
+        manager.Show();
+        manager.GetActiveOverlays().Should().HaveCount(2);
+
+        // Update existing overlays via SyncOverlays
+        manager.SyncOverlays("Re-sync");
+        manager.GetActiveOverlays().Should().HaveCount(2);
+
+        // Update snapshot, refresh, and hide while overlays active
+        manager.UpdateSnapshot(new LocalTelemetry.Core.Models.TelemetrySnapshot { CpuUsagePct = 25f });
+        manager.RefreshOverlays();
+        manager.Hide();
+        manager.Show();
+
+        // Remove obsolete overlay when display_2 disconnects
+        displays.RemoveAt(1);
+        manager.SyncOverlays("Disconnect");
+        manager.GetActiveOverlays().Should().HaveCount(1);
+
+        // Forward constraint event via reflection
+        var onConstraint = typeof(TaskbarOverlayManager).GetMethod("OnPrimaryConstraintChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        onConstraint!.Invoke(manager, [true, 180]);
+        constraintFired.Should().BeTrue();
+
+        // Timers, mouse hook, recovery, and display settings changed handler
+        manager.PauseAllTimers();
+        manager.ResumeAllTimers();
+        manager.StopMouseHook();
+        manager.RecoverTaskbars("TestRecovery");
+
+        var onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        onDisplayChanged!.Invoke(manager, [null, EventArgs.Empty]);
+
+        // Dispose and verify no-op paths after disposal
+        manager.Dispose();
+        onDisplayChanged.Invoke(manager, [null, EventArgs.Empty]);
+        manager.RecoverTaskbars("AfterDispose");
+        manager.SyncOverlays("AfterDispose");
+    }
+
+    [WpfFact]
+    public void TaskbarOverlayManager_SystemEventsHook_Coverage()
+    {
+        var cfg = new AppSettings();
+        var origSkipHook = TaskbarOverlayManager.SkipDisplaySettingsChangedHookForTesting;
+        try
+        {
+            TaskbarOverlayManager.SkipDisplaySettingsChangedHookForTesting = false;
+            var manager = new TaskbarOverlayManager(cfg);
+            manager.Should().NotBeNull();
+            manager.Dispose();
+        }
+        finally
+        {
+            TaskbarOverlayManager.SkipDisplaySettingsChangedHookForTesting = origSkipHook;
+        }
+    }
+
+    [WpfFact]
+    public void TaskbarOverlayManager_OnDisplaySettingsChanged_ErrorHandling_Coverage()
+    {
+        var cfg = new AppSettings();
+        using var manager = new TaskbarOverlayManager(cfg);
+
+        var origEnum = DisplayInfo.EnumerateDisplaysOverride;
+        try
+        {
+            DisplayInfo.EnumerateDisplaysOverride = () => throw new InvalidOperationException("Simulated display change sync error");
+            var onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            var act = () => onDisplayChanged.Invoke(manager, [null, EventArgs.Empty]);
+            act.Should().NotThrow();
+        }
+        finally
+        {
+            DisplayInfo.EnumerateDisplaysOverride = origEnum;
+        }
+    }
 }

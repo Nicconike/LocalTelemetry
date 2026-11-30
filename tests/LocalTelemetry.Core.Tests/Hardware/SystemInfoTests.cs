@@ -2806,6 +2806,18 @@ public class SystemInfoTests
         }
     }
 
+    [Fact]
+    public void SystemInfo_ResolveBatteryVendorToken_HandlesPatternsCodesAndBoundaries()
+    {
+        SystemInfo.ResolveBatteryVendorToken("").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("   ").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("Sunwoda Electronics").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("SWD").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("123-SWD-456").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("XSWDX").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("UnknownBrandXYZ").Should().BeEmpty();
+    }
+
     private sealed class MockPawnIoSpeedTransport(ulong[] returnValues) : IPawnIoTransport
     {
         public ulong[] Execute(string name, ulong[]? input, int outLength) => returnValues;
