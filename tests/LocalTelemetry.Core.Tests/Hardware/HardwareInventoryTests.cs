@@ -220,4 +220,41 @@ public sealed class HardwareInventoryTests : IDisposable
         var act = () => HardwareInventory.LogHardwareConfiguration(sysInfo, invalidPath);
         act.Should().NotThrow();
     }
+
+    [Fact]
+    public void HardwareInventory_LogChangedHardware_LogsAllDifferentFields()
+    {
+        var prev = new HardwareState
+        {
+            SystemModel = "Model A",
+            OsVersion = "Win 10",
+            FormFactor = "Desktop",
+            Motherboard = "Mobo A",
+            Processor = "CPU A",
+            Graphics = ["GPU A"],
+            Storage = ["Disk A"],
+            Memory = "16 GB",
+            Battery = "Battery A"
+        };
+        var curr = new HardwareState
+        {
+            SystemModel = "Model B",
+            OsVersion = "Win 11",
+            FormFactor = "Laptop",
+            Motherboard = "Mobo B",
+            Processor = "CPU B",
+            Graphics = ["GPU B1", "GPU B2"],
+            Storage = ["Disk B1", "Disk B2"],
+            Memory = "32 GB",
+            Battery = "Battery B"
+        };
+
+        var method = typeof(HardwareInventory).GetMethod(
+            "LogHardwareDelta",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        method.Should().NotBeNull();
+
+        var act = () => method.Invoke(null, [prev, curr, "NVMe", 2]);
+        act.Should().NotThrow();
+    }
 }

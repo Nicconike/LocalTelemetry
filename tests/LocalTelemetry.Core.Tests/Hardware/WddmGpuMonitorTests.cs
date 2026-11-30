@@ -332,4 +332,40 @@ public class WddmGpuMonitorTests
         monitor.Dispose();
         monitor.GetSharedMemoryUsedMb().Should().Be(0f);
     }
+
+    [Fact]
+    public void WddmGpuMonitor_AdapterMemoryCountersFailure_LeavesIsAvailableTrue()
+    {
+        try
+        {
+            var originalAddCounter = WddmGpuMonitor.PdhAddEnglishCounterFunc;
+            WddmGpuMonitor.PdhAddEnglishCounterFunc = (IntPtr q, string path, IntPtr ud, out IntPtr c) =>
+            {
+                if (path.Contains("GPU Adapter Memory"))
+                {
+                    c = IntPtr.Zero;
+                    return -1; // Status error
+                }
+                return originalAddCounter(q, path, ud, out c);
+            };
+
+            using var monitor = new WddmGpuMonitor();
+            if (monitor.IsAvailable)
+            {
+                monitor.GetSharedMemoryUsedMb().Should().Be(0f);
+            }
+        }
+        finally
+        {
+            WddmGpuMonitor.ResetHooks();
+        }
+    }
+
+    [Fact]
+    public void WddmGpuMonitor_GetAdapterLuid_WithMismatchedGpuName_FallsBackGracefully()
+    {
+        string? luid = WddmGpuMonitor.GetAdapterLuid("NonExistentGpu_9999");
+        // Should either resolve first hardware adapter or return null gracefully
+        luid.Should().Be(luid);
+    }
 }

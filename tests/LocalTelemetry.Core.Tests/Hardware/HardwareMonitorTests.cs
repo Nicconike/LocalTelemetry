@@ -2945,4 +2945,123 @@ public class HardwareMonitorTests
         var emptyDemands = compute.Invoke(null, [null, null])!;
         emptyDemands.Should().NotBeNull();
     }
+
+    [Fact]
+    public void HardwareMonitor_ResolveMetricDemands_WithoutFileLogging_EvaluatesAllBranches()
+    {
+        var cfg = new AppSettings();
+        cfg.EnableFileLogging = false;
+        cfg.Overlay.Columns = [["cpu_temp", "ram_used", "net_up", "battery_rate", "disk_read", "gpu_power"]];
+        cfg.Alerts.Enabled = true;
+        cfg.Alerts.AlertCpuTemp = true;
+        cfg.Alerts.AlertCpuFreq = true;
+        cfg.Alerts.AlertCpuPower = true;
+        cfg.Alerts.AlertRamUsage = true;
+        cfg.Alerts.AlertGpuTemp = true;
+        cfg.Alerts.AlertGpuVram = true;
+        cfg.Alerts.AlertGpuFreq = true;
+        cfg.Alerts.AlertGpuPower = true;
+        cfg.Alerts.AlertNetDaily = true;
+        cfg.Alerts.AlertNetMonthly = true;
+        cfg.Alerts.AlertDiskTemp = true;
+        cfg.Alerts.AlertBatteryLow = true;
+
+        using var monitor = CreateMonitor(cfg);
+        var resolveMethod = typeof(HardwareMonitor).GetMethod(
+            "GetMetricDemands",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        resolveMethod.Should().NotBeNull();
+
+        var demands = resolveMethod.Invoke(monitor, null);
+        demands.Should().NotBeNull();
+
+        // Also test with null overlay columns and disabled alerts
+        cfg.Overlay.Columns = null!;
+        cfg.Alerts.Enabled = false;
+        var demandsDefault = resolveMethod.Invoke(monitor, null);
+        demandsDefault.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void HardwareMonitor_ReadWmiCpuTemp_ResetWmiCpuTempForTesting_ExecutesSafely()
+    {
+        try
+        {
+            HardwareMonitor.ResetWmiCpuTempForTesting = true;
+            var readMethod = typeof(HardwareMonitor).GetMethod(
+                "ReadWmiCpuTemp",
+                BindingFlags.NonPublic | BindingFlags.Static);
+            readMethod.Should().NotBeNull();
+
+            var temp = (float)readMethod.Invoke(null, null)!;
+            temp.Should().BeGreaterThanOrEqualTo(0f);
+        }
+        finally
+        {
+            HardwareMonitor.ResetWmiCpuTempForTesting = false;
+        }
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions CamelCaseJsonOpts = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+    };
+
+    [Fact]
+    public void HardwareMonitor_OfflineNetwork_LogsAndCleansState()
+    {
+        try
+        {
+            HardwareMonitor.SelectActiveNicOverride = () => (null, false);
+            var cfg = new AppSettings();
+            cfg.Monitoring.EnableNet = true;
+
+            using var monitor = CreateMonitor(cfg);
+            var ensureNic = typeof(HardwareMonitor).GetMethod("EnsureNicCounters", BindingFlags.NonPublic | BindingFlags.Instance);
+            ensureNic.Should().NotBeNull();
+            ensureNic.Invoke(monitor, null);
+        }
+        finally
+        {
+            HardwareMonitor.SelectActiveNicOverride = null;
+        }
+    }
+
+    [Fact]
+    public void HardwareMonitor_DedicatedGpuFallback_FromPreviousState()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "HwMonPrevState_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            AppSettings.InitPaths(tempDir);
+            var state = new HardwareState
+            {
+                Graphics = ["NVIDIA GeForce RTX 4070 (Dedicated)"]
+            };
+            string json = System.Text.Json.JsonSerializer.Serialize(state, CamelCaseJsonOpts);
+            File.WriteAllText(AppSettings.HardwareStatePath, json);
+
+            var cfg = new AppSettings();
+            cfg.Monitoring.EnableGpu = true;
+
+            var sysInfoMock = Substitute.For<ISystemInfo>();
+            sysInfoMock.GetCpuName().Returns("Mock CPU");
+            sysInfoMock.GetCpuVendor().Returns("Intel");
+            sysInfoMock.GetGpus().Returns([(Name: "Intel UHD Graphics", Vendor: "Intel", IsDedicated: false, VramBytes: null, DriverVersion: null)]);
+
+            var pawnIoMock = Substitute.For<IPawnIoManager>();
+            using var monitor = new HardwareMonitor(cfg, sysInfoMock, pawnIoMock);
+
+            var hasGpuField = typeof(HardwareMonitor).GetField("_hasDedicatedGpu", BindingFlags.NonPublic | BindingFlags.Instance);
+            hasGpuField.Should().NotBeNull();
+            bool hasGpu = (bool)hasGpuField.GetValue(monitor)!;
+            hasGpu.Should().BeTrue();
+        }
+        finally
+        {
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
+    }
 }

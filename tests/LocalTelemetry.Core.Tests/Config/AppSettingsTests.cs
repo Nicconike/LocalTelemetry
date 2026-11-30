@@ -468,4 +468,47 @@ public sealed class AppSettingsTests : IDisposable
 
         settings.Monitoring.PollIntervalMs.Should().Be(1000);
     }
+
+    [Fact]
+    public void AppSettings_CopyFrom_CopiesAllPropertiesCorrectly()
+    {
+        var source = new AppSettings
+        {
+            RunAtStartup = true,
+            StartMinimized = true,
+            MinimizeToTrayOnClose = false,
+            ShowSystemTrayIcon = false,
+            EnableFileLogging = false,
+            SystemLogLevel = "Debug",
+            WindowTheme = "light"
+        };
+        var target = new AppSettings();
+
+        target.CopyFrom(source);
+
+        target.RunAtStartup.Should().BeTrue();
+        target.StartMinimized.Should().BeTrue();
+        target.MinimizeToTrayOnClose.Should().BeFalse();
+        target.ShowSystemTrayIcon.Should().BeFalse();
+        target.EnableFileLogging.Should().BeFalse();
+        target.SystemLogLevel.Should().Be("Debug");
+        target.WindowTheme.Should().Be("light");
+    }
+
+    [Fact]
+    public void UpdateConfig_Properties_ReadWriteAndDefaults()
+    {
+        var cfg = new UpdateConfig
+        {
+            CheckFrequency = "daily",
+            IncludePrereleases = true,
+            UserExplicitlySetIncludePrereleases = true,
+            LastCheckUtc = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+
+        cfg.CheckFrequency.Should().Be("daily");
+        cfg.IncludePrereleases.Should().BeTrue();
+        cfg.UserExplicitlySetIncludePrereleases.Should().BeTrue();
+        cfg.LastCheckUtc.Should().Be(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+    }
 }

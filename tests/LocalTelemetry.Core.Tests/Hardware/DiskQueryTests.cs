@@ -740,6 +740,81 @@ public class DiskQueryTests
             DiskQuery.CreateFileOverride = null;
         }
     }
+
+    [Theory]
+    [InlineData(0, "Healthy")]
+    [InlineData(1, "Warning")]
+    [InlineData(2, "Unhealthy")]
+    [InlineData(99, "Healthy")]
+    [InlineData(null, "Healthy")]
+    public void DiskQuery_ParseMsftHealthStatus_ReturnsExpectedStatus(object? raw, string expected)
+    {
+        DiskQuery.ParseMsftHealthStatus(raw).Should().Be(expected);
+        if (raw is int i)
+        {
+            DiskQuery.ParseMsftHealthStatus((ushort)i).Should().Be(expected);
+            DiskQuery.ParseMsftHealthStatus((byte)i).Should().Be(expected);
+        }
+    }
+
+    [Theory]
+    [InlineData(3, "HDD")]
+    [InlineData(4, "SSD")]
+    [InlineData(5, "SCM")]
+    [InlineData(0, "")]
+    [InlineData(99, "")]
+    [InlineData(null, "")]
+    public void DiskQuery_ParseMsftMediaType_ReturnsExpectedType(object? raw, string expected)
+    {
+        DiskQuery.ParseMsftMediaType(raw).Should().Be(expected);
+        if (raw is int i)
+        {
+            DiskQuery.ParseMsftMediaType((ushort)i).Should().Be(expected);
+        }
+    }
+
+    [Fact]
+    public void DiskQuery_QuerySmartTelemetry_AtaAttribute242AndAttribute5Warning()
+    {
+        try
+        {
+            DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(102), true);
+            DiskQuery.DeviceIoControlOverride = (handle, ioctl, inBuf, outBuf) =>
+            {
+                uint protoType = BitConverter.ToUInt32(inBuf, 8);
+                if (protoType == 3) return false;
+
+                if (protoType == 1 && outBuf.Length >= 560)
+                {
+                    int payload = 48;
+                    // Attribute 5 (Reallocated Sectors Count) at payload + 2: raw = 25 > 10, sets Warning
+                    outBuf[payload + 2] = 5;
+                    outBuf[payload + 2 + 3] = 90;
+                    outBuf[payload + 2 + 5] = 25;
+
+                    // Attribute 242 (Total LBAs Read) at payload + 14
+                    outBuf[payload + 14] = 242;
+                    ulong readLbas = 10000000000UL;
+                    for (int b = 0; b < 6; b++)
+                    {
+                        outBuf[payload + 14 + 5 + b] = (byte)((readLbas >> (b * 8)) & 0xFF);
+                    }
+
+                    return true;
+                }
+                return false;
+            };
+
+            var smart = DiskQuery.QuerySmartTelemetry(2, "Healthy");
+            smart.HealthStatus.Should().Be("Warning");
+            smart.TotalReadTb.Should().BeApproximately(4.7, 0.1);
+        }
+        finally
+        {
+            DiskQuery.CreateFileOverride = null;
+            DiskQuery.DeviceIoControlOverride = null;
+        }
+    }
 }
 
 

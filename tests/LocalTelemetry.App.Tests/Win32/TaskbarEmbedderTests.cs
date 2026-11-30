@@ -2547,4 +2547,110 @@ public class TaskbarEmbedderTests
             TaskbarEmbedder.TrayLeftEdgeAutomationOverride = priorOverride;
         }
     }
+
+    [Theory]
+    [InlineData("NotificationChevron", true)]
+    [InlineData("SystemPromotedNotificationArea", true)]
+    [InlineData("NotificationArea", true)]
+    [InlineData("SystemTrayFrameGrid", true)]
+    [InlineData("SystemTrayIcons", true)]
+    [InlineData("ControlCenterButton", true)]
+    [InlineData("ClockButton", true)]
+    [InlineData("NotificationCenterButton", true)]
+    [InlineData("TimeButton", true)]
+    [InlineData("TimeWidget", true)]
+    [InlineData("Clock", true)]
+    [InlineData("TaskbarApp", false)]
+    [InlineData("", false)]
+    public void TaskbarEmbedder_IsRightDockedId_MatchesExpected(string id, bool expected)
+    {
+        TaskbarEmbedder.IsRightDockedId(id).Should().Be(expected);
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_IsClockButtonCandidate_And_InvalidateCaches()
+    {
+        TaskbarEmbedder.InvalidateCaches();
+
+        var isCandidateMethod = typeof(TaskbarEmbedder).GetMethod(
+            "IsClockButtonCandidate",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        isCandidateMethod.Should().NotBeNull();
+
+        // Valid candidate: width in (20, 250), Right > maxRight, Left >= midX
+        var validRect = new System.Windows.Rect(1000, 0, 80, 40);
+        bool valid = (bool)isCandidateMethod.Invoke(null, [validRect, 900, 500.0])!;
+        valid.Should().BeTrue();
+
+        // Empty rect: invalid
+        bool empty = (bool)isCandidateMethod.Invoke(null, [System.Windows.Rect.Empty, 900, 500.0])!;
+        empty.Should().BeFalse();
+
+        // Width too small (<= 20)
+        var smallRect = new System.Windows.Rect(1000, 0, 15, 40);
+        bool small = (bool)isCandidateMethod.Invoke(null, [smallRect, 900, 500.0])!;
+        small.Should().BeFalse();
+
+        // Left < midX
+        var leftRect = new System.Windows.Rect(800, 0, 80, 40);
+        bool leftTooFar = (bool)isCandidateMethod.Invoke(null, [leftRect, 900, 500.0])!;
+        leftTooFar.Should().BeFalse();
+
+        // LogTrayEdgeChange
+        var logMethod = typeof(TaskbarEmbedder).GetMethod(
+            "LogTrayEdgeChange",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        logMethod.Should().NotBeNull();
+        logMethod.Invoke(null, [1200, "unit test"]);
+        logMethod.Invoke(null, [1210, "unit test suppressed change"]);
+        logMethod.Invoke(null, [1300, "unit test significant change"]);
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_CurrentTargetTrayWnd_And_LookupFailureTesting()
+    {
+        var dummyHandle = new IntPtr(0x5555);
+        try
+        {
+            TaskbarEmbedder.CurrentTargetTrayWnd = dummyHandle;
+            TaskbarEmbedder.FindExplorerTrayWnd().Should().Be(dummyHandle);
+
+            TaskbarEmbedder.CurrentTargetTrayWnd = null;
+            TaskbarEmbedder.ThrowInExplorerLookupForTesting = true;
+
+            var actPrimary = () => TaskbarEmbedder.FindExplorerTrayWnd();
+            actPrimary.Should().NotThrow();
+
+            var actSecondary = () => TaskbarEmbedder.FindExplorerSecondaryTrayWnds();
+            actSecondary.Should().NotThrow();
+        }
+        finally
+        {
+            TaskbarEmbedder.CurrentTargetTrayWnd = null;
+            TaskbarEmbedder.ThrowInExplorerLookupForTesting = false;
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_RefreshTaskbarInfo_SecondaryTargetDisplay()
+    {
+        using var dummySecondaryTray = new Form { Bounds = new Rectangle(1920, 1000, 1920, 48) };
+        var secDisplay = new DisplayInfo
+        {
+            Id = "display_2",
+            IsPrimary = false,
+            TaskbarHwnd = dummySecondaryTray.Handle
+        };
+
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg, secDisplay);
+
+        var refreshMethod = typeof(TaskbarEmbedder).GetMethod(
+            "RefreshTaskbarInfo",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        refreshMethod.Should().NotBeNull();
+
+        var act = () => refreshMethod.Invoke(embedder, null);
+        act.Should().NotThrow();
+    }
 }

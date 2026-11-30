@@ -293,4 +293,27 @@ public class HardwareLifecycleManagerTests
             HardwareLifecycleManager.UnsubscribeNetworkChangeHook = null;
         }
     }
+
+    [Fact]
+    public void HardwareLifecycleManager_SessionUnlock_FiresSessionLockStateChanged()
+    {
+        using var manager = new HardwareLifecycleManager();
+        bool? lockedState = null;
+        manager.SessionLockStateChanged += state => lockedState = state;
+
+        var onSessionSwitch = typeof(HardwareLifecycleManager).GetMethod(
+            "OnSessionSwitch",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        onSessionSwitch.Should().NotBeNull();
+
+        var eUnlock = new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionUnlock);
+        onSessionSwitch.Invoke(null, [null, eUnlock]);
+
+        lockedState.Should().BeFalse();
+
+        var eLock = new Microsoft.Win32.SessionSwitchEventArgs(Microsoft.Win32.SessionSwitchReason.SessionLock);
+        onSessionSwitch.Invoke(null, [null, eLock]);
+
+        lockedState.Should().BeTrue();
+    }
 }

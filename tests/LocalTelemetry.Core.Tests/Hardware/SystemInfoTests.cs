@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
 using FluentAssertions;
+using LocalTelemetry.Core.Config;
 using LocalTelemetry.Core.Hardware;
 using LocalTelemetry.Core.Hardware.PawnIo;
 using NSubstitute;
@@ -2816,6 +2817,67 @@ public class SystemInfoTests
         SystemInfo.ResolveBatteryVendorToken("123-SWD-456").Should().Be("Sunwoda");
         SystemInfo.ResolveBatteryVendorToken("XSWDX").Should().BeEmpty();
         SystemInfo.ResolveBatteryVendorToken("UnknownBrandXYZ").Should().BeEmpty();
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions CamelCaseJsonOpts = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+    };
+
+    [Fact]
+    public void SystemInfo_GetGpuBrandColorAndVendor_FallbackToPreviousState()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "SysInfoPrevState_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            AppSettings.InitPaths(tempDir);
+            var state = new HardwareState
+            {
+                Graphics = ["NVIDIA GeForce RTX 4080 (Dedicated)"]
+            };
+            string json = System.Text.Json.JsonSerializer.Serialize(state, CamelCaseJsonOpts);
+            File.WriteAllText(AppSettings.HardwareStatePath, json);
+
+            // Set _gpusCache via reflection to only integrated or empty
+            var cacheField = typeof(SystemInfo).GetField("_gpusCache", BindingFlags.NonPublic | BindingFlags.Static);
+            cacheField?.SetValue(null, Array.Empty<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)>());
+
+            string color = SystemInfo.GetGpuColor();
+            color.Should().Be("#76B900"); // NVIDIA Brand color
+
+            string vendor = SystemInfo.GetGpuVendor();
+            vendor.Should().Be("NVIDIA");
+
+            // Repeat with AMD
+            state.Graphics = ["AMD Radeon RX 7900 XTX (Dedicated)"];
+            File.WriteAllText(AppSettings.HardwareStatePath, System.Text.Json.JsonSerializer.Serialize(state, CamelCaseJsonOpts));
+            cacheField?.SetValue(null, Array.Empty<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)>());
+
+            SystemInfo.GetGpuColor().Should().Be("#ED1C24"); // AMD Brand color
+            SystemInfo.GetGpuVendor().Should().Be("AMD");
+        }
+        finally
+        {
+            SystemInfo.ResetCaches();
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
+    }
+
+    [Fact]
+    public void SystemInfo_ThrowInWin32BatteryGenericException_CatchesGracefully()
+    {
+        try
+        {
+            SystemInfo.ThrowInWin32BatteryGenericExceptionForTesting = true;
+            string mfr = SystemInfo.GetBatteryManufacturer();
+            mfr.Should().NotBeNull();
+        }
+        finally
+        {
+            SystemInfo.ThrowInWin32BatteryGenericExceptionForTesting = false;
+        }
     }
 
     private sealed class MockPawnIoSpeedTransport(ulong[] returnValues) : IPawnIoTransport

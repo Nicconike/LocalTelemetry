@@ -704,4 +704,24 @@ public class TrayIconManagerTests
             settingsFired.Should().BeTrue();
         }
     }
+
+    [Theory]
+    [InlineData(0x0201, true)] // WM_LBUTTONDOWN
+    [InlineData(0x0204, true)] // WM_RBUTTONDOWN
+    [InlineData(0x0207, true)] // WM_MBUTTONDOWN
+    [InlineData(0x00A1, true)] // WM_NCLBUTTONDOWN
+    [InlineData(0x00A4, true)] // WM_NCRBUTTONDOWN
+    [InlineData(0x00A7, true)] // WM_NCMBUTTONDOWN
+    [InlineData(0x0200, false)] // WM_MOUSEMOVE
+    [InlineData(0x0000, false)]
+    public void TrayIconManager_IsDismissMouseButtonMessage_DetectsDismissButtons(int msg, bool expected)
+    {
+        var method = typeof(TrayIconManager).GetMethod(
+            "IsDismissMouseButtonMessage",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        method.Should().NotBeNull();
+
+        bool result = (bool)method.Invoke(null, [msg])!;
+        result.Should().Be(expected);
+    }
 }
