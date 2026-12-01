@@ -91,8 +91,18 @@ const
           '& sc.exe stop PawnIO *>&1 | Add-Content $log' + #13#10 +
           '& sc.exe delete PawnIO *>&1 | Add-Content $log' + #13#10 +
           '''[PawnIO cleanup] cleaning temporary directories'' | Add-Content $log' + #13#10 +
-          'Get-ChildItem -Path (Join-Path $env:windir ''Temp'') -Filter ''PawnIO_*'' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue' + #13#10 +
-          'Get-ChildItem -Path ''C:\Users\*\AppData\Local\Temp'' -Filter ''PawnIO_*'' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue' + #13#10 +
+          '$winTemp = Join-Path $env:windir ''Temp''' + #13#10 +
+          'foreach ($entry in @(Get-ChildItem -Path $winTemp -Filter ''PawnIO_*'' -Force -ErrorAction SilentlyContinue)) {' + #13#10 +
+          '    if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {' + #13#10 +
+          '        ''[PawnIO cleanup] skipped reparse point: '' + $entry.FullName | Add-Content $log' + #13#10 +
+          '        continue' + #13#10 +
+          '    }' + #13#10 +
+          '    try {' + #13#10 +
+          '        Remove-Item -LiteralPath $entry.FullName -Recurse -Force -ErrorAction Stop' + #13#10 +
+          '    } catch {' + #13#10 +
+          '        ''[PawnIO cleanup] failed to delete '' + $entry.FullName + '': '' + $_.Exception.Message | Add-Content $log' + #13#10 +
+          '    }' + #13#10 +
+          '}' + #13#10 +
           'if ($rebootNeeded) { exit 3010 } else { exit 0 }';
 
 var
