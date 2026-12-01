@@ -168,34 +168,45 @@ public static class HardwareInventory
         {
             foreach (var g in gpuList)
             {
-                var parts = new List<string>
-                {
-                    g.IsDedicated ? "Dedicated" : "Integrated"
-                };
-                if (g.VramBytes.HasValue && g.VramBytes.Value > 0)
-                {
-                    double vramGb = g.VramBytes.Value / (1024.0 * 1024.0 * 1024.0);
-                    string vramStr = vramGb >= 1.0 ? $"{Math.Round(vramGb)} GB" : $"{Math.Round(g.VramBytes.Value / (1024.0 * 1024.0))} MB";
-                    parts.Add($"VRAM {vramStr}");
-                }
-                if (!string.IsNullOrWhiteSpace(g.DriverVersion))
-                {
-                    parts.Add($"driver {g.DriverVersion}");
-                }
-                gpuLines.Add($"{g.Name} ({string.Join(", ", parts)})");
+                gpuLines.Add(FormatGpuLine(g));
             }
         }
 
+        AppendPreservedDedicatedGpus(gpuLines, previousState);
+        return gpuLines;
+    }
+
+    private static string FormatGpuLine((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g)
+    {
+        var parts = new List<string>
+        {
+            g.IsDedicated ? "Dedicated" : "Integrated"
+        };
+        if (g.VramBytes is > 0)
+        {
+            double vramGb = g.VramBytes.Value / (1024.0 * 1024.0 * 1024.0);
+            string vramStr = vramGb >= 1.0 ? $"{Math.Round(vramGb)} GB" : $"{Math.Round(g.VramBytes.Value / (1024.0 * 1024.0))} MB";
+            parts.Add($"VRAM {vramStr}");
+        }
+        if (!string.IsNullOrWhiteSpace(g.DriverVersion))
+        {
+            parts.Add($"driver {g.DriverVersion}");
+        }
+        return $"{g.Name} ({string.Join(", ", parts)})";
+    }
+
+    private static void AppendPreservedDedicatedGpus(List<string> gpuLines, HardwareState? previousState)
+    {
         // If no dedicated GPU was detected in current active enumeration, but a dedicated GPU was previously recorded,
         // preserve the dedicated GPU (e.g. laptop dGPU asleep in D3cold power state).
-        if (!gpuLines.Any(line => line.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase))
-            && previousState?.Graphics != null)
+        if (gpuLines.Any(line => line.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase))
+            || previousState?.Graphics == null)
         {
-            gpuLines.AddRange(previousState.Graphics.Where(prevGpu =>
-                prevGpu.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase) && !gpuLines.Contains(prevGpu)));
+            return;
         }
 
-        return gpuLines;
+        gpuLines.AddRange(previousState.Graphics.Where(prevGpu =>
+            prevGpu.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase) && !gpuLines.Contains(prevGpu)));
     }
 
     private static (List<string> DiskLines, string PrimaryDiskType, int DiskCount) BuildStorageInfo(ISystemInfo sysInfo)

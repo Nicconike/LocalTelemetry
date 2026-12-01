@@ -513,9 +513,11 @@ public sealed class TaskbarEmbedder(AppSettings cfg, DisplayInfo? targetDisplay 
         return cls.Equals("Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase);
     }
 
+    private const string ClockAutomationId = "Clock";
+
     private static int FindSecondaryClockById(AutomationElement trayElem, int midX)
     {
-        string[] clockIds = ["ClockButton", "TimeButton", "TimeWidget", "Clock", "NotificationCenterButton"];
+        string[] clockIds = ["ClockButton", "TimeButton", "TimeWidget", ClockAutomationId, "NotificationCenterButton"];
         foreach (string id in clockIds)
         {
             var clockCond = new PropertyCondition(AutomationElement.AutomationIdProperty, id);
@@ -749,7 +751,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg, DisplayInfo? targetDisplay 
             "NotificationCenterButton",
             "TimeButton",
             "TimeWidget",
-            "Clock"
+            ClockAutomationId
         ];
 
         foreach (string id in targetIds)
@@ -1014,7 +1016,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg, DisplayInfo? targetDisplay 
             string id = elem.Cached.AutomationId ?? string.Empty;
             var ctrlType = elem.Cached.ControlType;
 
-            bool isRightDocked = (int)r.Left >= midX && (IsRightDockedId(id) || cls.Contains("Tray", StringComparison.OrdinalIgnoreCase) || cls.Contains("Clock", StringComparison.OrdinalIgnoreCase));
+            bool isRightDocked = (int)r.Left >= midX && (IsRightDockedId(id) || cls.Contains("Tray", StringComparison.OrdinalIgnoreCase) || cls.Contains(ClockAutomationId, StringComparison.OrdinalIgnoreCase));
             if (isRightDocked)
             {
                 trayL = Math.Min(trayL, (int)r.Left);
@@ -1053,7 +1055,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg, DisplayInfo? targetDisplay 
             or "NotificationCenterButton"
             or "TimeButton"
             or "TimeWidget"
-            or "Clock";
+            or ClockAutomationId;
     }
 
     // Reposition() runs on a 200ms timer; GetTrayLeftEdge() resolves the same value every
@@ -2003,10 +2005,29 @@ public sealed class TaskbarEmbedder(AppSettings cfg, DisplayInfo? targetDisplay 
             return false;
         }
 
+        var (targetX, targetY, zOrder) = ResolveBandPlacement(overlayHwnd, parentRect, sz);
+        bool success = NativeMethods.SetWindowPos(
+            overlayHwnd, zOrder,
+            targetX, targetY, sz.Width, sz.Height,
+            NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
+        if (!success)
+        {
+            HandleSetWindowPosFailure(targetX, targetY);
+            return false;
+        }
+
+        ApplyLayeredAttributes(overlayHwnd);
+        return true;
+    }
+
+    private (int TargetX, int TargetY, IntPtr ZOrder) ResolveBandPlacement(IntPtr overlayHwnd, NativeMethods.Rect parentRect, Size sz)
+    {
         int x = ComputeBandX(parentRect, sz);
         x = Math.Max(x, 0);
         if (x + sz.Width > parentRect.Width)
+        {
             x = Math.Max(parentRect.Width - sz.Width, 0);
+        }
 
         int y = Math.Max(0, (parentRect.Height - sz.Height) / 2);
 
@@ -2030,38 +2051,22 @@ public sealed class TaskbarEmbedder(AppSettings cfg, DisplayInfo? targetDisplay 
         }
 
         IntPtr zOrder = isActualChild ? NativeMethods.HWND_TOP : NativeMethods.HWND_TOPMOST;
-        bool success = NativeMethods.SetWindowPos(
-            overlayHwnd, zOrder,
-            targetX, targetY, sz.Width, sz.Height,
-            NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
-        if (!success)
-        {
-            int err = Marshal.GetLastWin32Error();
-            if (err is 87 or 1400)
-            {
-                Log.Debug($"SetWindowPos returned transient error {err} during band positioning at ({targetX}, {targetY}) (taskbar transition in progress).");
-                State = OverlayDeploymentState.Recovering;
-            }
-            else
-            {
-                Log.Error($"SetWindowPos failed with Win32 error {err} during band positioning at ({targetX}, {targetY}).");
-                State = OverlayDeploymentState.Failed;
-            }
-            return false;
-        }
+        return (targetX, targetY, zOrder);
+    }
 
-        byte alpha = (byte)(_cfg.Overlay.Opacity * 255 / 100);
-        uint flags = NativeMethods.LWA_ALPHA;
-        int crKey = 0;
-        if (!KeyColor.IsEmpty)
+    private void HandleSetWindowPosFailure(int targetX, int targetY)
+    {
+        int err = Marshal.GetLastWin32Error();
+        if (err is 87 or 1400)
         {
-            flags |= NativeMethods.LWA_COLORKEY;
-            crKey = KeyColor.R | (KeyColor.G << 8) | (KeyColor.B << 16);
+            Log.Debug($"SetWindowPos returned transient error {err} during band positioning at ({targetX}, {targetY}) (taskbar transition in progress).");
+            State = OverlayDeploymentState.Recovering;
         }
-        NativeMethods.SetLayeredWindowAttributes(
-            overlayHwnd, crKey, alpha, flags);
-
-        return true;
+        else
+        {
+            Log.Error($"SetWindowPos failed with Win32 error {err} during band positioning at ({targetX}, {targetY}).");
+            State = OverlayDeploymentState.Failed;
+        }
     }
 
     private int CalculateRightSlotWidth(NativeMethods.Rect parentRect, int offset)

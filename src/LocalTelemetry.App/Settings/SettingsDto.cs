@@ -383,9 +383,9 @@ public static class SettingsDtoMapping
                 LabelColor = src.Overlay.LabelColor,
                 BgColor = src.Overlay.BgColor,
                 TextColor = src.Overlay.ValueColor,
-                MetricColors = new Dictionary<string, string>(src.Overlay.MetricColors),
-                GroupColors = new Dictionary<string, string>(src.Overlay.GroupColors),
-                DefaultMetricColors = new Dictionary<string, string>(src.Overlay.DefaultMetricColors),
+                MetricColors = new(src.Overlay.MetricColors),
+                GroupColors = new(src.Overlay.GroupColors),
+                DefaultMetricColors = new(src.Overlay.DefaultMetricColors),
                 FollowWindowsTheme = src.Overlay.FollowWindowsTheme,
                 UserCustomizedMetricColors = [.. src.Overlay.UserCustomizedMetricColors],
                 UserCustomizedGroupColors = [.. src.Overlay.UserCustomizedGroupColors],
@@ -517,16 +517,16 @@ public static class SettingsDtoMapping
         settings.Overlay.BgColor = dto.BgColor;
         settings.Overlay.ValueColor = dto.TextColor;
         if (dto.MetricColors is { Count: > 0 })
-            settings.Overlay.MetricColors = new Dictionary<string, string>(dto.MetricColors);
+            settings.Overlay.MetricColors = new(dto.MetricColors);
         if (dto.GroupColors is { Count: > 0 })
-            settings.Overlay.GroupColors = new Dictionary<string, string>(dto.GroupColors);
+            settings.Overlay.GroupColors = new(dto.GroupColors);
         settings.Overlay.FollowWindowsTheme = dto.FollowWindowsTheme;
         settings.Overlay.UserCustomizedMetricColors = dto.UserCustomizedMetricColors is { Count: > 0 }
             ? [.. dto.UserCustomizedMetricColors] : [];
         settings.Overlay.UserCustomizedGroupColors = dto.UserCustomizedGroupColors is { Count: > 0 }
             ? [.. dto.UserCustomizedGroupColors] : [];
         settings.Overlay.DefaultMetricColors = dto.DefaultMetricColors is { Count: > 0 }
-            ? new Dictionary<string, string>(dto.DefaultMetricColors)
+            ? new(dto.DefaultMetricColors)
             : [];
         if (!string.IsNullOrWhiteSpace(dto.LayoutPreset))
             settings.Overlay.LayoutPreset = dto.LayoutPreset;

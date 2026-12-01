@@ -11,7 +11,7 @@ namespace LocalTelemetry.Core.Hardware;
 /// managed allocations.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class WddmGpuMonitor : IDisposable
+public sealed partial class WddmGpuMonitor : IDisposable
 {
     private IntPtr _query;
     private IntPtr _counter;
@@ -23,7 +23,7 @@ public sealed class WddmGpuMonitor : IDisposable
     private bool _disposed;
 
     /// <summary>Reused per poll to avoid dictionary allocation churn; keyed by engine hash.</summary>
-    private readonly Dictionary<int, float> _engineSums = new(16);
+    private readonly Dictionary<int, float> _engineSums = [];
 
     /// <summary>Whether the WDDM GPU Engine counters were initialised successfully.</summary>
     public bool IsAvailable { get; private set; }
@@ -459,8 +459,8 @@ public sealed class WddmGpuMonitor : IDisposable
         public uint Flags;
     }
 
-    [DllImport("dxgi.dll")]
-    private static extern int CreateDXGIFactory1([In] ref Guid riid, out IntPtr ppFactory);
+    [LibraryImport("dxgi.dll")]
+    private static partial int CreateDXGIFactory1(ref Guid riid, out IntPtr ppFactory);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int EnumAdapters1Delegate(IntPtr thisPtr, uint Adapter, out IntPtr ppAdapter);

@@ -15,7 +15,7 @@ public sealed class TaskbarOverlayManager : IDisposable
 {
     private const string PrimaryDisplayId = "primary";
     private readonly AppSettings _cfg;
-    private readonly Dictionary<string, TaskbarOverlay> _overlays = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TaskbarOverlay> _overlays = [with(StringComparer.OrdinalIgnoreCase)];
     private readonly Lock _syncLock = new();
     private bool _disposed;
     private bool _isVisible;
@@ -298,7 +298,7 @@ public sealed class TaskbarOverlayManager : IDisposable
             "all" => new HashSet<string>(displays.Select(d => d.Id), StringComparer.OrdinalIgnoreCase),
             "secondary" => ResolveSecondaryDisplayIds(displays),
             "custom" => new HashSet<string>(_cfg.Overlay.EnabledDisplays ?? [PrimaryDisplayId], StringComparer.OrdinalIgnoreCase),
-            _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase) { PrimaryDisplayId }
+            _ => [with(StringComparer.OrdinalIgnoreCase), PrimaryDisplayId]
         };
     }
 
@@ -311,7 +311,7 @@ public sealed class TaskbarOverlayManager : IDisposable
         }
 
         Log.Info("No secondary displays detected; falling back to primary display overlay");
-        return new HashSet<string>(StringComparer.OrdinalIgnoreCase) { PrimaryDisplayId };
+        return [with(StringComparer.OrdinalIgnoreCase), PrimaryDisplayId];
     }
 
     private void WireOverlay(TaskbarOverlay overlay, bool isPrimary)

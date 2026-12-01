@@ -933,9 +933,36 @@ public static class SystemInfo
         if (_gpusCache is not null) return _gpusCache;
         var results = new List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)>();
         var displayGuid = NativeMethods.GUID_DISPLAY;
-        IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero,
-            IntPtr.Zero, NativeMethods.DIGCF_PRESENT);
-        if (devInfoSet.ToInt64() == -1) return [];
+
+        if (!EnumerateGpusFromDeviceSet(displayGuid, NativeMethods.DIGCF_PRESENT, results, dedicatedOnly: false))
+        {
+            return [];
+        }
+
+        // If no dedicated GPU was found among active devices, query all installed display adapters (including sleeping D3cold devices)
+        if (!results.Any(g => g.IsDedicated))
+        {
+            EnumerateGpusFromDeviceSet(displayGuid, 0, results, dedicatedOnly: true);
+        }
+
+        // If still no dedicated GPU detected, check cached hardware state from previous runs
+        if (!results.Any(g => g.IsDedicated))
+        {
+            AppendDedicatedGpusFromPreviousState(results);
+        }
+
+        _gpusCache = results.ToArray();
+        return _gpusCache;
+    }
+
+    private static bool EnumerateGpusFromDeviceSet(
+        Guid displayGuid,
+        uint flags,
+        List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)> results,
+        bool dedicatedOnly)
+    {
+        IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero, IntPtr.Zero, flags);
+        if (devInfoSet.ToInt64() == -1) return false;
 
         try
         {
@@ -945,85 +972,64 @@ public static class SystemInfo
 
             while (NativeMethods.SetupDiEnumDeviceInfo(devInfoSet, i++, ref devInfo))
             {
-                string name = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_DEVICEDESC);
-                if (string.IsNullOrEmpty(name)) continue;
+                TryAddGpuFromDeviceInfo(devInfoSet, devInfo, results, dedicatedOnly);
+            }
+        }
+        finally
+        {
+            NativeMethods.SetupDiDestroyDeviceInfoList(devInfoSet);
+        }
 
-                string hwId = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_HARDWAREID);
-                string vendor = ParseVendor(hwId, name);
-                if (string.IsNullOrEmpty(vendor)) continue;
+        return true;
+    }
 
-                bool dedicated = vendor == NvidiaVendor || IsDiscreteGpu(name, vendor, devInfoSet, devInfo);
+    private static void TryAddGpuFromDeviceInfo(
+        IntPtr devInfoSet,
+        NativeMethods.SpDevinfoData devInfo,
+        List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)> results,
+        bool dedicatedOnly)
+    {
+        string name = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_DEVICEDESC);
+        if (string.IsNullOrEmpty(name)) return;
+
+        string hwId = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_HARDWAREID);
+        string vendor = ParseVendor(hwId, name);
+        if (string.IsNullOrEmpty(vendor)) return;
+
+        bool dedicated = vendor == NvidiaVendor || IsDiscreteGpu(name, vendor, devInfoSet, devInfo);
+        if (dedicatedOnly && (!dedicated || results.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))))
+        {
+            return;
+        }
+
+        (long? vram, string? driver) = GetGpuRegistryData(name);
+        results.Add((name, vendor, dedicated, vram, driver));
+    }
+
+    private static void AppendDedicatedGpusFromPreviousState(
+        List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)> results)
+    {
+        var prevState = HardwareInventory.ReadPreviousState();
+        if (prevState?.Graphics is not { Count: > 0 }) return;
+
+        foreach (var prevGpu in prevState.Graphics.Where(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase)))
+        {
+            string vendor = ResolveGpuVendorFromLabel(prevGpu, IntelVendor);
+            int parenIdx = prevGpu.IndexOf(" (Dedicated", StringComparison.OrdinalIgnoreCase);
+            string name = parenIdx > 0 ? prevGpu[..parenIdx] : prevGpu;
+            if (!results.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            {
                 (long? vram, string? driver) = GetGpuRegistryData(name);
-                results.Add((name, vendor, dedicated, vram, driver));
+                results.Add((name, vendor, true, vram, driver));
             }
         }
-        finally { NativeMethods.SetupDiDestroyDeviceInfoList(devInfoSet); }
+    }
 
-        // If no dedicated GPU was found among active devices, query all installed display adapters (including sleeping D3cold devices)
-        if (!results.Any(g => g.IsDedicated))
-        {
-            IntPtr allDevInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero,
-                IntPtr.Zero, 0);
-            if (allDevInfoSet.ToInt64() != -1)
-            {
-                try
-                {
-                    NativeMethods.SpDevinfoData devInfo = new();
-                    devInfo.cbSize = (uint)Marshal.SizeOf<NativeMethods.SpDevinfoData>();
-                    uint i = 0;
-
-                    while (NativeMethods.SetupDiEnumDeviceInfo(allDevInfoSet, i++, ref devInfo))
-                    {
-                        string name = GetDevPropStr(allDevInfoSet, devInfo, NativeMethods.SPDRP_DEVICEDESC);
-                        if (string.IsNullOrEmpty(name)) continue;
-
-                        string hwId = GetDevPropStr(allDevInfoSet, devInfo, NativeMethods.SPDRP_HARDWAREID);
-                        string vendor = ParseVendor(hwId, name);
-                        if (string.IsNullOrEmpty(vendor)) continue;
-
-                        bool dedicated = vendor == NvidiaVendor || IsDiscreteGpu(name, vendor, allDevInfoSet, devInfo);
-                        if (dedicated && !results.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            (long? vram, string? driver) = GetGpuRegistryData(name);
-                            results.Add((name, vendor, dedicated, vram, driver));
-                        }
-                    }
-                }
-                finally { NativeMethods.SetupDiDestroyDeviceInfoList(allDevInfoSet); }
-            }
-        }
-
-        // If still no dedicated GPU detected, check cached hardware state from previous runs
-        if (!results.Any(g => g.IsDedicated))
-        {
-            var prevState = HardwareInventory.ReadPreviousState();
-            if (prevState?.Graphics is { Count: > 0 })
-            {
-                foreach (var prevGpu in prevState.Graphics.Where(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase)))
-                {
-                    string vendor = IntelVendor;
-                    if (prevGpu.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
-                    {
-                        vendor = NvidiaVendor;
-                    }
-                    else if (prevGpu.Contains("AMD", StringComparison.OrdinalIgnoreCase))
-                    {
-                        vendor = AmdVendor;
-                    }
-
-                    int parenIdx = prevGpu.IndexOf(" (Dedicated", StringComparison.OrdinalIgnoreCase);
-                    string name = parenIdx > 0 ? prevGpu[..parenIdx] : prevGpu;
-                    if (!results.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        (long? vram, string? driver) = GetGpuRegistryData(name);
-                        results.Add((name, vendor, true, vram, driver));
-                    }
-                }
-            }
-        }
-
-        _gpusCache = results.ToArray();
-        return _gpusCache;
+    private static string ResolveGpuVendorFromLabel(string label, string fallbackVendor)
+    {
+        if (label.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase)) return NvidiaVendor;
+        if (label.Contains(AmdVendor, StringComparison.OrdinalIgnoreCase)) return AmdVendor;
+        return fallbackVendor;
     }
 
     private static (long? VramBytes, string? DriverVersion) GetGpuRegistryData(string deviceDesc)
@@ -2175,26 +2181,9 @@ public static class SystemInfo
         if (!string.IsNullOrEmpty(ded.Vendor))
             return BrandColorDefaults.GpuColors.TryGetValue(ded.Vendor, out var c) ? c : "";
 
-        var prevState = HardwareInventory.ReadPreviousState();
-        if (prevState?.Graphics is { Count: > 0 })
-        {
-            var prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrEmpty(prevDed))
-            {
-                string vendor = string.Empty;
-                if (prevDed.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
-                {
-                    vendor = NvidiaVendor;
-                }
-                else if (prevDed.Contains("AMD", StringComparison.OrdinalIgnoreCase))
-                {
-                    vendor = AmdVendor;
-                }
-
-                if (!string.IsNullOrEmpty(vendor) && BrandColorDefaults.GpuColors.TryGetValue(vendor, out var pc))
-                    return pc;
-            }
-        }
+        string prevVendor = ResolveDedicatedGpuVendorFromPreviousState();
+        if (!string.IsNullOrEmpty(prevVendor) && BrandColorDefaults.GpuColors.TryGetValue(prevVendor, out var pc))
+            return pc;
 
         foreach (var g in gpus)
             if (BrandColorDefaults.GpuColors.TryGetValue(g.Vendor, out var c))
@@ -2209,18 +2198,21 @@ public static class SystemInfo
         var ded = gpus.FirstOrDefault(g => g.IsDedicated);
         if (!string.IsNullOrEmpty(ded.Vendor)) return ded.Vendor;
 
-        var prevState = HardwareInventory.ReadPreviousState();
-        if (prevState?.Graphics is { Count: > 0 })
-        {
-            var prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
-            if (!string.IsNullOrEmpty(prevDed))
-            {
-                if (prevDed.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)) return NvidiaVendor;
-                if (prevDed.Contains("AMD", StringComparison.OrdinalIgnoreCase)) return AmdVendor;
-            }
-        }
+        string prevVendor = ResolveDedicatedGpuVendorFromPreviousState();
+        if (!string.IsNullOrEmpty(prevVendor)) return prevVendor;
 
         return gpus.Length > 0 ? gpus[0].Vendor : UnknownLabel;
+    }
+
+    private static string ResolveDedicatedGpuVendorFromPreviousState()
+    {
+        var prevState = HardwareInventory.ReadPreviousState();
+        if (prevState?.Graphics is not { Count: > 0 }) return string.Empty;
+
+        var prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
+        return string.IsNullOrEmpty(prevDed)
+            ? string.Empty
+            : ResolveGpuVendorFromLabel(prevDed, string.Empty);
     }
 
     /// <summary>Gets the brand color hex for the primary disk manufacturer.</summary>

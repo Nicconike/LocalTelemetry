@@ -577,22 +577,13 @@ public static class DiskQuery
 
     internal static SmartTelemetry? QueryAtaSmart(SafeFileHandle handle, string defaultHealth)
     {
-        int queryHeaderSize = 8;
-        int protocolDataSize = 40;
-        int payloadSize = 512;
+        const int queryHeaderSize = 8;
+        const int protocolDataSize = 40;
+        const int payloadSize = 512;
         int totalBufferSize = queryHeaderSize + protocolDataSize + payloadSize;
 
-        byte[] inBuffer = new byte[totalBufferSize];
+        byte[] inBuffer = BuildAtaSmartQueryBuffer(totalBufferSize, protocolDataSize, payloadSize);
         byte[] outBuffer = new byte[totalBufferSize];
-
-        BitConverter.GetBytes(StorageAdapterProtocolSpecificProperty).CopyTo(inBuffer, 0);
-        BitConverter.GetBytes(0u).CopyTo(inBuffer, 4);
-
-        BitConverter.GetBytes(ProtocolTypeAta).CopyTo(inBuffer, 8);
-        BitConverter.GetBytes(AtaDataTypeLogPage).CopyTo(inBuffer, 12);
-        BitConverter.GetBytes(0x30u).CopyTo(inBuffer, 16);
-        BitConverter.GetBytes((uint)protocolDataSize).CopyTo(inBuffer, 24);
-        BitConverter.GetBytes((uint)payloadSize).CopyTo(inBuffer, 28);
 
         bool success = DeviceIoControlOverride != null
             ? DeviceIoControlOverride(handle, IOCTL_STORAGE_QUERY_PROPERTY, inBuffer, outBuffer)
@@ -604,52 +595,85 @@ public static class DiskQuery
         int payload = queryHeaderSize + protocolDataSize;
         if (payload + payloadSize > outBuffer.Length) return null;
 
-        int? tempC = null;
-        int? life = null;
-        double? writtenTb = null;
-        double? readTb = null;
-        string health = defaultHealth;
+        return ParseAtaSmartPayload(outBuffer, payload, payloadSize, defaultHealth);
+    }
+
+    private static byte[] BuildAtaSmartQueryBuffer(int totalBufferSize, int protocolDataSize, int payloadSize)
+    {
+        byte[] inBuffer = new byte[totalBufferSize];
+        BitConverter.GetBytes(StorageAdapterProtocolSpecificProperty).CopyTo(inBuffer, 0);
+        BitConverter.GetBytes(0u).CopyTo(inBuffer, 4);
+
+        BitConverter.GetBytes(ProtocolTypeAta).CopyTo(inBuffer, 8);
+        BitConverter.GetBytes(AtaDataTypeLogPage).CopyTo(inBuffer, 12);
+        BitConverter.GetBytes(0x30u).CopyTo(inBuffer, 16);
+        BitConverter.GetBytes((uint)protocolDataSize).CopyTo(inBuffer, 24);
+        BitConverter.GetBytes((uint)payloadSize).CopyTo(inBuffer, 28);
+        return inBuffer;
+    }
+
+    private struct AtaSmartAccumulator(string health)
+    {
+        public int? TempC;
+        public int? Life;
+        public double? WrittenTb;
+        public double? ReadTb;
+        public string Health = health;
+    }
+
+    private static SmartTelemetry? ParseAtaSmartPayload(byte[] outBuffer, int payload, int payloadSize, string defaultHealth)
+    {
+        var acc = new AtaSmartAccumulator(defaultHealth);
 
         for (int i = payload + 2; i + 12 <= payload + payloadSize && i < payload + 362; i += 12)
         {
             byte id = outBuffer[i];
             if (id == 0) continue;
-            byte normValue = outBuffer[i + 3];
-            ulong raw = 0;
-            for (int b = 0; b < 6; b++)
-            {
-                raw |= ((ulong)outBuffer[i + 5 + b]) << (b * 8);
-            }
 
-            if ((id == 194 || id == 190) && tempC == null)
-            {
-                int t = (int)(raw & 0xFF);
-                if (t > 0 && t < 120) tempC = t;
-            }
-            else if ((id == 231 || id == 202 || id == 232) && life == null)
-            {
-                life = Math.Clamp((int)normValue, 0, 100);
-            }
-            else if (id == 241 && writtenTb == null)
-            {
-                writtenTb = Math.Round((raw * 512.0) / (1024.0 * 1024.0 * 1024.0 * 1024.0), 1);
-            }
-            else if (id == 242 && readTb == null)
-            {
-                readTb = Math.Round((raw * 512.0) / (1024.0 * 1024.0 * 1024.0 * 1024.0), 1);
-            }
-            else if (id == 5 && raw > 10)
-            {
-                health = "Warning";
-            }
+            byte normValue = outBuffer[i + 3];
+            ulong raw = ReadAtaRawValue(outBuffer, i + 5);
+            ApplyAtaSmartAttribute(id, normValue, raw, ref acc);
         }
 
-        if (tempC != null || life != null || writtenTb != null || readTb != null)
+        if (acc.TempC != null || acc.Life != null || acc.WrittenTb != null || acc.ReadTb != null)
         {
-            return new SmartTelemetry(health, tempC, life, writtenTb, readTb);
+            return new SmartTelemetry(acc.Health, acc.TempC, acc.Life, acc.WrittenTb, acc.ReadTb);
         }
 
         return null;
+    }
+
+    private static ulong ReadAtaRawValue(byte[] outBuffer, int offset)
+    {
+        ulong raw = 0;
+        for (int b = 0; b < 6; b++)
+        {
+            raw |= ((ulong)outBuffer[offset + b]) << (b * 8);
+        }
+        return raw;
+    }
+
+    private static void ApplyAtaSmartAttribute(byte id, byte normValue, ulong raw, ref AtaSmartAccumulator acc)
+    {
+        switch (id)
+        {
+            case 194 or 190 when acc.TempC == null:
+                int t = (int)(raw & 0xFF);
+                if (t is > 0 and < 120) acc.TempC = t;
+                break;
+            case 231 or 202 or 232 when acc.Life == null:
+                acc.Life = Math.Clamp((int)normValue, 0, 100);
+                break;
+            case 241 when acc.WrittenTb == null:
+                acc.WrittenTb = Math.Round((raw * 512.0) / (1024.0 * 1024.0 * 1024.0 * 1024.0), 1);
+                break;
+            case 242 when acc.ReadTb == null:
+                acc.ReadTb = Math.Round((raw * 512.0) / (1024.0 * 1024.0 * 1024.0 * 1024.0), 1);
+                break;
+            case 5 when raw > 10:
+                acc.Health = "Warning";
+                break;
+        }
     }
 
     // Marshal helpers

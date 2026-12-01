@@ -37,8 +37,9 @@ public sealed class HardwareMonitor : IDisposable
     private List<(PerformanceCounter read, PerformanceCounter write)>? _perDiskCounters;
 
     // Network via NetworkInterface.GetIPv4Statistics delta
+    private const string UnsetPreferredNic = "~~unset~~";
     private string? _nicInstanceName;
-    private string _lastPreferredNic = "~~unset~~";
+    private string _lastPreferredNic = UnsetPreferredNic;
     private string? _lastBoundNicId;
     private NetworkInterface? _nicInterface;
     private long _prevRx, _prevTx;
@@ -46,7 +47,7 @@ public sealed class HardwareMonitor : IDisposable
     private bool _nicPrimed;
     private string _primaryDiskType = string.Empty;
     private List<string> _diskBusTypes = [];
-    private readonly Dictionary<int, int?> _cachedDiskTemps = new();
+    private readonly Dictionary<int, int?> _cachedDiskTemps = [];
     private DateTime _lastDiskTempQuery = DateTime.MinValue;
 
     // GetSystemTimes fallback state
@@ -476,73 +477,18 @@ public sealed class HardwareMonitor : IDisposable
         DetectCpuVendor();
 
         var displayGuid = NativeMethods.GUID_DISPLAY;
-        IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero,
-            IntPtr.Zero, NativeMethods.DIGCF_PRESENT);
-        if (devInfoSet.ToInt64() != -1)
-        {
-            try
-            {
-                EnumerateDisplayAdapters(devInfoSet);
-            }
-            finally
-            {
-                NativeMethods.SetupDiDestroyDeviceInfoList(devInfoSet);
-            }
-        }
+        EnumerateDisplayAdaptersWithFlags(displayGuid, NativeMethods.DIGCF_PRESENT);
 
         // If no dedicated adapter was found with DIGCF_PRESENT, check all installed adapters (e.g. asleep in D3cold)
         if (!_hasDedicatedGpu)
         {
-            IntPtr allDevInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero,
-                IntPtr.Zero, 0);
-            if (allDevInfoSet.ToInt64() != -1)
-            {
-                try
-                {
-                    EnumerateDisplayAdapters(allDevInfoSet);
-                }
-                finally
-                {
-                    NativeMethods.SetupDiDestroyDeviceInfoList(allDevInfoSet);
-                }
-            }
+            EnumerateDisplayAdaptersWithFlags(displayGuid, 0);
         }
 
         // If still not found, check cached hardware state from previous runs
         if (!_hasDedicatedGpu)
         {
-            var prevState = HardwareInventory.ReadPreviousState();
-            if (prevState?.Graphics is { Count: > 0 })
-            {
-                var prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
-                if (!string.IsNullOrEmpty(prevDed))
-                {
-                    string vendor = IntelVendor;
-                    if (prevDed.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
-                    {
-                        vendor = NvidiaVendor;
-                    }
-                    else if (prevDed.Contains("AMD", StringComparison.OrdinalIgnoreCase))
-                    {
-                        vendor = AmdVendor;
-                    }
-
-                    int parenIdx = prevDed.IndexOf(" (Dedicated", StringComparison.OrdinalIgnoreCase);
-                    string name = parenIdx > 0 ? prevDed[..parenIdx] : prevDed;
-
-                    _hasDedicatedGpu = true;
-                    _gpuVendor = vendor;
-                    _gpuName = name;
-                    if (vendor == NvidiaVendor)
-                    {
-                        InitNvGpu();
-                    }
-                    else if (vendor == AmdVendor)
-                    {
-                        InitAmdGpu();
-                    }
-                }
-            }
+            TryRestoreDedicatedGpuFromPreviousState();
         }
 
         string adapterLog = FormatActiveGpuAdapterLog(_gpuName, _gpuVendor, _hasDedicatedGpu);
@@ -550,6 +496,55 @@ public sealed class HardwareMonitor : IDisposable
         InitWddmGpu();
         ActiveGpuLuid = WddmGpuMonitor.GetAdapterLuid(_gpuName);
         InitVendorGpuMonitor();
+    }
+
+    private void EnumerateDisplayAdaptersWithFlags(Guid displayGuid, uint flags)
+    {
+        IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero, IntPtr.Zero, flags);
+        if (devInfoSet.ToInt64() == -1) return;
+
+        try
+        {
+            EnumerateDisplayAdapters(devInfoSet);
+        }
+        finally
+        {
+            NativeMethods.SetupDiDestroyDeviceInfoList(devInfoSet);
+        }
+    }
+
+    private void TryRestoreDedicatedGpuFromPreviousState()
+    {
+        var prevState = HardwareInventory.ReadPreviousState();
+        if (prevState?.Graphics is not { Count: > 0 }) return;
+
+        var prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(prevDed)) return;
+
+        string vendor = IntelVendor;
+        if (prevDed.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase))
+        {
+            vendor = NvidiaVendor;
+        }
+        else if (prevDed.Contains(AmdVendor, StringComparison.OrdinalIgnoreCase))
+        {
+            vendor = AmdVendor;
+        }
+
+        int parenIdx = prevDed.IndexOf(" (Dedicated", StringComparison.OrdinalIgnoreCase);
+        string name = parenIdx > 0 ? prevDed[..parenIdx] : prevDed;
+
+        _hasDedicatedGpu = true;
+        _gpuVendor = vendor;
+        _gpuName = name;
+        if (vendor == NvidiaVendor)
+        {
+            InitNvGpu();
+        }
+        else if (vendor == AmdVendor)
+        {
+            InitAmdGpu();
+        }
     }
 
     private static string FormatActiveGpuAdapterLog(string gpuName, string gpuVendor, bool hasDedicatedGpu)
@@ -720,12 +715,12 @@ public sealed class HardwareMonitor : IDisposable
 
     private static string? DetectGpuVendor(string hwId, string name)
     {
-        if (hwId.Contains("VEN_10DE") || name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
-            return "NVIDIA";
-        if (hwId.Contains("VEN_1002") || name.Contains("AMD", StringComparison.OrdinalIgnoreCase) || name.Contains("Radeon", StringComparison.OrdinalIgnoreCase))
-            return "AMD";
-        if (hwId.Contains("VEN_8086") || name.Contains("Intel", StringComparison.OrdinalIgnoreCase))
-            return "Intel";
+        if (hwId.Contains("VEN_10DE") || name.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase))
+            return NvidiaVendor;
+        if (hwId.Contains("VEN_1002") || name.Contains(AmdVendor, StringComparison.OrdinalIgnoreCase) || name.Contains("Radeon", StringComparison.OrdinalIgnoreCase))
+            return AmdVendor;
+        if (hwId.Contains("VEN_8086") || name.Contains(IntelVendor, StringComparison.OrdinalIgnoreCase))
+            return IntelVendor;
         return null;
     }
 
@@ -1082,25 +1077,7 @@ public sealed class HardwareMonitor : IDisposable
                 diskRead += r;
                 diskWrite += w;
 
-                int? tempC = null;
-                if (shouldQueryTemps || !_cachedDiskTemps.ContainsKey(i))
-                {
-                    try
-                    {
-                        var smart = DiskQuery.QuerySmartTelemetry(i, "Healthy");
-                        tempC = smart.TemperatureC;
-                        _cachedDiskTemps[i] = tempC;
-                    }
-                    catch (Exception ex)
-                    {
-                        LogMetricErrorOnce("disk", $"disk_{i}_temp_exception", $"Failed to query SMART temperature for disk {i}: {ex.Message}");
-                    }
-                }
-                else if (_cachedDiskTemps.TryGetValue(i, out var cached))
-                {
-                    tempC = cached;
-                }
-
+                int? tempC = ResolveDiskTemperature(i, shouldQueryTemps);
                 string busType = i < _diskBusTypes.Count ? _diskBusTypes[i] : _primaryDiskType;
                 disks.Add(new DiskSnapshot
                 {
@@ -1120,6 +1097,27 @@ public sealed class HardwareMonitor : IDisposable
         }
 
         return (diskRead, diskWrite, disks);
+    }
+
+    private int? ResolveDiskTemperature(int diskIndex, bool shouldQueryTemps)
+    {
+        if (!shouldQueryTemps && _cachedDiskTemps.TryGetValue(diskIndex, out var cached))
+        {
+            return cached;
+        }
+
+        try
+        {
+            var smart = DiskQuery.QuerySmartTelemetry(diskIndex, "Healthy");
+            int? tempC = smart.TemperatureC;
+            _cachedDiskTemps[diskIndex] = tempC;
+            return tempC;
+        }
+        catch (Exception ex)
+        {
+            LogMetricErrorOnce("disk", $"disk_{diskIndex}_temp_exception", $"Failed to query SMART temperature for disk {diskIndex}: {ex.Message}");
+            return null;
+        }
     }
 
     private (float batteryPct, bool batteryCharging, bool batteryOnAC, float batteryRate) CollectBatteryMetricsWithDemands(Config.MonitoringConfig mc, MetricDemands demands)
@@ -2027,7 +2025,7 @@ public sealed class HardwareMonitor : IDisposable
             LogMetricErrorOnce("net", "net_read_exception", $"Failed to read network adapter statistics: {ex.Message}");
             _nicInterface = null;
             _nicPrimed = false;
-            _lastPreferredNic = "~~unset~~";
+            _lastPreferredNic = UnsetPreferredNic;
             return (0, 0);
         }
     }
@@ -2296,7 +2294,7 @@ public sealed class HardwareMonitor : IDisposable
             throw new InvalidOperationException("Simulated power resume warm-up error");
 
         ResetGpuMonitors("system power resume");
-        _lastPreferredNic = "~~unset~~";
+        _lastPreferredNic = UnsetPreferredNic;
         EnsureNicCounters();
 
         int ms = Math.Max(100, _cfg.Monitoring.PollIntervalMs);
@@ -2313,7 +2311,7 @@ public sealed class HardwareMonitor : IDisposable
                 throw new InvalidOperationException("Simulated network change error");
 
             Log.Debug("Network topology changed, refreshing NIC binding");
-            _lastPreferredNic = "~~unset~~";
+            _lastPreferredNic = UnsetPreferredNic;
             EnsureNicCounters();
         }
         catch (Exception ex)

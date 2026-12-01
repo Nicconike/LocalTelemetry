@@ -8,11 +8,11 @@ using System.Text.Json;
 namespace LocalTelemetry.Notifier;
 
 [SupportedOSPlatform("windows")]
-internal static class Program
+internal static partial class Program
 {
-    [DllImport("psapi.dll", SetLastError = true)]
+    [LibraryImport("psapi.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EmptyWorkingSet(IntPtr hProcess);
+    private static partial bool EmptyWorkingSet(IntPtr hProcess);
 
     internal static void TrimWorkingSet()
     {
