@@ -1,13 +1,13 @@
 # :app-window: Win32 Taskbar Hooking & Overlay Interop
 
-LocalTelemetry embeds a high-performance GDI+ render surface (`NativeWindow`) directly into the native Windows taskbar process (`Shell_TrayWnd`).
+LocalTelemetry embeds a high-performance GDI+ render surface directly into native Windows taskbar processes (`Shell_TrayWnd` and `Shell_SecondaryTrayWnd`).
 
 ## :layers: Win32 Taskbar Hierarchy & State Machine
 
-The taskbar overlay management is handled inside `TaskbarOverlay.cs` and `TaskbarEmbedder.cs`.
+Taskbar overlay coordination across displays is managed by `TaskbarOverlayManager.cs`, delegating to `TaskbarOverlay.cs` and `TaskbarEmbedder.cs`:
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}, 'flowchart': {'nodeSpacing': 35, 'rankSpacing': 40, 'subGraphTitleMargin': {'top': 12, 'bottom': 20}, 'curve': 'linear'}}}%%
+%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}, 'flowchart': {'htmlLabels': true, 'nodeSpacing': 35, 'rankSpacing': 36, 'padding': 18, 'curve': 'basis'}}}%%
 flowchart TD
     %% 1. DESKTOP & TASKBAR ROOT
     Desktop["<b>Windows Desktop</b><br/>HWND 0"] --> Tray["<b>Shell_TrayWnd</b><br/>Native Windows Taskbar HWND"]
@@ -17,7 +17,8 @@ flowchart TD
         direction TB
         ReBar["<b>ReBarWindow32</b><br/>Taskbar Control Container"]
         TaskSw["<b>MSTaskSwWClass</b><br/>Running Apps TaskBand"]
-        ReBar --> TaskSw
+        ShrinkBand["<b>ShrinkTaskBand Interop</b><br/>Reserves Pixel Space on Win10"]
+        ReBar --> TaskSw --> ShrinkBand
     end
 
     subgraph Win11Arch["Windows 11 Modern Shell"]
@@ -29,17 +30,9 @@ flowchart TD
     Tray --> Win11Bridge
 
     %% 3. EMBEDDING STRATEGY
-    subgraph EmbeddingStrategy["TaskbarEmbedder Strategy Resolution"]
-        direction TB
-        ShrinkBand["<b>ShrinkTaskBand Interop</b><br/>Reserves Pixel Space on Win10"]
-        ChildMode["<b>Tier 1: Child Mode (SetParent HWND)</b><br/>WS_CHILD • WS_EX_TOOLWINDOW • WS_EX_LAYERED"]
-        FallbackMode["<b>Tier 2: Layered Fallback Window</b><br/>WS_EX_TOPMOST • WS_EX_NOACTIVATE • WS_EX_LAYERED"]
+    ChildMode["<b>Native Child Window (SetParent HWND)</b><br/>WS_CHILD • WS_EX_TOOLWINDOW • WS_EX_LAYERED"]
 
-        ShrinkBand --> ChildMode
-        ChildMode -.->|"SetParent Fails"| FallbackMode
-    end
-
-    TaskSw --> ShrinkBand
+    ShrinkBand --> ChildMode
     Win11Bridge --> ChildMode
 
     %% 4. TASKBAR OVERLAY SURFACE & RUNTIME
@@ -49,161 +42,117 @@ flowchart TD
         Watchdog["<b>Heartbeat Watchdog (5s & 200ms)</b><br/>Tracks Taskbar HWND Validity"]
         MouseHook["<b>Low-Level Mouse Hook</b><br/>WH_MOUSE_LL Click & DblClick"]
 
-        GdiSurface --- Watchdog
-        GdiSurface --- MouseHook
+        GdiSurface --> Watchdog
+        GdiSurface --> MouseHook
     end
 
     ChildMode --> GdiSurface
-    FallbackMode --> GdiSurface
-
-    %% 5. DEPLOYMENT STATE MACHINE
-    subgraph DeploymentStateMachine["OverlayDeploymentState Lifecycle"]
-        direction LR
-        StateInit["<b>Uninitialized</b>"]
-        StateActive["<b>Active</b>"]
-        StateRecov["<b>Recovering</b>"]
-        StateFailed["<b>Failed</b>"]
-
-        StateInit -->|"Embed OK"| StateActive
-        StateInit -->|"Embed Fail"| StateFailed
-        StateActive -->|"Explorer Restart"| StateRecov
-        StateRecov -->|"Re-embed OK"| StateActive
-        StateRecov -->|"Re-embed Fail"| StateFailed
-    end
-
-    Watchdog ==>|"Drives Recovery"| StateRecov
 
     class Desktop,Tray,ReBar,TaskSw,Win11Bridge shellNode
     class ShrinkBand,Watchdog,MouseHook toolNode
-    class ChildMode,StateActive childNode
-    class FallbackMode,StateFailed fallbackNode
-    class GdiSurface,StateRecov surfaceNode
-    class StateInit initNode
+    class ChildMode childNode
+    class GdiSurface surfaceNode
 
     classDef shellNode fill:#0b1329,stroke:#38bdf8,stroke-width:1.5px,color:#e0f2fe
     classDef toolNode fill:#18181b,stroke:#a1a1aa,stroke-width:1.5px,color:#f4f4f5
     classDef childNode fill:#064e3b,stroke:#34d399,stroke-width:2px,color:#ffffff
-    classDef fallbackNode fill:#7c2d12,stroke:#fb923c,stroke-width:2px,color:#ffffff
     classDef surfaceNode fill:#1e3a8a,stroke:#60a5fa,stroke-width:2px,color:#ffffff
-    classDef initNode fill:#374151,stroke:#9ca3af,stroke-width:1.5px,color:#f3f4f6
 ```
 
-## :settings: Taskbar Embedding Strategies
+### Overlay Deployment Lifecycle State Machine
 
-Implemented in [`TaskbarEmbedder.cs`](https://github.com/Nicconike/LocalTelemetry/blob/master/src/LocalTelemetry.App/Win32/TaskbarEmbedder.cs), LocalTelemetry provides a 2-tier embedding engine to guarantee compatibility across all Windows 10 and 11 builds:
+The overlay deployment lifecycle is governed by the `OverlayDeploymentState` state machine, driven by `TaskbarEmbedder.cs` and the heartbeat watchdog:
 
-### :shield-alert: Child-Window Reparenting (`IsChildMode`)
-
-- **Find Taskbar HWND**: `FindWindow("Shell_TrayWnd", null)` locates the primary taskbar window handle.
-- **Find ReBar / TaskBand**: `FindWindowEx(trayHwnd, IntPtr.Zero, "ReBarWindow32", null)` retrieves the control container and taskband (`MSTaskSwWClass`).
-- **Reparent Window (`SetParent`)**: Calls Win32 `SetParent(overlayHwnd, parentHwnd)` to reparent the overlay window as a native child control of the taskbar.
-- **Shrink TaskBand (`ShrinkTaskBand`)**: Dynamically reduces taskband width to reserve dedicated space for the overlay metrics on the taskbar.
-- **Apply Window Styles (`SetWindowLong`)**: Sets `WS_CHILD`, `WS_EX_TOOLWINDOW` (hides from Alt+Tab), `WS_EX_NOACTIVATE`, and `WS_EX_LAYERED`.
-
-### :panel-bottom: Layered Floating Window Fallback (`IsFallback`)
-
-- Activated if reparenting fails due to third-party shell software or security policies.
-- Restores top-level window styles (`WS_POPUP`, `WS_EX_TOPMOST`) and positions a transparent layered floating window precisely over the taskbar bounding rectangle.
-
----
-
-## :compass: Taskbar Alignment & Coordinate Mathematics
-
-LocalTelemetry dynamically adapts overlay placement based on Windows 11 taskbar alignment:
-
-### 1. Taskbar Alignment Detection (`IsTaskbarCentered`)
-
-Inspects user registry configuration:
-
-```csharp
-using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced");
-int val = Convert.ToInt32(key?.GetValue("TaskbarAl") ?? 1);
-return val == 1; // 1 = Centered, 0 = Left-aligned
+```mermaid
+%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}}}%%
+stateDiagram-v2
+    direction TB
+    [*] --> Uninitialized
+    Uninitialized --> Active : Taskbar found & window embedded
+    Uninitialized --> Failed : Taskbar handle unavailable
+    Active --> Recovering : Explorer restart detected (5s watchdog)
+    Recovering --> Active : Re-embedding succeeds
+    Recovering --> Failed : Re-embedding fails
+    Failed --> Recovering : Periodic retry cycle
+    Active --> [*] : User disables overlay
 ```
 
-### 2. Centered Taskbar Positioning
+---
 
-On centered taskbars, the app icons occupy the center band:
+## :settings: Native Taskbar Embedding (`TaskbarEmbedder`)
 
-- **Left Placement (`left`)**: Anchors relative to the Windows Widgets button edge (`_leftWidgetRightEdge + PlacementOffset`).
-- **Right Placement (`right`)**: Anchors directly before the system notification area (`_trayLeftEdge - Width - PlacementOffset`).
+`TaskbarEmbedder.cs` anchors the overlay window directly into the taskbar hierarchy:
 
-### 3. Left-Aligned Taskbar Positioning
-
-On left-aligned taskbars, app icons start from the Start button and expand toward the right:
-
-- **Application Band Boundary Detection (`GetAppListRightEdge` & `GetAppListLeftEdge`)**:
-  - Inspects UIAutomation elements for `Taskbar.TaskListButtonPanel` or native `MSTaskListWClass`.
-  - Determines the exact left and right boundaries of running and pinned applications.
-- **Taskbar Space Congestion Detection (`IsTaskbarSpaceConstrained`)**:
-  - Calculates the available horizontal gap (`AvailableSlotWidth`) between running app icons and the system tray or widgets.
-  - Sets `IsTaskbarSpaceConstrained` to `true` when the measured slot is narrower than the overlay width (`overlayWidth > availableWidth`).
-  - Supplies status to the frontend settings UI via `TaskbarSlotStatusProvider`.
-- **Position Next to Apps (`beside_apps` or `left`)**:
-  - Positions the overlay immediately following the app list:
-
-    $$\text{X} = \text{clientAppRight} + \text{PlacementOffset}$$
-
-- **Position Before System Tray (`right`)**:
-  - Positions the overlay immediately before the system notification area:
-
-    $$\text{X} = \text{clientRightBoundary} - \text{Width} - \text{PlacementOffset}$$
-
-- **Boundary Clamping**:
-  - Clamps computed coordinates via `Math.Clamp(x, minX, maxX)` to keep the overlay within bounds and prevent visual overlap.
+1. **Window Identification**: Calls `FindWindow("Shell_TrayWnd", null)` to locate the primary taskbar handle.
+2. **Child Reparenting**: Invokes Win32 `SetParent(overlayHwnd, taskbarHwnd)`. This makes the overlay an authentic child control of the taskbar shell.
+3. **Window Styles**:
+   - `WS_CHILD`: Operates within parent taskbar coordinates.
+   - `WS_EX_TOOLWINDOW`: Hides the overlay from the Windows Alt+Tab task switcher.
+   - `WS_EX_NOACTIVATE`: Prevents the overlay from stealing focus when clicked.
+   - `WS_EX_LAYERED`: Enables GDI+ transparent color keying and alpha blending.
+4. **TaskBand Space Reservation (Windows 10)**: On classic taskbars, calls `ShrinkTaskBand` to reduce the app band width and reserve space for metrics.
 
 ---
 
-## :cloud-backup: Deployment Lifecycle State Machine
+## :palette: GDI+ Render Pipeline & Typography
 
-`TaskbarEmbedder.cs` tracks overlay attachment health using `OverlayDeploymentState`:
+`TaskbarOverlay.cs` uses a double-buffered memory surface to render telemetry metrics:
+
+- **Sub-Pixel Typography**: Uses `TextRenderer.DrawText` and `TextRenderer.MeasureText` for crisp, sub-pixel GDI ClearType rendering.
+- **Dynamic Color Keying**: In transparent layered mode, invokes `SetLayeredWindowAttributes` with `LWA_COLORKEY` using the configured background key color (`#1c1b19` default).
+- **Double-Buffered Rendering**: Allocates an off-screen buffer via `BufferedGraphicsManager.Current.Allocate`, flushing to the taskbar DC via `buf.Render(hdc)` to eliminate flicker.
+
+---
+
+## :square-mouse-pointer: Low-Level Mouse Monitor (`WH_MOUSE_LL`)
+
+Because native child windows on the taskbar can have mouse messages intercepted by Explorer, LocalTelemetry registers a global low-level mouse hook:
+
+- Intercepts `WM_RBUTTONUP` within overlay bounds to display the custom dark-mode context menu.
+- Intercepts `WM_LBUTTONDBLCLK` to trigger configured actions (`Task Manager` or `Settings`).
+- Single left-clicks pass through to Windows without modifying taskbar focus.
+
+---
+
+## :folder-sync: Watchdog & Recovery Loop
+
+- **5-Second Watchdog**: Monitors the taskbar handle. If Explorer restarts (`explorer.exe`), the watchdog detects the new shell handle and re-embeds the overlay.
+- **200 ms Repositioning Loop**: Tracks taskbar dimension changes, screen resolution shifts, and application icon movements to keep the overlay aligned.
+
+---
+
+## :monitor: Multi-Monitor Architecture (`TaskbarOverlayManager`)
+
+`TaskbarOverlayManager.cs` orchestrates multiple `TaskbarOverlay` instances across all active display monitors.
+
+### Multi-Display Taskbar Identification
+
+Windows manages taskbars across separate Win32 window classes:
+- **Primary Monitor**: Explorer assigns the class `Shell_TrayWnd` to the primary taskbar.
+- **Secondary Monitors**: Explorer assigns the class `Shell_SecondaryTrayWnd` to every secondary taskbar.
+
+`DisplayInfo.EnumerateDisplays()` enumerates monitors using the Win32 `EnumDisplayMonitors` API. It matches each display device path to its corresponding taskbar handle:
 
 ```csharp
-public OverlayDeploymentState State { get; private set; } = OverlayDeploymentState.Uninitialized;
-```
-
-1. **`Uninitialized`**: Overlay is hidden or has not yet completed initial taskbar discovery.
-2. **`Active`**: Taskbar handle verified and overlay successfully positioned (either as child or layered fallback).
-3. **`Failed`**: Taskbar handle not found or `SetParent` call failed.
-4. **`Recovering`**: Watchdog detected that `explorer.exe` restarted; attempting re-embedding cycle.
-
----
-
-## :palette: GDI+ Double-Buffered Rendering Engine
-
-Implemented in [`TaskbarOverlay.cs`](https://github.com/Nicconike/LocalTelemetry/blob/master/src/LocalTelemetry.App/Overlay/TaskbarOverlay.cs), `TaskbarOverlay` inherits from `System.Windows.Forms.NativeWindow`:
-
-- Renders hardware metrics into an in-memory double-buffered bitmap using GDI+ (`System.Drawing.Graphics`).
-- Caches font families and solid brushes to eliminate memory allocations on high-frequency polling ticks.
-- Updates the layered window surface using `UpdateLayeredWindow` / `SetLayeredWindowAttributes`.
-- When an alert triggers, applies a visual warning tint across the buffer (`rgba(255, 80, 0, 0.24)`).
-
----
-
-## :monitor: High-DPI Awareness & Scaling
-
-Queries `GetDpiForWindow` to dynamically scale font rendering, text margins, and line heights for 4K displays and custom DPI scaling settings (100%, 125%, 150%, 175%, 200%+).
-
----
-
-## :refresh-cw: Windows Explorer Restart Recovery
-
-When `explorer.exe` crashes or restarts, all child window handles of `Shell_TrayWnd` are destroyed by the operating system:
-
-1. **5-Second Heartbeat Watchdog (`_watchTimer`)**:
-   A background timer polls `TaskbarEmbedder.FindExplorerTrayWnd()` every 5 seconds. If the taskbar window handle changes or is recreated, it immediately triggers `OnTaskbarRecreated()` on the UI thread:
-
-```csharp
-private void WatchdogTick()
+// Locates all secondary taskbars owned by explorer.exe
+while ((hwnd = SafeFindWindowEx(IntPtr.Zero, hwnd, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
 {
-    IntPtr currentTray = NativeMethods.FindWindow("Shell_TrayWnd", null);
-    if (currentTray != _lastKnownTray && currentTray != IntPtr.Zero)
-    {
-        Log.Info("Explorer restart detected; re-embedding taskbar overlay");
-        _dispatcher.Invoke(ReembedOverlay);
-    }
+    // Associate secondary HWND with corresponding monitor rect
 }
 ```
 
-1. **State Transition to `Recovering`**:
-   During re-embedding, `State` transitions to `OverlayDeploymentState.Recovering`. Once positioning succeeds, it returns to `Active`.
+### Mixed-DPI & Per-Monitor Coordinate Mapping
+
+Multi-monitor systems frequently combine displays with different scale factors (e.g. 150% laptop screen and 100% desktop monitor):
+
+1. **Per-Monitor DPI Discovery**: The overlay queries `GetDpiForWindow(hwnd)` or `GetDpiForMonitor` to determine the exact display scale factor.
+2. **Independent Layout Calculation**: Each `TaskbarOverlay` calculates its font size, metric column spacing, and graph widths independently.
+3. **Virtual Desktop Coordinates**: Secondary taskbars reside at non-zero virtual desktop coordinates (e.g. $X = -1920$ or $X = 2560$). The overlay anchors child coordinates relative to parent taskbar bounds rather than absolute screen origin.
+
+### Display Settings Synchronization
+
+`TaskbarOverlayManager` subscribes to the `SystemEvents.DisplaySettingsChanged` event:
+
+- When you connect or disconnect a monitor, Windows fires this notification.
+- The manager invokes `SyncOverlays("DisplaySettingsChanged notification")`.
+- It discards disposed overlay instances and instantiates new overlays based on user settings (`displayMode: "all"` or specific `enabledDisplays`).

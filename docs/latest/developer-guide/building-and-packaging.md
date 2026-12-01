@@ -1,12 +1,12 @@
-# :package: Building & Packaging (Inno Setup 7, WinGet & Scoop)
+# :package: Building & Packaging (Inno Setup 7 & Scoop)
 
-This guide explains how to produce production builds of **LocalTelemetry**, compile application binaries, configure Inno Setup 7, generate WinGet and Scoop manifests, and execute uninstallation scripts.
+This guide explains how to produce production builds of **LocalTelemetry**, compile application binaries, configure Inno Setup 7, generate Scoop manifests, and execute cleanup scripts.
 
 ## :hammer: Building Production Binaries
 
-### :code-xml: Svelte 5 Frontend Build
+### 1. Compile Svelte 5 Frontend
 
-Compile the Svelte 5 settings panel single-page application:
+Compile the settings panel single-page application:
 
 ```powershell
 cd src/LocalTelemetry.App/Settings/wwwroot
@@ -15,111 +15,79 @@ bun run build
 cd ../../../..
 ```
 
-### :box: Application Binary Compilation
+### 2. Compile Application Binaries
 
-`LocalTelemetry.App.csproj` includes automated MSBuild targets (`CopyNotifier` and `CopyWwwroot`) alongside `PreserveNewest` deployment of `PawnIO_setup.exe` and `Uninstall.bat`:
+`LocalTelemetry.App.csproj` automatically copies `LocalTelemetry.Notifier.exe`, embedded frontend assets from `wwwroot/dist`, `PawnIO_setup.exe`, and `Uninstall.bat`:
 
 ```powershell
-# Framework-dependent build (.NET 10 Desktop Runtime required, used in release pipeline)
+# Framework-dependent build (requires .NET 11 Desktop Runtime, used in release pipeline)
 dotnet publish src/LocalTelemetry.App/LocalTelemetry.App.csproj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true -o ./publish/
 
-# Optional: self-contained build (bundles the entire .NET 10 runtime)
+# Self-contained build (bundles the full .NET 11 runtime)
 dotnet publish src/LocalTelemetry.App/LocalTelemetry.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o ./publish/
 ```
 
-This single command produces the following deployment files in `./publish/`:
+This command outputs the deployment files to `./publish/`:
 
-- `LocalTelemetry.exe`: Main application executable.
-- `LocalTelemetry.Notifier.exe`: Standalone toast notification helper executable.
+- `LocalTelemetry.exe`: Main host application.
+- `LocalTelemetry.Notifier.exe`: Standalone toast notification helper.
 - `wwwroot/`: Embedded Svelte 5 frontend assets.
-- `PawnIO_setup.exe`: Hardware kernel sensor driver setup executable.
-- `Uninstall.bat`: Automated administrative driver and service cleanup script for portable mode.
+- `PawnIO_setup.exe`: Sensor driver installation package.
+- `Uninstall.bat`: Driver and service cleanup script for portable installations.
 
 ---
 
 ## :shield: Compiling the Inno Setup 7 Installer
 
-LocalTelemetry uses **Inno Setup 7** to build its official installer executable (`LocalTelemetrySetup.exe`).
+LocalTelemetry uses **Inno Setup 7** to compile `LocalTelemetrySetup.exe` using [`setup.iss`](https://github.com/Nicconike/LocalTelemetry/blob/master/setup.iss):
 
-The configuration script is located at [`setup.iss`](https://github.com/Nicconike/LocalTelemetry/blob/master/setup.iss) in the root repository folder.
+### Installer Automation Features
 
-### :list-checks: Inno Setup Lifecycle Controls
+- **Process Detection**: Prompts to close active `LocalTelemetry.exe` or `LocalTelemetry.Notifier.exe` processes before updating.
+- **Runtime Bootstrapper**: Detects whether .NET 11 Desktop Runtime is present. If missing, downloads and installs it automatically with a progress bar.
+- **Driver Provisioning**: Registers and starts the `PawnIO` service silently.
+- **Scheduled Task Registration**: Uses Task Scheduler COM automation to create `LocalTelemetry Startup` with highest privileges.
+- **Selective Data Cleanup**: Prompts the user during uninstallation to select whether configuration, logs, or traffic history should be deleted.
 
-- **Running Process Detection (`CloseApplicationsFilter`)**: Inspects whether `LocalTelemetry.exe` or `LocalTelemetry.Notifier.exe` is active, prompting to terminate them before updating.
-- **Automatic .NET 10 Runtime Bootstrapper**: Checks whether the .NET 10 Desktop Runtime is installed (`IsDotNet10DesktopInstalled`). If missing, it automatically downloads and installs Microsoft's official runtime package (~55 MB) with a progress bar.
-- **PawnIO Driver Provisioning**: Stops and deletes any stale `PawnIO` service, executes `PawnIO_setup.exe -install -silent`, retries if Windows returns error 1072 (service marked for deletion), and flags for reboot if needed.
-- **Scheduled Task Registration**: Uses the Task Scheduler COM API to create `LocalTelemetry Startup` with `TASK_RUNLEVEL_HIGHEST`, `DisallowStartIfOnBatteries = false`, `StopIfGoingOnBatteries = false`, and `ExecutionTimeLimit = "PT0S"` (infinite runtime).
-- **App Mode Marker**: Creates `{app}\app.mode` so the application routes user settings to `%LOCALAPPDATA%\LocalTelemetry`.
-- **Complete Driver & Registry Cleanup on Uninstall**: Closes processes, removes the scheduled task, stops the service, and invokes PowerShell with `pnputil.exe /delete-driver /uninstall /force` to purge `pawnio.inf` from the Windows DriverStore. If Windows returns code `3010`, it warns the user that a restart is required to release the driver from memory.
-- **Selective User Data Cleanup**: Presents a custom cleanup form (`PromptUserDataCleanup`) to selectively remove Application Settings (`settings.json`), Cache & Diagnostic Logs (`logs/`, `webview2_data/`), and Traffic History (`internet_usage.jsonl`), preserving bandwidth history by default.
+### Compiling via ISCC CLI
 
-### :terminal: Compiling via ISCC CLI
-
-If Inno Setup 7 is installed on your system (via `winget install --id JRSoftware.InnoSetup.7`):
+Compile the installer executable with the Inno Setup command-line compiler:
 
 ```powershell
-& "C:\Program Files\Inno Setup 7\ISCC.exe" /DAppVersion=1.2.0 /DAppVersionInfoVersion=1.2.0.0 setup.iss
+& "C:\Program Files\Inno Setup 7\ISCC.exe" /DAppVersion=1.3.0 /DAppVersionInfoVersion=1.3.0.0 setup.iss
 ```
 
-This compiles `LocalTelemetrySetup.exe` into the repository root folder.
+This compiles `LocalTelemetrySetup.exe` into the repository root.
 
 ---
 
-## :trash: Portable Mode Cleanup Script
+## :trash: Portable Mode Cleanup (`Uninstall.bat`)
 
-For portable installations, [`Uninstall.bat`](https://github.com/Nicconike/LocalTelemetry/blob/master/src/LocalTelemetry.App/Uninstall.bat) provides complete system cleanup:
+For portable installations, `Uninstall.bat` provides complete system cleanup:
 
-1. **UAC Auto-Elevation**: Requests administrator privileges via `powershell -Command "Start-Process '%~dpnx0' -Verb RunAs"`.
-2. **Process Termination**: Terminates `LocalTelemetry.exe` and `LocalTelemetry.Notifier.exe` using `taskkill /F`.
-3. **PawnIO Service Removal**: Stops and deletes the `PawnIO` service via `sc stop PawnIO` and `sc delete PawnIO`.
-4. **DriverStore Purge**: Scans `pnputil.exe /enum-drivers` for `pawnio.inf` and executes `pnputil /delete-driver <oem.inf> /uninstall /force`. If Windows returns exit code `3010`, a message box informs the user that a restart is required.
-5. **Registry Cleanup**: Removes startup keys from `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` and the `LocalTelemetry Startup` scheduled task.
-6. **Residual Folder Removal**: Deletes `C:\Program Files\PawnIO`, `%ProgramData%\LocalTelemetry`, and `%LocalAppData%\Temp\PawnIo`.
-
----
-
-## :package-check: WinGet Packaging Specifications
-
-The repository maintains the official multi-file Windows Package Manager manifests in `packaging/winget/`:
-
-- **Version Manifest (`Nicconike.LocalTelemetry.yaml`)**: Defines the package identifier (`Nicconike.LocalTelemetry`), version, and default locale.
-- **Installer Manifest (`Nicconike.LocalTelemetry.installer.yaml`)**: Defines the Inno Setup installer type, architecture (`x64`), download URL, SHA-256 hash, and silent switches (`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-`).
-- **Locale Manifest (`Nicconike.LocalTelemetry.locale.en-US.yaml`)**: Contains package metadata, description, license, tags, and release notes URL.
-- **Automated Workflow**: When a release is published via `.github/workflows/release.yml`, `build.ps1` updates all three manifest files. The release workflow then submits the update to the official Microsoft WinGet Community Repository via `wingetcreate`.
+1. **Auto-Elevation**: Requests administrator privileges via PowerShell `Start-Process -Verb RunAs`.
+2. **Process Termination**: Stops `LocalTelemetry.exe` and `LocalTelemetry.Notifier.exe` via `taskkill /F`.
+3. **Driver & Service Removal**: Stops and deletes the `PawnIO` service via `sc stop` and `sc delete`.
+4. **DriverStore Purge**: Scans `pnputil.exe` for `pawnio.inf` and forces driver package deletion.
+5. **Registry Cleanup**: Removes startup keys from Task Scheduler and `Run` registry keys.
 
 ---
 
-## :inbox: Scoop Packaging Specifications
+## :inbox: Package Manager Manifests (Scoop & WinGet)
 
-The repository hosts a direct Scoop bucket manifest at `bucket/localtelemetry.json`:
+### Scoop Manifest (`bucket/localtelemetry.json`)
 
-- **Manifest**: Specifies binary extraction for `LocalTelemetry-win-x64.zip`, start menu shortcut creation, and GitHub release tracking.
-- **Automated Workflow**: When a release is published, `build.ps1` updates `bucket/localtelemetry.json` with the new version and SHA-256 hash, and commits the update directly to `master`.
-- **Installation**: Users install directly from this repository without requiring third-party bucket approvals:
+The repository includes a Scoop manifest at `bucket/localtelemetry.json`:
 
-  ```powershell
-  scoop bucket add localtelemetry https://github.com/Nicconike/LocalTelemetry
-  scoop install localtelemetry
-  ```
+- Points to `LocalTelemetry-win-x64.zip` on GitHub Releases.
+- Configures start menu shortcut generation and automated version tracking.
+- Updates automatically during release workflows via `.github/release/build.ps1`.
 
----
+### WinGet Manifests (`packaging/winget/`)
 
-## :archive: Generating Portable ZIP Package
+Multi-file Windows Package Manager (WinGet v1.12.0) manifests are maintained under `packaging/winget/`:
 
-The portable release package bundles the `./publish/*` directory (including `Uninstall.bat`):
-
-```powershell
-Compress-Archive -Path ./publish/* -DestinationPath ./LocalTelemetry-win-x64.zip -Force
-```
-
----
-
-## :shield-check: Artifact Signing with Cosign
-
-Release binaries are signed keylessly with [Sigstore Cosign](https://github.com/sigstore/cosign) using GitHub Actions OIDC:
-
-```powershell
-cosign sign-blob --yes --bundle ./checksums.txt.sigstore.json ./checksums.txt
-cosign sign-blob --yes --bundle ./LocalTelemetrySetup.exe.sigstore.json ./LocalTelemetrySetup.exe
-cosign sign-blob --yes --bundle ./LocalTelemetry-win-x64.zip.sigstore.json ./LocalTelemetry-win-x64.zip
-```
+- `Nicconike.LocalTelemetry.yaml`: Package root metadata and schema version.
+- `Nicconike.LocalTelemetry.installer.yaml`: Direct installer URL (`LocalTelemetrySetup.exe`), architecture, and SHA-256 installer hash.
+- `Nicconike.LocalTelemetry.locale.en-US.yaml`: Package description, publisher details, tags, and license links.
+- Updated automatically on stable releases via `.github/release/build.ps1`.

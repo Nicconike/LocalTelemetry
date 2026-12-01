@@ -22,26 +22,27 @@ hero:
 features:
     - icon: ":picture-in-picture-2:"
       title: Native Taskbar Embedding
-      details: Seamlessly renders live metrics inside your Windows 10 & 11 taskbar with high-DPI scaling, ClearType typography, and zero window clutter.
+      details: Renders live metrics directly on your Windows 10 and 11 taskbar with high-DPI scaling and ClearType typography.
 
     - icon: ":wifi-sync:"
       title: Gapless Network History
-      details: Automatically imports past daily bandwidth from Windows system records back to your OS install date, alongside live speed metering.
+      details: Imports daily bandwidth from Windows SRUM back to your OS install date, alongside live speed metering.
 
     - icon: ":sun-snow:"
       title: Kernel Hardware Sensors
-      details: Direct kernel driver polling for Intel, AMD, and NVIDIA. Tracks CPU/GPU temperatures, wattage, clocks, VRAM, Disk I/O and laptop battery charge rates.
+      details: Direct kernel polling for Intel, AMD, and NVIDIA. Tracks temperatures, wattage, clocks, VRAM, disk I/O, and battery.
 
     - icon: ":swatch-book:"
-      title: Hardware-Matched Metric Colors
-      details: Automatically identifies installed hardware from all popular manufacturers & OEMs to apply authentic brand colors to each metric.
+      title: Hardware Brand Colors
+      details: Detects installed hardware and applies authentic vendor brand colors to each metric automatically.
 
     - icon: ":bell-ring:"
-      title: Non-Intrusive Threshold Alerts
-      details: Flashing taskbar indicators and lightweight toast notifications that alert on thermal throttling or critical limits without interrupting games.
+      title: Non-Intrusive Alerts
+      details: Visual taskbar flashing and desktop toast notifications alert on thermal limits without interrupting full-screen games.
+
     - icon: ":shield-check:"
       title: 100% Private & Local
-      details: Operates entirely offline with zero background analytics, no cloud accounts, and no phoning home. Your hardware vitals never leave your system.
+      details: Operates completely offline with zero analytics, no cloud accounts, and no external telemetry.
 ---
 
 <div class="home-cta-box">

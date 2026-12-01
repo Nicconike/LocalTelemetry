@@ -4,6 +4,86 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres to [Semantic Versioning](https://semver.org) & [Conventional Commits](https://conventionalcommits.org).
 
+## [1.3.0-beta.9](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.8...v1.3.0-beta.9) (27-11-2026)
+
+### Features
+
+* **telemetry:** expand storage telemetry, taskbar space clamping, and deduplicate themes ([05ba754](https://github.com/Nicconike/LocalTelemetry/commit/05ba7544aa4cfb285373aacd080e2951b8900ea7))
+
+## [1.3.0-beta.8](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.7...v1.3.0-beta.8) (24-11-2026)
+
+### Bug Fixes
+
+* **overlay:** apply placement offset and avoid ExplorerPatcher weather overlap on Win10 ([ec1b5d1](https://github.com/Nicconike/LocalTelemetry/commit/ec1b5d15b96b785f49bdf0f57c38a070e8117b64)), closes [#28](https://github.com/Nicconike/LocalTelemetry/issues/28)
+
+## [1.3.0-beta.7](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.6...v1.3.0-beta.7) (24-11-2026)
+
+### Bug Fixes
+
+* **hardware:** decouple dedicated GPU VRAM ceiling from host system RAM ([3be84f7](https://github.com/Nicconike/LocalTelemetry/commit/3be84f7f0c43591fb1b7f33dfb256698c4842578))
+
+## [1.3.0-beta.6](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.5...v1.3.0-beta.6) (23-11-2026)
+
+### Features
+
+* **overlay:** add multi-monitor overlays, power resume guards and layout presets ([e471e59](https://github.com/Nicconike/LocalTelemetry/commit/e471e59d0b9531c23bd5cfcb04f3fab562b7535f)), closes [#28](https://github.com/Nicconike/LocalTelemetry/issues/28) [#29](https://github.com/Nicconike/LocalTelemetry/issues/29)
+
+## [1.3.0-beta.5](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.4...v1.3.0-beta.5) (17-11-2026)
+
+### Bug Fixes
+
+* **hardware:** enable telemetry metrics for integrated graphics and unify adapter logging ([e812a43](https://github.com/Nicconike/LocalTelemetry/commit/e812a43fbc9faf70fce029f915a44342abc59969))
+
+### Code Refactoring
+
+* **release:** nest changelog domain entries, reduce complexity and harden sync workflow ([0780dfa](https://github.com/Nicconike/LocalTelemetry/commit/0780dfa75f58a7fb148c763ca55a3f95ef417cc1))
+
+### Build System
+
+* **deps:** bump frontend dependencies ([4776e00](https://github.com/Nicconike/LocalTelemetry/commit/4776e005af20c24f880b83a71234b747fcd2b389))
+* **deps:** Bump @lucide/svelte from 1.61.0 to 1.63.0 ([#27](https://github.com/Nicconike/LocalTelemetry/issues/27)) ([db6322b](https://github.com/Nicconike/LocalTelemetry/commit/db6322bda1d3df48bc4fb826dddf2d15d53aab60))
+
+## [1.3.0-beta.4](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.3...v1.3.0-beta.4) (15-11-2026)
+
+### Features
+
+* **release:** automate domain-grouped GitHub release notes with sub-bullet expansion ([946f4a1](https://github.com/Nicconike/LocalTelemetry/commit/946f4a1256f8c1c0e4895a6b3e697e6c5691544e))
+* **layout,traffic,overlay:** add layout presets, traffic import, and themes ([b8fe8e0](https://github.com/Nicconike/LocalTelemetry/commit/b8fe8e0b9ba16d1197d7df602accd1a16e4dfc05))
+
+## [1.3.0-beta.3](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.2...v1.3.0-beta.3) (14-11-2026)
+
+### Features
+
+* **layout,traffic,overlay:** add layout presets, JSONL network traffic import, unique high-contrast themes, and resilient taskbar embedding ([20507fd](https://github.com/Nicconike/LocalTelemetry/commit/20507fdd629ed5a2e5205b7bfaf871bfd0ad98a6))
+
+### Continuous Integration
+
+* **workflows:** restrict auto-approval to dependabot and sync develop ([fed8a04](https://github.com/Nicconike/LocalTelemetry/commit/fed8a049b0b086c6732d292ee117b707c96ef376))
+* **workflows:** enforce app token attribution and target develop in dependabot ([d4dd765](https://github.com/Nicconike/LocalTelemetry/commit/d4dd76546b5ea72ab755467d3d7e7b2532881f2d))
+* **sonar:** restrict push trigger to master and feed frontend coverage ([35596c7](https://github.com/Nicconike/LocalTelemetry/commit/35596c779f0274475c983b90c732cd80644a7b11))
+* **release:** prevent duplicate trailing newlines and expand test coverage ([20d84ca](https://github.com/Nicconike/LocalTelemetry/commit/20d84cac557822e51f29ca9689be20970f7c3788))
+
+## [1.3.0-beta.2](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.1...v1.3.0-beta.2) (2026-10-31)
+
+### Bug Fixes
+
+* **overlay:** dismiss context menu on outside click and purge floating fallback code ([bb672c2](https://github.com/Nicconike/LocalTelemetry/commit/bb672c28fde60aa5c785f12a76f671ce43199162))
+
+## [1.3.0-beta.1](https://github.com/Nicconike/LocalTelemetry/compare/v1.2.0...v1.3.0-beta.1) (2026-10-31)
+
+### Features
+
+* **release:** add develop pre-release channel and overlay space auto-recovery ([572b12e](https://github.com/Nicconike/LocalTelemetry/commit/572b12e2996e790dba8e53db67cdeca5bec63203))
+
+### Code Refactoring
+
+* **quality:** decompose complex methods and resolve Sonar code smells ([9f1a58e](https://github.com/Nicconike/LocalTelemetry/commit/9f1a58e83d523b8d6d1c069c12673b1edff47492))
+
+### Tests
+
+* **taskbar:** assert simulated automation exception in button coverage test ([0064ecd](https://github.com/Nicconike/LocalTelemetry/commit/0064ecd5a9cfd7268e456343f8290fbb31f20685))
+* **hardware:** isolate pawnio installer seams and disable test parallelization ([31a6487](https://github.com/Nicconike/LocalTelemetry/commit/31a6487104f10edbdd1abddb46d62da575eb65a5))
+
 ## [1.2.0](https://github.com/Nicconike/LocalTelemetry/compare/v1.1.0...v1.2.0) (2026-10-26)
 
 ### Features

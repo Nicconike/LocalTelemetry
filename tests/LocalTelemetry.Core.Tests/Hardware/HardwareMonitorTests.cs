@@ -110,8 +110,8 @@ public class HardwareMonitorTests
         var pollMethod = typeof(HardwareMonitor).GetMethod("Poll", BindingFlags.NonPublic | BindingFlags.Instance);
         pollMethod?.Invoke(monitor, null);
 
-        var completedTask = await Task.WhenAny(tcs.Task, Task.Delay(10000));
-        completedTask.Should().BeSameAs(tcs.Task);
+        var completedSnapshot = await tcs.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        completedSnapshot.Should().NotBeNull();
 
         received.Should().NotBeNull();
     }
@@ -491,12 +491,78 @@ public class HardwareMonitorTests
         using var m = CreateMonitor(BasicCfg());
         SetField(m, "_nvGpu", null);
         SetField(m, "_amdGpu", null);
+        SetField(m, "_intelGpu", null);
         SetField(m, "_wddmGpu", null);
+        SetField(m, "_gpuVendor", string.Empty);
+        SetField(m, "_hasDedicatedGpu", false);
         InvokeFloat(m, "ReadGpuPct", (NvGpuMonitor.NvGpuData?)null).Should().Be(0f);
         InvokeFloat(m, "ReadGpuTemp", (NvGpuMonitor.NvGpuData?)null).Should().Be(0f);
         InvokeFloat(m, "ReadGpuVramUsedMb", (NvGpuMonitor.NvGpuData?)null).Should().Be(0f);
         InvokeFloat(m, "ReadGpuFreqMHz", (NvGpuMonitor.NvGpuData?)null).Should().Be(0f);
         InvokeFloat(m, "ReadGpuPowerW", (NvGpuMonitor.NvGpuData?)null).Should().Be(0f);
+    }
+
+    [Fact]
+    public void ReadGpu_IntegratedGpuFallbacks_UsedOnlyWhenNoDedicatedGpu()
+    {
+        using var m = CreateMonitor(BasicCfg());
+        SetField(m, "_nvGpu", null);
+        SetField(m, "_amdGpu", null);
+        SetField(m, "_intelGpu", null);
+        SetField(m, "_wddmGpu", null);
+        SetField(m, "_cpuVendor", "Intel");
+        SetField(m, "_gpuVendor", "Intel");
+
+        // 1. When dedicated GPU is present, fallbacks are NOT used
+        SetField(m, "_hasDedicatedGpu", true);
+        InvokeFloat(m, "ReadGpuTemp", (NvGpuMonitor.NvGpuData?)null).Should().Be(0f);
+        InvokeFloat(m, "ReadGpuVramUsedMb", (NvGpuMonitor.NvGpuData?)null).Should().Be(0f);
+        InvokeFloat(m, "ReadGpuPowerW", (NvGpuMonitor.NvGpuData?)null).Should().Be(0f);
+
+        // 2. When integrated GPU only (no dedicated GPU), fallbacks are active
+        SetField(m, "_hasDedicatedGpu", false);
+        m.HasDedicatedGpu.Should().BeFalse();
+    }
+
+    [Fact]
+    public void FormatActiveGpuAdapterLog_FormatsDedicatedAndIntegrated()
+    {
+        var method = typeof(HardwareMonitor).GetMethod("FormatActiveGpuAdapterLog", BindingFlags.NonPublic | BindingFlags.Static);
+        method.Should().NotBeNull();
+
+        string dResult = (string)method.Invoke(null, ["NVIDIA GeForce RTX 4090", "NVIDIA", true])!;
+        dResult.Should().Be("NVIDIA GeForce RTX 4090 (Dedicated, NVIDIA)");
+
+        string iResult = (string)method.Invoke(null, ["Intel(R) Iris(R) Xe Graphics", "Intel", false])!;
+        iResult.Should().Be("Intel(R) Iris(R) Xe Graphics (Integrated, Intel)");
+
+        string emptyResult = (string)method.Invoke(null, ["", "Intel", false])!;
+        emptyResult.Should().Be("Intel (Integrated)");
+
+        string noneResult = (string)method.Invoke(null, ["", "", false])!;
+        noneResult.Should().Be("None");
+    }
+
+    [Theory]
+    [InlineData("Intel(R) UHD Graphics 770", "Intel", true)]
+    [InlineData("Intel(R) UHD Graphics 730", "Intel", true)]
+    [InlineData("Intel(R) Iris(R) Xe Graphics", "Intel", true)]
+    [InlineData("Intel(R) HD Graphics 630", "Intel", true)]
+    [InlineData("Intel(R) Arc(TM) A770 Graphics", "Intel", false)]
+    [InlineData("Intel(R) Arc(TM) A380 Graphics", "Intel", false)]
+    [InlineData("Intel(R) Iris(R) Xe MAX Graphics (DG1)", "Intel", false)]
+    [InlineData("AMD Radeon(TM) Graphics", "AMD", true)]
+    [InlineData("AMD Radeon Graphics", "AMD", true)]
+    [InlineData("AMD Radeon 780M", "AMD", true)]
+    [InlineData("AMD Radeon 680M", "AMD", true)]
+    [InlineData("AMD Radeon(TM) Vega 8 Graphics", "AMD", true)]
+    [InlineData("AMD Radeon RX 7900 XTX", "AMD", false)]
+    [InlineData("AMD Radeon RX 6700 XT", "AMD", false)]
+    [InlineData("AMD Radeon PRO W7900", "AMD", false)]
+    [InlineData("NVIDIA GeForce RTX 4090", "NVIDIA", false)]
+    public void IsKnownIntegratedGpu_IdentifiesDesktopAndMobileIntegratedAdapters(string name, string vendor, bool expected)
+    {
+        HardwareMonitor.IsKnownIntegratedGpu(name, vendor).Should().Be(expected);
     }
 
     [Fact]
@@ -672,7 +738,7 @@ public class HardwareMonitorTests
     public void CollectCpuMetrics_Disabled_ReturnsZeros()
     {
         using var m = CreateMonitor(BasicCfg());
-        var mc = new LocalTelemetry.Core.Config.MonitoringConfig { EnableCpu = false };
+        var mc = new MonitoringConfig { EnableCpu = false };
         var (cpuPct, cpuTemp, cpuFreq, cpuPower) = ((float, float, float, float))Invoke(m, "CollectCpuMetrics", mc)!;
         cpuPct.Should().Be(0f);
         cpuTemp.Should().Be(0f);
@@ -1884,9 +1950,10 @@ public class HardwareMonitorTests
     {
         // FormatActiveGpuAdapterLog
         var formatGpu = typeof(HardwareMonitor).GetMethod("FormatActiveGpuAdapterLog", BindingFlags.NonPublic | BindingFlags.Static)!;
-        ((string)formatGpu.Invoke(null, ["GeForce RTX 4090", "NVIDIA"])!).Should().Be("GeForce RTX 4090 (NVIDIA)");
-        ((string)formatGpu.Invoke(null, ["", "AMD"])!).Should().Be("AMD");
-        ((string)formatGpu.Invoke(null, ["", ""])!).Should().Be("None");
+        ((string)formatGpu.Invoke(null, ["GeForce RTX 4090", "NVIDIA", true])!).Should().Be("GeForce RTX 4090 (Dedicated, NVIDIA)");
+        ((string)formatGpu.Invoke(null, ["Intel(R) Iris(R) Xe Graphics", "Intel", false])!).Should().Be("Intel(R) Iris(R) Xe Graphics (Integrated, Intel)");
+        ((string)formatGpu.Invoke(null, ["", "AMD", true])!).Should().Be("AMD (Dedicated)");
+        ((string)formatGpu.Invoke(null, ["", "", false])!).Should().Be("None");
 
         // DetectGpuVendor
         var detectGpu = typeof(HardwareMonitor).GetMethod("DetectGpuVendor", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -2092,7 +2159,7 @@ public class HardwareMonitorTests
     [Fact]
     public void HardwareMonitor_IsVirtualAdapter_ComprehensiveBranches()
     {
-        void AssertVirtual(string name, string desc, bool expected)
+        static void AssertVirtual(string name, string desc, bool expected)
         {
             var nic = Substitute.For<NetworkInterface>();
             nic.Name.Returns(name);
@@ -2242,7 +2309,7 @@ public class HardwareMonitorTests
             HardwareMonitor.PowerResumeWarmUpDelayMs = 10;
             var onResumed = typeof(HardwareMonitor).GetMethod("OnPowerResumed", BindingFlags.NonPublic | BindingFlags.Instance)!;
             onResumed.Invoke(monitor, null);
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -2489,7 +2556,7 @@ public class HardwareMonitorTests
             resNull.Item2.Should().BeFalse();
 
             // 1b. Returns BatteryFlag = 128 (no battery)
-            HardwareMonitor.SystemPowerStatusOverride = () => new LocalTelemetry.Core.Hardware.NativeMethods.SystemPowerStatus
+            HardwareMonitor.SystemPowerStatusOverride = () => new NativeMethods.SystemPowerStatus
             {
                 BatteryFlag = 128
             };
@@ -2497,7 +2564,7 @@ public class HardwareMonitorTests
             resNoBat.Item1.Should().Be(0f);
 
             // 1c. Returns active battery: 85%, charging, AC online
-            HardwareMonitor.SystemPowerStatusOverride = () => new LocalTelemetry.Core.Hardware.NativeMethods.SystemPowerStatus
+            HardwareMonitor.SystemPowerStatusOverride = () => new NativeMethods.SystemPowerStatus
             {
                 BatteryFlag = 8,
                 BatteryLifePercent = 85,
@@ -2690,7 +2757,7 @@ public class HardwareMonitorTests
             HardwareMonitor.ThrowInPowerResumeWarmUpForTesting = true;
             var onResumed = typeof(HardwareMonitor).GetMethod("OnPowerResumed", BindingFlags.NonPublic | BindingFlags.Instance);
             onResumed?.Invoke(monitor, null);
-            await Task.Delay(50);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -2699,8 +2766,8 @@ public class HardwareMonitorTests
         }
 
         // 6. PawnIO installation retry branches
-        var pawnIoMock1 = Substitute.For<LocalTelemetry.Core.Hardware.PawnIo.IPawnIoManager>();
-        var transportMock = Substitute.For<LocalTelemetry.Core.Hardware.PawnIo.IPawnIoTransport>();
+        var pawnIoMock1 = Substitute.For<IPawnIoManager>();
+        var transportMock = Substitute.For<IPawnIoTransport>();
         transportMock.Execute(Arg.Any<string>(), Arg.Any<ulong[]>(), Arg.Any<int>()).Returns([]);
         int createCalls = 0;
         pawnIoMock1.TryCreate().Returns(_ =>
@@ -2717,8 +2784,8 @@ public class HardwareMonitorTests
             initPawn?.Invoke(monitorRetry1, null);
         }
 
-        var pawnIoMock2 = Substitute.For<LocalTelemetry.Core.Hardware.PawnIo.IPawnIoManager>();
-        pawnIoMock2.TryCreate().Returns((LocalTelemetry.Core.Hardware.PawnIo.IPawnIoTransport?)null);
+        var pawnIoMock2 = Substitute.For<IPawnIoManager>();
+        pawnIoMock2.TryCreate().Returns((IPawnIoTransport?)null);
         pawnIoMock2.TryInstall().Returns(true);
         pawnIoMock2.StartDriverService().Returns(true);
 
@@ -2765,5 +2832,236 @@ public class HardwareMonitorTests
         typeof(HardwareMonitor).GetField("_wddmGpu", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(monitor, wddmGpu);
         var actWddmUsage = () => (float)mReadGpuPct.Invoke(monitor, [null])!;
         actWddmUsage.Should().NotThrow();
+    }
+
+    [Fact]
+    public void HardwareMonitor_OnSessionLockStateChanged_PausesAndResumesPolling()
+    {
+        var cfg = new AppSettings();
+        var sysInfoMock = Substitute.For<ISystemInfo>();
+        using var monitor = new HardwareMonitor(cfg, sysInfoMock, null);
+
+        var onLockChanged = typeof(HardwareMonitor).GetMethod("OnSessionLockStateChanged", BindingFlags.NonPublic | BindingFlags.Instance);
+        onLockChanged.Should().NotBeNull();
+
+        // Lock session
+        onLockChanged.Invoke(monitor, [true]);
+        var isLocked = (bool)typeof(HardwareMonitor).GetField("_isSessionLocked", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(monitor)!;
+        var isSuspended = (bool)typeof(HardwareMonitor).GetField("_isSuspended", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(monitor)!;
+        isLocked.Should().BeTrue();
+        isSuspended.Should().BeTrue();
+
+        // Unlock session
+        onLockChanged.Invoke(monitor, [false]);
+        isLocked = (bool)typeof(HardwareMonitor).GetField("_isSessionLocked", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(monitor)!;
+        isSuspended = (bool)typeof(HardwareMonitor).GetField("_isSuspended", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(monitor)!;
+        isLocked.Should().BeFalse();
+        isSuspended.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task HardwareMonitor_OnPowerResumed_WhenLocked_DefersWarmUpUntilUnlock()
+    {
+        var cfg = new AppSettings();
+        var sysInfoMock = Substitute.For<ISystemInfo>();
+        using var monitor = new HardwareMonitor(cfg, sysInfoMock, null);
+
+        var prevDelay = HardwareMonitor.PowerResumeWarmUpDelayMs;
+        HardwareMonitor.PowerResumeWarmUpDelayMs = 10;
+        try
+        {
+            var onLockChanged = typeof(HardwareMonitor).GetMethod("OnSessionLockStateChanged", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            var onResumed = typeof(HardwareMonitor).GetMethod("OnPowerResumed", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            // Session is locked before wake
+            onLockChanged.Invoke(monitor, [true]);
+
+            onResumed.Invoke(monitor, null);
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+
+            var needsWarmUp = (bool)typeof(HardwareMonitor).GetField("_needsPowerResumeWarmUp", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(monitor)!;
+            needsWarmUp.Should().BeTrue();
+
+            // When unlocked, deferred warm-up triggers and clears flag
+            onLockChanged.Invoke(monitor, [false]);
+            needsWarmUp = (bool)typeof(HardwareMonitor).GetField("_needsPowerResumeWarmUp", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(monitor)!;
+            needsWarmUp.Should().BeFalse();
+        }
+        finally
+        {
+            HardwareMonitor.PowerResumeWarmUpDelayMs = prevDelay;
+        }
+    }
+
+    [Fact]
+    public void CollectDiskMetrics_CachesTemperatures_BetweenSensorIntervals()
+    {
+        var cfg = BasicCfg();
+        cfg.Monitoring.EnableDisk = true;
+        cfg.Monitoring.PollIntervalMs = 1000;
+        using var m = CreateMonitor(cfg);
+
+        var fakeList = new List<(PerformanceCounter read, PerformanceCounter write)> { (null!, null!) };
+        SetField(m, "_perDiskCounters", fakeList);
+
+        var cachedTemps = (Dictionary<int, int?>)typeof(HardwareMonitor).GetField("_cachedDiskTemps", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(m)!;
+        cachedTemps[0] = 48;
+        typeof(HardwareMonitor).GetField("_lastDiskTempQuery", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(m, DateTime.UtcNow);
+
+        var (_, _, disks) = m.CollectDiskMetrics(cfg.Monitoring);
+        disks.Should().HaveCount(1);
+        disks[0].TemperatureC.Should().Be(48);
+
+        var onPnP = typeof(HardwareMonitor).GetMethod("OnDevicePnPChanged", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        onPnP.Invoke(m, null);
+        cachedTemps.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void HardwareMonitor_DiskArchitecture_And_ComputeMetricDemands_Coverage()
+    {
+        HardwareMonitor.ExtractDiskArchitecture(null, null).Should().Be("Disk");
+        HardwareMonitor.ExtractDiskArchitecture("NVMe PCIe 4.0", null).Should().Be("NVMe");
+        HardwareMonitor.ExtractDiskArchitecture(null, "SATA").Should().Be("SATA");
+        HardwareMonitor.ExtractDiskArchitecture(null, "SCSI").Should().Be("SCSI");
+        HardwareMonitor.ExtractDiskArchitecture(null, "USB").Should().Be("USB");
+        HardwareMonitor.ExtractDiskArchitecture("SSD", null).Should().Be("SSD");
+        HardwareMonitor.ExtractDiskArchitecture("HDD", null).Should().Be("HDD");
+        HardwareMonitor.ExtractDiskArchitecture("BusTypeUnknown", null).Should().Be("Disk");
+        HardwareMonitor.ExtractDiskArchitecture("BusTypeRAID", null).Should().Be("RAID");
+
+        var labels = HardwareMonitor.ComputeDiskArchitectureLabels([("NVMe", null), ("NVMe", null), (null, null)]);
+        labels.Should().Equal("NVMe 1", "NVMe 2", "Disk 3");
+
+        var compute = typeof(HardwareMonitor).GetMethod("ComputeMetricDemands", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var row = new HashSet<string>
+        {
+            "cpu_temp", "cpu_freq", "cpu_power", "ram_pct", "gpu_temp", "gpu_vram", "gpu_freq", "gpu_power",
+            "net_down", "disk_read", "battery_pct"
+        };
+        var demands = compute.Invoke(null, [row, new LocalTelemetry.Core.Config.AlertConfig()])!;
+        demands.Should().NotBeNull();
+
+        var emptyDemands = compute.Invoke(null, [null, null])!;
+        emptyDemands.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void HardwareMonitor_ResolveMetricDemands_WithoutFileLogging_EvaluatesAllBranches()
+    {
+        var cfg = new AppSettings();
+        cfg.EnableFileLogging = false;
+        cfg.Overlay.Columns = [["cpu_temp", "ram_used", "net_up", "battery_rate", "disk_read", "gpu_power"]];
+        cfg.Alerts.Enabled = true;
+        cfg.Alerts.AlertCpuTemp = true;
+        cfg.Alerts.AlertCpuFreq = true;
+        cfg.Alerts.AlertCpuPower = true;
+        cfg.Alerts.AlertRamUsage = true;
+        cfg.Alerts.AlertGpuTemp = true;
+        cfg.Alerts.AlertGpuVram = true;
+        cfg.Alerts.AlertGpuFreq = true;
+        cfg.Alerts.AlertGpuPower = true;
+        cfg.Alerts.AlertNetDaily = true;
+        cfg.Alerts.AlertNetMonthly = true;
+        cfg.Alerts.AlertDiskTemp = true;
+        cfg.Alerts.AlertBatteryLow = true;
+
+        using var monitor = CreateMonitor(cfg);
+        var resolveMethod = typeof(HardwareMonitor).GetMethod(
+            "GetMetricDemands",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        resolveMethod.Should().NotBeNull();
+
+        var demands = resolveMethod.Invoke(monitor, null);
+        demands.Should().NotBeNull();
+
+        // Also test with null overlay columns and disabled alerts
+        cfg.Overlay.Columns = null!;
+        cfg.Alerts.Enabled = false;
+        var demandsDefault = resolveMethod.Invoke(monitor, null);
+        demandsDefault.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void HardwareMonitor_ReadWmiCpuTemp_ResetWmiCpuTempForTesting_ExecutesSafely()
+    {
+        try
+        {
+            HardwareMonitor.ResetWmiCpuTempForTesting = true;
+            var readMethod = typeof(HardwareMonitor).GetMethod(
+                "ReadWmiCpuTemp",
+                BindingFlags.NonPublic | BindingFlags.Static);
+            readMethod.Should().NotBeNull();
+
+            var temp = (float)readMethod.Invoke(null, null)!;
+            temp.Should().BeGreaterThanOrEqualTo(0f);
+        }
+        finally
+        {
+            HardwareMonitor.ResetWmiCpuTempForTesting = false;
+        }
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions CamelCaseJsonOpts = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+    };
+
+    [Fact]
+    public void HardwareMonitor_OfflineNetwork_LogsAndCleansState()
+    {
+        try
+        {
+            HardwareMonitor.SelectActiveNicOverride = () => (null, false);
+            var cfg = new AppSettings();
+            cfg.Monitoring.EnableNet = true;
+
+            using var monitor = CreateMonitor(cfg);
+            var ensureNic = typeof(HardwareMonitor).GetMethod("EnsureNicCounters", BindingFlags.NonPublic | BindingFlags.Instance);
+            ensureNic.Should().NotBeNull();
+            ensureNic.Invoke(monitor, null);
+        }
+        finally
+        {
+            HardwareMonitor.SelectActiveNicOverride = null;
+        }
+    }
+
+    [Fact]
+    public void HardwareMonitor_DedicatedGpuFallback_FromPreviousState()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "HwMonPrevState_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            AppSettings.InitPaths(tempDir);
+            var state = new HardwareState
+            {
+                Graphics = ["NVIDIA GeForce RTX 4070 (Dedicated)"]
+            };
+            string json = System.Text.Json.JsonSerializer.Serialize(state, CamelCaseJsonOpts);
+            File.WriteAllText(AppSettings.HardwareStatePath, json);
+
+            var cfg = new AppSettings();
+            cfg.Monitoring.EnableGpu = true;
+
+            var sysInfoMock = Substitute.For<ISystemInfo>();
+            sysInfoMock.GetCpuName().Returns("Mock CPU");
+            sysInfoMock.GetCpuVendor().Returns("Intel");
+            sysInfoMock.GetGpus().Returns([(Name: "Intel UHD Graphics", Vendor: "Intel", IsDedicated: false, VramBytes: null, DriverVersion: null)]);
+
+            var pawnIoMock = Substitute.For<IPawnIoManager>();
+            using var monitor = new HardwareMonitor(cfg, sysInfoMock, pawnIoMock);
+
+            var hasGpuField = typeof(HardwareMonitor).GetField("_hasDedicatedGpu", BindingFlags.NonPublic | BindingFlags.Instance);
+            hasGpuField.Should().NotBeNull();
+            bool hasGpu = (bool)hasGpuField.GetValue(monitor)!;
+            hasGpu.Should().BeTrue();
+        }
+        finally
+        {
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
     }
 }

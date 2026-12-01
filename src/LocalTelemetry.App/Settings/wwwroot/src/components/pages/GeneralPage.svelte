@@ -5,9 +5,9 @@
     import Select from "../ui/Select.svelte";
 
     const intervalOptions = [
-        { value: 500, label: "0.5 s" },
         { value: 1000, label: "1 s" },
         { value: 2000, label: "2 s" },
+        { value: 3000, label: "3 s" },
         { value: 5000, label: "5 s" },
     ];
 </script>
@@ -28,13 +28,15 @@
                 bind:checked={$settings.showSystemTrayIcon}
                 label="Show System Tray Icon"
                 disabled={!$settings.overlay?.visible}
-                description={!$settings.overlay?.visible ? "Cannot disable: Overlay is hidden (at least one entry point must remain enabled)" : ""}
+                description={!$settings.overlay?.visible
+                    ? "Cannot disable: Overlay is hidden (at least one entry point must remain enabled)"
+                    : ""}
             />
         </SectionCard>
 
         <SectionCard
             title="Update Interval"
-            description="How often metrics are refreshed"
+            description="How often metrics are refreshed."
         >
             <Select
                 label="Polling Interval"
@@ -43,10 +45,14 @@
             />
         </SectionCard>
 
-        <SectionCard title="Units">
+        <SectionCard
+            title="Temperature Units"
+            description="Choose Celsius or Fahrenheit for taskbar and overlay readings."
+        >
             <Toggle
                 bind:checked={$settings.monitoring.useFahrenheit}
-                label="Show Temperatures in °F"
+                label="Display Temperatures in Fahrenheit (°F)"
+                description="Default is Celsius (°C). Affects all temperature sensors."
             />
         </SectionCard>
     </div>
@@ -56,7 +62,7 @@
     .page {
         display: flex;
         flex-direction: column;
-        gap: var(--space-5);
+        gap: var(--space-3);
     }
     h2 {
         font-size: var(--text-lg);

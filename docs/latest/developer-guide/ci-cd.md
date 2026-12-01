@@ -1,41 +1,43 @@
 # :rocket: CI/CD Pipelines & GitHub Workflows
 
-LocalTelemetry uses **GitHub Actions** for continuous integration, code quality scanning, automated builds, documentation deployment, project triage, and release packaging.
+LocalTelemetry uses **GitHub Actions** for continuous integration, code quality analysis, documentation deployment, and automated release packaging.
 
-All workflow actions strictly adhere to OpenSSF Scorecard supply-chain security standards by pinning 40-character commit SHAs.
+All workflows pin actions to immutable 40-character commit SHAs in compliance with OpenSSF Scorecard supply-chain standards.
 
 ## :settings: Workflows Breakdown
 
-All workflow definition files are located in `.github/workflows/`:
+All workflow definitions are located in `.github/workflows/`:
 
 ```cmd
 .github/workflows/
-├── ci.yml          # Continuous Integration build, format check & unit test pipeline
-├── release.yml     # Automated Semantic Release, Inno Setup & SLSA Attestation
-├── docs.yml        # GitHub Pages documentation build & deployment
-├── sync.yml        # Pull Request branch auto-sync and Dependabot rebase automation
-├── project.yml     # GitHub Projects v2 automation, triage, sprint & effort assignment
+├── ci.yml          # CI build, format check, and automated test pipeline
+├── release.yml     # Automated semantic release, Inno Setup, and SLSA provenance
+├── docs.yml        # VitePress documentation build and GitHub Pages deployment
+├── sync.yml        # Pull request branch auto-sync and Dependabot rebase
+├── project.yml     # GitHub Projects v2 automated issue triage
 ├── codeql.yml      # CodeQL static security analysis
-├── scorecard.yml   # OpenSSF Scorecard supply-chain security audit
-└── sonar.yml       # SonarQube / SonarCloud static code quality analysis
+├── scorecard.yml   # OpenSSF Scorecard supply-chain audit
+└── sonar.yml       # SonarCloud code quality analysis
 ```
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}, 'flowchart': {'nodeSpacing': 30, 'rankSpacing': 36, 'subGraphTitleMargin': {'top': 12, 'bottom': 20}, 'curve': 'linear'}}}%%
-flowchart TD
+%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}, 'flowchart': {'nodeSpacing': 24, 'rankSpacing': 30, 'padding': 14, 'subGraphTitleMargin': {'top': 12, 'bottom': 18}, 'curve': 'linear'}}}%%
+flowchart LR
     %% COLUMN 1: CONTINUOUS INTEGRATION
     subgraph TrackCI["1. Continuous Integration (ci.yml)"]
         direction TB
-        TriggerCI["<b>Push / Pull Request</b><br/>Targets master branch"]
-        Commitlint["<b>1. Commitlint</b><br/>Enforces Conventional Commits"]
-        Vitest["<b>2. Bun Vitest</b><br/>Svelte 5 Runes Unit Tests"]
-        DotNetBuild["<b>3. .NET 10 Build</b><br/>dotnet build & format --verify"]
-        DotNetTest["<b>4. xUnit Test Suites</b><br/>Core • App • Notifier Tests"]
-        Coverage["<b>5. Code Coverage</b><br/>XPlat Coverage Report -> Codecov"]
+        TriggerCI["<b>Push / Pull Request</b><br/>master & develop"]
+        Commitlint["<b>1. Commitlint</b><br/>Conventional Commits"]
+        Vitest["<b>2. Bun Vitest</b><br/>Svelte 5 Runes Tests"]
+        ReleaseTest["<b>3. Release Tests</b><br/>Changelog & Release Suite"]
+        DotNetBuild["<b>4. .NET 11 Build</b><br/>Compile & Format Check"]
+        DotNetTest["<b>5. xUnit Tests</b><br/>Core • App • Notifier"]
+        Coverage["<b>6. Code Coverage</b><br/>Codecov & SonarCloud"]
 
         TriggerCI --> Commitlint
         Commitlint --> Vitest
-        Vitest --> DotNetBuild
+        Vitest --> ReleaseTest
+        ReleaseTest --> DotNetBuild
         DotNetBuild --> DotNetTest
         DotNetTest --> Coverage
     end
@@ -43,12 +45,12 @@ flowchart TD
     %% COLUMN 2: CODE QUALITY & SECURITY
     subgraph TrackQuality["2. Security & Quality Analysis"]
         direction TB
-        TriggerQuality["<b>Push, PR & Schedules</b><br/>Master commits & weekly cron"]
-        CodeQL["<b>CodeQL Analysis</b><br/>Deep semantic vulnerability scan"]
-        Sonar["<b>SonarCloud Quality Gate</b><br/>Static analysis & maintainability"]
-        Scorecard["<b>OpenSSF Scorecard</b><br/>Supply-chain security audit"]
-        SyncPR["<b>PR Auto-Sync & Rebase</b><br/>Automated branch synchronization"]
-        Triage["<b>GitHub Projects v2 Triage</b><br/>Issue & PR automated sorting"]
+        TriggerQuality["<b>Push, PR & Schedules</b><br/>Master commits & cron"]
+        CodeQL["<b>CodeQL Analysis</b><br/>Vulnerability Scanner"]
+        Sonar["<b>SonarCloud Gate</b><br/>Maintainability & Coverage"]
+        Scorecard["<b>OpenSSF Scorecard</b><br/>Supply-Chain Security"]
+        SyncPR["<b>PR Auto-Sync</b><br/>Branch Rebase Engine"]
+        Triage["<b>Projects v2 Triage</b><br/>Issue & PR Sorting"]
 
         TriggerQuality --> CodeQL
         CodeQL --> Sonar
@@ -58,28 +60,30 @@ flowchart TD
     end
 
     %% COLUMN 3: AUTOMATED RELEASE PIPELINE
-    subgraph TrackRelease["3. Automated Release (release.yml)"]
+    subgraph TrackRelease["3. Automated Release <br> (release.yml)"]
         direction TB
-        TriggerRelease["<b>Push to master</b><br/>release/* and src/* changes"]
-        SemRel["<b>Semantic Release</b><br/>Analyzes commits & tags version"]
-        BuildPkg["<b>Build & Inno Setup</b><br/>build.ps1 publishes win-x64 & installer"]
-        CosignSign["<b>Cosign Signing</b><br/>Sigstore keyless OIDC bundles"]
-        SignedCommit["<b>Signed Release Commit</b><br/>github-commit-plugin via REST API"]
-        GHRelease["<b>GitHub Release</b><br/>Publishes installer, ZIP & SHA256"]
-        WinGet["<b>WinGet Submission</b><br/>Official wingetcreate CLI"]
-        Attestation["<b>SLSA Provenance</b><br/>Build provenance & release asset upload"]
+        TriggerRelease["<b>Push to Branch</b><br/>master & develop"]
+        SemRel["<b>Semantic Release</b><br/>Calculate Next Version"]
+        BuildPkg["<b>Build & Inno Setup</b><br/>Win-x64 & Installer"]
+        CosignSign["<b>Cosign Signing</b><br/>Keyless OIDC Bundles"]
+        SignedCommit["<b>Signed Release Commit</b><br/>Release Bot via REST API"]
+        GHRelease["<b>GitHub Release</b><br/>Publish ZIP & SHA-256"]
+        Scoop["<b>Scoop & WinGet</b><br/>Manifest Synchronization"]
+        Attestation["<b>SLSA Provenance</b><br/>Build Attestation Upload"]
 
         TriggerRelease --> SemRel
         SemRel --> BuildPkg
         BuildPkg --> CosignSign
         CosignSign --> SignedCommit
         SignedCommit --> GHRelease
-        GHRelease --> WinGet
-        WinGet --> Attestation
+        GHRelease --> Scoop
+        Scoop --> Attestation
     end
 
+    TrackCI ~~~ TrackQuality ~~~ TrackRelease
+
     class TriggerCI,TriggerQuality,TriggerRelease triggerNode
-    class Commitlint,Vitest,CodeQL,Sonar,Scorecard,SyncPR,Triage,SemRel,CosignSign,SignedCommit,WinGet,Attestation stepNode
+    class Commitlint,Vitest,CodeQL,Sonar,Scorecard,SyncPR,Triage,SemRel,CosignSign,SignedCommit,Scoop,Attestation stepNode
     class DotNetBuild,DotNetTest,BuildPkg,GHRelease buildNode
     class Coverage dataNode
 
@@ -91,91 +95,48 @@ flowchart TD
 
 ---
 
-## :zap: Continuous Integration Workflow
+## :workflow: Workflows & Pipelines Reference
 
-The continuous integration pipeline is defined in [`.github/workflows/ci.yml`](https://github.com/Nicconike/LocalTelemetry/blob/master/.github/workflows/ci.yml). It triggers on every `push` and `pull_request` targeting the `master` branch.
+### 1. Continuous Integration (`ci.yml`)
+- **Triggers**: Pushes and pull requests targeting `master` and `develop`.
+- **Validation**: Enforces Conventional Commits using `commitlint`.
+- **Frontend Verification**: Executes Svelte 5 Vitest unit tests with coverage reporting via Bun.
+- **Backend Verification**: Compiles `.NET 11` solution in `Debug`, validates code formatting with `dotnet format --verify-no-changes`, and executes xUnit v3 (MTP) test suites for `Core`, `App`, and `Notifier`.
+- **Coverage**: Collects Coverlet MTP Cobertura coverage metrics and uploads reports to Codecov.
 
-### 1. Commit Linting (`commitlint`)
+### 2. Automated Release & Packaging (`release.yml`)
+- **Triggers**: Pushes to `master` (stable release) and `develop` (beta release).
+- **Versioning**: Calculates semantic versions automatically using conventional commit history.
+- **Packaging**: Compiles single-file win-x64 binaries, downloads PawnIO setup, and builds `LocalTelemetrySetup.exe` with Inno Setup 7.
+- **Signing & Attestation**: Signs release binaries using Sigstore Cosign (keyless OIDC) and generates SLSA build provenance attestations.
+- **Distribution**: Publishes GitHub Releases with ZIP archives, installers, and SHA-256 hashes. Synchronizes Scoop and WinGet package manifests on stable releases.
 
-Validates commit messages against Conventional Commits rules defined in `commitlint.config.mjs`.
+### 3. Documentation Site (`docs.yml`)
+- **Triggers**: Pushes to `master` and pull requests affecting `docs/**`.
+- **Versioning**: Snapshots releases and generates multi-version navigation with `build-versions.mjs`.
+- **Deployment**: Compiles the VitePress static documentation bundle and deploys to GitHub Pages.
 
-### 2. Frontend Unit Tests (`test-frontend`)
+### 4. Static Application Security Testing (`codeql.yml`)
+- **Triggers**: Pushes and pull requests targeting `master` and `develop`.
+- **Analysis**: Initializes GitHub CodeQL for C# and scans the backend telemetry engine for semantic vulnerabilities, CWE compliance, and memory safety issues.
+- **Reporting**: Uploads SARIF security scan results directly to GitHub Security Advisories.
 
-- Installs dependencies using Bun.
-- Executes Vitest unit tests in `tests/LocalTelemetry.App.Tests/Settings/wwwroot/`.
-- Uploads JUnit test report artifacts.
+### 5. Code Quality & Maintainability (`sonar.yml`)
+- **Triggers**: Pushes to `master` and opened/synchronized pull requests.
+- **Inspection**: Analyzes C# and Svelte code with SonarCloud, evaluating test coverage, cognitive complexity, code duplication, and architectural code smells.
+- **Quality Gate**: Enforces a strict Zero Suppressions policy and blocks pull requests that fail Quality Gate thresholds.
 
-### 3. Windows Integration & Tests (`test-windows`)
+### 6. Supply-Chain Security Audit (`scorecard.yml`)
+- **Triggers**: Branch protection events, scheduled weekly crons, and pushes to `master`.
+- **Supply-Chain Verification**: Executes OpenSSF Scorecard to evaluate repository security hygiene, including 40-character commit SHA action pinning, branch protection rules, and dependency security policies.
+- **Provenance**: Publishes signed results to the OpenSSF public REST API.
 
-- Compiles the Svelte 5 frontend into `src/LocalTelemetry.App/Settings/wwwroot/dist/`.
-- Uploads bundle size metrics to Codecov Bundle Analysis using `@codecov/vite-plugin`.
-- Restores and caches NuGet packages.
-- Verifies code formatting with `dotnet format --verify-no-changes`.
-- Executes xUnit tests across `LocalTelemetry.Core.Tests`, `LocalTelemetry.App.Tests`, and `LocalTelemetry.Notifier.Tests`.
-- Collects test coverage with Coverlet and uploads coverage across 4 targets (`app`, `core`, `notifier`, and frontend).
+### 7. Branch Auto-Sync & Dependabot Rebase (`sync.yml`)
+- **Triggers**: Pushes to `master`/`develop`, pull request lifecycle events, and completed upstream CI workflows.
+- **Automation**: Synchronizes open pull request branches against latest base branch commits using fast-forward merges or automated rebase operations.
+- **Dependabot**: Automatically rebases Dependabot dependency upgrade PRs when conflicts occur.
 
----
-
-## :rocket: Automated Release Pipeline
-
-The release pipeline is defined in [`.github/workflows/release.yml`](https://github.com/Nicconike/LocalTelemetry/blob/master/.github/workflows/release.yml). It triggers automatically on every push to the `master` branch that modifies release paths or source code:
-
-### Pipeline Execution Flow
-
-1. **GitHub App Authentication**: Generates a GitHub App installation token. The token possesses write permissions for releases, tags, and commits.
-2. **Environment Setup**: Fetches all Git tags (`git fetch --tags --force`), sets up Bun and the .NET 10 SDK, and installs release dependencies.
-3. **Unified `semantic-release` Runner**:
-   - Executes `bun run ./.github/release/run.ts --extends ./.github/release/release.config.mjs`.
-   - **Commit Analysis (`@semantic-release/commit-analyzer`)**: Parses Conventional Commits to calculate the next semantic release version (`patch`, `minor`, `major`).
-   - **Changelog Generation (`@semantic-release/release-notes-generator` & `@semantic-release/changelog`)**: Groups commits into categorized sections and prepends release notes to `CHANGELOG.md`.
-   - **Binary Compilation & Packaging (`@semantic-release/exec`)**:
-     - Executes `pwsh -File ./.github/release/build.ps1 -Version "${nextRelease.version}" -Tag "${nextRelease.gitTag}"`.
-     - Compiles single-file Windows x64 binaries:
-
-       ```cmd
-       dotnet publish src/LocalTelemetry.App/LocalTelemetry.App.csproj -c Release -r win-x64 --no-self-contained -p:PublishSingleFile=true
-       ```
-
-     - Compiles `LocalTelemetrySetup.exe` with Inno Setup 7 (`ISCC.exe`).
-     - Packages the portable archive `LocalTelemetry-win-x64.zip`.
-     - Generates SHA-256 cryptographic hashes in `checksums.txt`.
-     - Signs release artifacts with Cosign (Sigstore keyless OIDC) to generate `.sigstore.json` bundles.
-     - Injects updated version and checksum values into `bucket/localtelemetry.json`, `docs/.vitepress/versions.mjs`, and multi-file WinGet manifests (`packaging/winget/Nicconike.LocalTelemetry.*.yaml`), and synchronizes package versions.
-   - **Repository State Commit (`github-commit-plugin.ts`)**: Uploads file blobs and creates a signed commit via the GitHub REST API. This step updates `master` with web-flow signing and bypasses branch protections cleanly.
-   - **Release Publication (`@semantic-release/github`)**: Creates the GitHub Release tag pointing to the new commit. Attaches `LocalTelemetrySetup.exe`, `LocalTelemetry-win-x64.zip`, `checksums.txt`, and Cosign bundles.
-   - **WinGet Package Submission (`wingetcreate`)**:
-     - Updates `Nicconike.LocalTelemetry` in the official Microsoft WinGet Community Repository using `wingetcreate update`, falling back to manifest directory submission.
-4. **Cryptographic Signatures & Provenance Attestations**:
-   - Signs release binaries using Sigstore Cosign keyless OIDC certificates.
-   - Generates SLSA Level 3 build provenance attestations for `LocalTelemetrySetup.exe` and `LocalTelemetry-win-x64.zip` via `actions/attest-build-provenance`.
-
----
-
-## :book-open: Documentation Deployment & Version Locking Workflow
-
-The documentation site deployment pipeline is defined in [`.github/workflows/docs.yml`](https://github.com/Nicconike/LocalTelemetry/blob/master/.github/workflows/docs.yml).
-
-### Triggers
-
-1. Pushes to `master` affecting `docs/**` or `.github/workflows/docs.yml`.
-2. Release publication events (`release: types: [published]`).
-3. Manual trigger via `workflow_dispatch`.
-
-### Automated Version Locking Process
-
-1. When a new release is published, the workflow triggers automatically.
-2. The `actions/checkout` step clones the repository with `fetch-depth: 0` to retrieve all Git tags.
-3. The build script `docs/scripts/build-versions.mjs` scans all tags matching `v*` with version `>= v1.0.0`.
-4. The script extracts immutable markdown documentation from the tagged commit tree into `docs/v<version>/`. It skips versions that are already generated to optimize build performance.
-5. It disables edit links (`editLink: false`), rewrites internal cross-references to the versioned path, and updates `docs/.vitepress/versions.mjs`.
-6. Bun builds the full VitePress static site containing both the latest docs and all locked release versions.
-7. The workflow uploads the artifact and deploys the site to GitHub Pages.
-
----
-
-## :shield-check: Security & Quality Workflows
-
-- **CodeQL (`codeql.yml`)**: Scans C# and JavaScript/TypeScript code for security vulnerabilities and injection risks.
-- **SonarCloud (`sonar.yml`)**: Runs static code analysis and maintains the SonarCloud Clean Code quality gate.
-- **OpenSSF Scorecard (`scorecard.yml`)**: Audits supply-chain security, dependency pinning, and branch protections.
-- **GitHub Projects Automation (`project.yml`)**: Automates triage, status transitions, sprint planning, and effort sizing in GitHub Projects v2.
+### 8. GitHub Projects v2 Triage Automation (`project.yml`)
+- **Triggers**: Issues and pull requests opened, closed, reopened, or converted.
+- **Triage**: Automatically attaches incoming issues, bug reports, feature requests, and pull requests to the LocalTelemetry GitHub Projects v2 roadmap board.
+- **Status Tracking**: Updates item status fields through active development, review, and resolution phases.

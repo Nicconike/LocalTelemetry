@@ -6,6 +6,7 @@ on:
         paths:
             - "src/**"
             - "tests/**"
+            - ".github/release/**"
             - "Directory.Build.props"
             - "global.json"
             - "LocalTelemetry.sln"
@@ -15,6 +16,7 @@ on:
         paths:
             - "src/**"
             - "tests/**"
+            - ".github/release/**"
             - "Directory.Build.props"
             - "global.json"
             - "LocalTelemetry.sln"
@@ -37,15 +39,15 @@ jobs:
                   fetch-depth: 0
 
             - name: Setup Java
-              uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+              uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
               with:
                   java-version: 21
                   distribution: "zulu"
 
             - name: Setup .NET
-              uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+              uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
               with:
-                  dotnet-version: "10.0.x"
+                  dotnet-version: "11.0.x"
 
             - name: Setup Bun
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -62,11 +64,19 @@ jobs:
                       ${{ runner.os }}-sonar-v1-
                       ${{ runner.os }}-sonar-
 
-            - name: Build Frontend
+            - name: Build & Test Frontend
               run: |
                   bun install --frozen-lockfile --ignore-scripts
                   bun run build
+                  bun install --frozen-lockfile --ignore-scripts --cwd ../../../../tests/LocalTelemetry.App.Tests/Settings/wwwroot
+                  bun run --cwd ../../../../tests/LocalTelemetry.App.Tests/Settings/wwwroot test:coverage
               working-directory: src/LocalTelemetry.App/Settings/wwwroot
+
+            - name: Test Release Tooling
+              run: |
+                  bun install --frozen-lockfile --ignore-scripts
+                  bun run test:coverage
+              working-directory: .github/release
 
             - name: Install SonarScanner
               shell: pwsh
@@ -85,12 +95,15 @@ jobs:
                       /o:"nicconike" `
                       /d:sonar.host.url="https://sonarcloud.io" `
                       /d:sonar.token="$env:SONAR_TOKEN" `
-                      /d:sonar.cs.cobertura.reportsPaths="**/TestResults/**/coverage.cobertura.xml" `
+                      /d:sonar.cs.cobertura.reportsPaths="**/TestResults/**/coverage.cobertura*.xml" `
+                      /d:sonar.javascript.lcov.reportPaths="tests/LocalTelemetry.App.Tests/Settings/wwwroot/coverage/lcov.info,.github/release/coverage/lcov.info" `
                       /d:sonar.scanner.scanAll=false `
                       /d:sonar.exclusions="**/wwwroot/dist/**,**/bin/**,**/obj/**"
 
                   dotnet build --configuration Debug
 
-                  dotnet test --configuration Debug --no-build --verbosity minimal --collect:"XPlat Code Coverage" --results-directory TestResults -p:Platform=x64
+                  dotnet test --project tests/LocalTelemetry.Core.Tests/LocalTelemetry.Core.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --results-directory TestResults/core
+                  dotnet test --project tests/LocalTelemetry.Notifier.Tests/LocalTelemetry.Notifier.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --results-directory TestResults/notifier
+                  dotnet test --project tests/LocalTelemetry.App.Tests/LocalTelemetry.App.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --coverlet-include "[LocalTelemetry]*" --coverlet-exclude "[LocalTelemetry.Core]*" --results-directory TestResults/app
 
                   dotnet-sonarscanner end /d:sonar.token="$env:SONAR_TOKEN"

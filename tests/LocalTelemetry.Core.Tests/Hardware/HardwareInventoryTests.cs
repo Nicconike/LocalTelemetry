@@ -144,6 +144,31 @@ public sealed class HardwareInventoryTests : IDisposable
     }
 
     [Fact]
+    public void LogHardwareConfiguration_DiscreteGpuAsleep_PreservesDiscreteGpuFromPreviousState()
+    {
+        // First run: laptop with both Intel integrated and NVIDIA dedicated GPUs detected
+        var sysInfo1 = CreateMockSysInfo();
+        sysInfo1.GetGpus().Returns([
+            (Name: "Intel(R) UHD Graphics", Vendor: "Intel", IsDedicated: false, VramBytes: null, DriverVersion: "32.0.101.7088"),
+            (Name: "NVIDIA GeForce RTX 2060", Vendor: "NVIDIA", IsDedicated: true, VramBytes: 6442450944, DriverVersion: "550.00")
+        ]);
+        var state1 = HardwareInventory.LogHardwareConfiguration(sysInfo1, _stateFilePath);
+        state1.Graphics.Should().HaveCount(2);
+
+        // Second run: NVIDIA dGPU enters D3cold sleep, only Intel UHD returned by active enumeration
+        var sysInfo2 = CreateMockSysInfo();
+        sysInfo2.GetGpus().Returns([
+            (Name: "Intel(R) UHD Graphics", Vendor: "Intel", IsDedicated: false, VramBytes: null, DriverVersion: "32.0.101.7088")
+        ]);
+        var state2 = HardwareInventory.LogHardwareConfiguration(sysInfo2, _stateFilePath);
+
+        // Fingerprint must stay identical and dedicated GPU must be preserved
+        state2.Fingerprint.Should().Be(state1.Fingerprint);
+        state2.Graphics.Should().HaveCount(2);
+        state2.Graphics.Should().Contain(g => g.Contains("NVIDIA GeForce RTX 2060") && g.Contains("Dedicated"));
+    }
+
+    [Fact]
     public void LogHardwareConfiguration_BatteryFullChargedCapacityChanged_KeepsSameFingerprint()
     {
         var sysInfo1 = CreateMockSysInfo();
@@ -193,6 +218,43 @@ public sealed class HardwareInventoryTests : IDisposable
         var sysInfo = CreateMockSysInfo();
         string invalidPath = "Z:\\NonExistent_Invalid_Dir_123\\state.json";
         var act = () => HardwareInventory.LogHardwareConfiguration(sysInfo, invalidPath);
+        act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void HardwareInventory_LogChangedHardware_LogsAllDifferentFields()
+    {
+        var prev = new HardwareState
+        {
+            SystemModel = "Model A",
+            OsVersion = "Win 10",
+            FormFactor = "Desktop",
+            Motherboard = "Mobo A",
+            Processor = "CPU A",
+            Graphics = ["GPU A"],
+            Storage = ["Disk A"],
+            Memory = "16 GB",
+            Battery = "Battery A"
+        };
+        var curr = new HardwareState
+        {
+            SystemModel = "Model B",
+            OsVersion = "Win 11",
+            FormFactor = "Laptop",
+            Motherboard = "Mobo B",
+            Processor = "CPU B",
+            Graphics = ["GPU B1", "GPU B2"],
+            Storage = ["Disk B1", "Disk B2"],
+            Memory = "32 GB",
+            Battery = "Battery B"
+        };
+
+        var method = typeof(HardwareInventory).GetMethod(
+            "LogHardwareDelta",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        method.Should().NotBeNull();
+
+        var act = () => method.Invoke(null, [prev, curr, "NVMe", 2]);
         act.Should().NotThrow();
     }
 }

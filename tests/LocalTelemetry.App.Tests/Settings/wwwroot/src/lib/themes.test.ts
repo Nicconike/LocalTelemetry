@@ -27,6 +27,38 @@ describe('themes.ts', () => {
         expect(defaultLight?.label).toBe('Default Light');
     });
 
+    it('should include new OLED, Nord, and Cyberpunk themes', () => {
+        const expectedThemes = [
+            { value: 'oled', label: 'OLED Black' },
+            { value: 'oled-light', label: 'OLED Light' },
+            { value: 'nord', label: 'Nord' },
+            { value: 'nord-light', label: 'Nord Light' },
+            { value: 'cyberpunk', label: 'Cyberpunk' },
+            { value: 'cyberpunk-light', label: 'Cyberpunk Light' }
+        ];
+
+        for (const exp of expectedThemes) {
+            const found = themes.find((t) => t.value === exp.value);
+            expect(found).toBeDefined();
+            expect(found?.label).toBe(exp.label);
+            expect(found?.vars['--color-bg']).toBeTruthy();
+            expect(found?.vars['--color-surface']).toBeTruthy();
+            expect(found?.vars['--color-primary']).toBeTruthy();
+        }
+
+        applyThemeVars('oled');
+        expect(document.documentElement.style.getPropertyValue('--color-bg')).toBe('#000000');
+        expect(document.documentElement.dataset.theme).toBe('dark');
+
+        applyThemeVars('nord');
+        expect(document.documentElement.style.getPropertyValue('--color-bg')).toBe('#242933');
+        expect(document.documentElement.dataset.theme).toBe('dark');
+
+        applyThemeVars('cyberpunk');
+        expect(document.documentElement.style.getPropertyValue('--color-bg')).toBe('#09090b');
+        expect(document.documentElement.dataset.theme).toBe('dark');
+    });
+
     it('applyThemeVars should apply CSS variables to document.documentElement', () => {
         applyThemeVars('midnight');
         const bg = document.documentElement.style.getPropertyValue('--color-bg');
@@ -62,5 +94,17 @@ describe('themes.ts', () => {
         const defaultDark = themes.find((t) => t.value === 'default');
         expect(defaultDark?.vars['--color-primary']).toBe('#0099b8');
         expect(defaultDark?.vars['--color-brand']).toBe('#0099b8');
+    });
+
+    it('every theme should have unique primary and secondary accent colors without duplicates', () => {
+        const primaries = themes.map((t) => t.vars['--color-primary']);
+        const secondaries = themes.map((t) => t.vars['--color-secondary']);
+
+        expect(new Set(primaries).size).toBe(themes.length);
+        expect(new Set(secondaries).size).toBe(themes.length);
+
+        const oled = themes.find((t) => t.value === 'oled');
+        expect(oled?.vars['--color-primary']).toBe('#e11d48');
+        expect(oled?.vars['--color-secondary']).toBe('#fb7185');
     });
 });

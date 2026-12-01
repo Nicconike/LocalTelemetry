@@ -51,7 +51,7 @@ public class NotificationClientTests
     {
         using var client = new NotificationClient("NonExistentPipe_" + Guid.NewGuid().ToString("N"), 1000);
         using var cts = new CancellationTokenSource();
-        cts.Cancel(); // Already canceled token before entering wait
+        await cts.CancelAsync(); // Already canceled token before entering wait
 
         var act = async () => await client.SendToastAsync("Title", "Body", null, cts.Token);
         await act.Should().NotThrowAsync();
@@ -71,13 +71,13 @@ public class NotificationClientTests
             await server.WaitForConnectionAsync();
             using var reader = new StreamReader(server, Encoding.UTF8);
             received = await reader.ReadLineAsync();
-        });
+        }, TestContext.Current.CancellationToken);
 
-        if (serverReady.Wait(TimeSpan.FromSeconds(2)))
+        if (serverReady.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken))
         {
             using var client = new NotificationClient(pipeName, 2000);
-            await client.SendToastAsync("Test Title", "Test Body", "TestTag");
-            await serverTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await client.SendToastAsync("Test Title", "Test Body", "TestTag", TestContext.Current.CancellationToken);
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
             received.Should().NotBeNullOrEmpty();
             received.Should().Contain("ShowToast");
@@ -100,13 +100,13 @@ public class NotificationClientTests
             await server.WaitForConnectionAsync();
             using var reader = new StreamReader(server, Encoding.UTF8);
             received = await reader.ReadLineAsync();
-        });
+        }, TestContext.Current.CancellationToken);
 
-        if (serverReady.Wait(TimeSpan.FromSeconds(2)))
+        if (serverReady.Wait(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken))
         {
             using var client = new NotificationClient(pipeName, 2000);
-            await client.SendShutdownAsync();
-            await serverTask.WaitAsync(TimeSpan.FromSeconds(2));
+            await client.SendShutdownAsync(TestContext.Current.CancellationToken);
+            await serverTask.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
             received.Should().NotBeNullOrEmpty();
             received.Should().Contain("Shutdown");
@@ -134,7 +134,7 @@ public class NotificationClientTests
         msgType.GetProperty("Action")?.SetValue(msg, "ShowToast");
 
         // Passing invalid negative timeout (-5) causes ConnectAsync to throw ArgumentOutOfRangeException, hitting catch (Exception ex)
-        var task = (Task)method!.Invoke(client, [msg, 0, -5, CancellationToken.None])!;
+        var task = (Task)method.Invoke(client, [msg, 0, -5, CancellationToken.None])!;
         await task;
     }
 }

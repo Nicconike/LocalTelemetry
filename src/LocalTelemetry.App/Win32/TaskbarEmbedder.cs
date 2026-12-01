@@ -9,26 +9,57 @@ using LocalTelemetry.Core.Models;
 namespace LocalTelemetry.App.Win32;
 
 /// <summary>
-/// Embeds the overlay window into the Windows taskbar, either as a child of the
-/// taskband (Approach A) or as a floating layered window (Approach B fallback).
+/// Embeds the overlay window directly into the Windows taskbar as a native child window.
 /// Handles Win10 / Win11 taskbar structure differences and repositioning on resize.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed class TaskbarEmbedder(AppSettings cfg)
+public sealed class TaskbarEmbedder(AppSettings cfg, DisplayInfo? targetDisplay = null)
 {
     private readonly AppSettings _cfg = cfg;
 
+    /// <summary>Gets or sets the target display for this embedder instance.</summary>
+    public DisplayInfo? TargetDisplay { get; set; } = targetDisplay;
+
+    /// <summary>Returns the target taskbar HWND for this embedder.</summary>
+    public IntPtr GetTargetTrayWnd()
+    {
+        if (TargetDisplay is not null && TargetDisplay.TaskbarHwnd != IntPtr.Zero)
+            return TargetDisplay.TaskbarHwnd;
+
+        return FindExplorerTrayWnd();
+    }
+
+    /// <summary>Gets whether this embedder targets a secondary display taskbar.</summary>
+    public bool IsSecondaryTaskbar => TargetDisplay is not null
+        ? !TargetDisplay.IsPrimary
+        : IsSecondaryTrayWindow(GetTargetTrayWnd());
 
     private IntPtr _parentHwnd = IntPtr.Zero;
     private IntPtr _taskBandHwnd = IntPtr.Zero;
-    private NativeMethods.RECT _taskBandOri;
+    private IntPtr _currentOverlayHwnd = IntPtr.Zero;
+    private int _lastPositionedX = int.MinValue;
+    private int _lastPositionedWidth = int.MinValue;
+    private NativeMethods.Rect _taskBandOri;
     private bool _taskBandSaved;
     private bool _isWin11;
+
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, byte> ActiveOverlayHwnds = new();
+
+    private static bool IsAppOverlayWindow(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        if (ActiveOverlayHwnds.ContainsKey(hwnd)) return true;
+
+        var titleBuf = new char[64];
+        int len = NativeMethods.GetWindowText(hwnd, titleBuf, titleBuf.Length);
+        if (len <= 0) return false;
+        return new string(titleBuf, 0, len).Equals("LocalTelemetry_Overlay", StringComparison.Ordinal);
+    }
 
     private Rectangle _taskbarRect;
     private uint _taskbarEdge;
     private int _lastShrinkWidth = -1;
-    private Rectangle _lastFloatRect = Rectangle.Empty;
+    private int _lastShrinkOffset = -1;
 
     /// <summary>
     /// Gets or sets the transparency color key for the layered overlay window (child mode only).
@@ -40,20 +71,8 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     /// <summary>Gets the current deployment lifecycle state of the overlay.</summary>
     public OverlayDeploymentState State { get; private set; } = OverlayDeploymentState.Uninitialized;
 
-    /// <summary>Gets whether the overlay is currently embedded in the taskbar (either approach).</summary>
+    /// <summary>Gets whether the overlay is currently embedded in the taskbar.</summary>
     public bool IsEmbedded { get; private set; }
-
-    /// <summary>
-    /// Gets whether the overlay is using the floating layered-window approach (Approach B)
-    /// rather than the child-window approach (Approach A).
-    /// </summary>
-    public bool IsFallback { get; private set; }
-
-    /// <summary>Gets the last calculated X coordinate for the floating overlay window.</summary>
-    public int LastComputedFloatX { get; private set; }
-
-    /// <summary>Gets the last calculated Y coordinate for the floating overlay window.</summary>
-    public int LastComputedFloatY { get; private set; }
 
     /// <summary>Gets whether the available taskbar space is narrower than the overlay width.</summary>
     public bool IsTaskbarSpaceConstrained { get; private set; }
@@ -61,27 +80,21 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     /// <summary>Gets the measured width in pixels of the taskbar slot available for the overlay.</summary>
     public int AvailableSlotWidth { get; private set; }
 
+    internal int NaturalOverlayWidth { get; set; }
+
     private int _trayLeftEdge = -1;
     private int _leftWidgetRightEdge = -1;
     private int _rightWidgetLeftEdge = -1;
 
-    // Reposition() runs on a 200ms timer; PositionInBand() computes the same position every
-    // tick, so only emit a log line when the position message actually changes.
-    private string? _lastPositionInBandLog;
-    private string? _lastPositionFloatLog;
-
     /// <summary>
-    /// Attempts to embed the overlay window into the taskbar. Tries the child-window
-    /// approach first; falls back to a layered floating window on failure.
+    /// Attempts to embed the overlay window into the taskbar as a native child window.
     /// </summary>
     /// <param name="overlayHwnd">Handle to the overlay window.</param>
     /// <param name="overlaySize">Desired size of the overlay.</param>
-    /// <returns><c>true</c> if Approach A succeeded; <c>false</c> if fallback was used.</returns>
+    /// <returns><c>true</c> if embedded as a child window successfully; otherwise, <c>false</c>.</returns>
     public bool Embed(IntPtr overlayHwnd, Size overlaySize)
     {
         IsEmbedded = false;
-        IsFallback = false;
-        _lastFloatRect = Rectangle.Empty;
 
         if (overlayHwnd == IntPtr.Zero || !NativeMethods.IsWindow(overlayHwnd))
         {
@@ -90,8 +103,10 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             return false;
         }
 
+        ActiveOverlayHwnds.TryAdd(overlayHwnd, 0);
+
         RefreshTaskbarInfo();
-        _trayLeftEdge = GetTrayLeftEdge();
+        _trayLeftEdge = ResolveTrayLeftEdge(GetTargetTrayWnd(), IsSecondaryTaskbar);
         UpdateWidgetsEdges();
         LogTrayStructure();
 
@@ -101,29 +116,16 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             if (PositionInBand(overlayHwnd, overlaySize))
             {
                 IsEmbedded = true;
-                IsFallback = false;
                 State = OverlayDeploymentState.Active;
-                Log.Info($"Overlay embedded into taskbar (child mode, {overlaySize.Width}x{overlaySize.Height})");
                 return true;
             }
 
-            Log.Warn("PositionInBand failed after SetParent; detaching and falling back to floating mode");
+            Log.Warn("PositionInBand failed after SetParent; detaching from parent");
             NativeMethods.SetParent(overlayHwnd, IntPtr.Zero);
         }
 
-        RestoreLayeredStyles(overlayHwnd);
-        if (PositionFloat(overlayHwnd, overlaySize))
-        {
-            IsEmbedded = true;
-            IsFallback = true;
-            State = OverlayDeploymentState.Active;
-            Log.Info($"Taskbar overlay active (floating mode, {overlaySize.Width}x{overlaySize.Height})");
-            return false;
-        }
-
-        Log.Error("Taskbar overlay failed to deploy into active state (both child and floating positioning failed).");
+        Log.Warn("Taskbar overlay failed to embed into taskbar band; will retry on next layout tick");
         IsEmbedded = false;
-        IsFallback = false;
         State = OverlayDeploymentState.Failed;
         return false;
     }
@@ -134,18 +136,15 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     public void Reposition(IntPtr overlayHwnd, Size overlaySize)
     {
         RefreshTaskbarInfo();
-        _trayLeftEdge = GetTrayLeftEdge();
+        _trayLeftEdge = ResolveTrayLeftEdge(GetTargetTrayWnd(), IsSecondaryTaskbar);
         UpdateWidgetsEdges();
-        if (IsFallback)
-        {
-            PositionFloat(overlayHwnd, overlaySize);
-            return;
-        }
 
-        if (_taskBandHwnd != IntPtr.Zero && NativeMethods.IsWindow(_taskBandHwnd) && overlaySize.Width != _lastShrinkWidth)
+        if (_taskBandHwnd != IntPtr.Zero && NativeMethods.IsWindow(_taskBandHwnd)
+            && (overlaySize.Width != _lastShrinkWidth || _cfg.Overlay.PlacementOffset != _lastShrinkOffset))
         {
             ShrinkTaskBand(overlaySize);
             _lastShrinkWidth = overlaySize.Width;
+            _lastShrinkOffset = _cfg.Overlay.PlacementOffset;
         }
 
         PositionInBand(overlayHwnd, overlaySize);
@@ -155,12 +154,13 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     /// <param name="overlayHwnd">Handle to the overlay window.</param>
     public void Detach(IntPtr overlayHwnd)
     {
+        ActiveOverlayHwnds.TryRemove(overlayHwnd, out _);
         RestoreTaskBand();
-        if (!IsFallback)
-            NativeMethods.SetParent(overlayHwnd, IntPtr.Zero);
-        else if (overlayHwnd != IntPtr.Zero && NativeMethods.IsWindow(overlayHwnd))
+        if (overlayHwnd != IntPtr.Zero && NativeMethods.IsWindow(overlayHwnd))
+        {
             NativeMethods.SetWindowLongPtr(overlayHwnd, NativeMethods.GWLP_HWNDPARENT, IntPtr.Zero);
-        _lastFloatRect = Rectangle.Empty;
+            NativeMethods.SetParent(overlayHwnd, IntPtr.Zero);
+        }
         _leftWidgetRightEdge = -1;
         _rightWidgetLeftEdge = -1;
         IsTaskbarSpaceConstrained = false;
@@ -183,8 +183,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         _taskBandHwnd = IntPtr.Zero;
         _parentHwnd = IntPtr.Zero;
         _lastShrinkWidth = -1;
-        _lastPositionInBandLog = null;
-        _lastPositionFloatLog = null;
+        _lastShrinkOffset = -1;
         ResetStaticEdgeCaches();
         _cachedAppListRightEdge = -1;
         _lastAppListQueryTicks = 0;
@@ -192,11 +191,10 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         _lastAppListLeftQueryTicks = 0;
         IsTaskbarSpaceConstrained = false;
         AvailableSlotWidth = 0;
-        _lastFloatRect = Rectangle.Empty;
         Embed(overlayHwnd, overlaySize);
     }
 
-    public bool IsChildMode => IsEmbedded && !IsFallback;
+    public bool IsChildMode => IsEmbedded;
     public IntPtr ParentHwnd => _parentHwnd;
 
     /// <summary>
@@ -220,19 +218,21 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     internal static Func<bool>? IsWidgetsFeatureEnabledOverride { get; set; }
     internal static Func<int, int>? AppListLeftEdgeAutomationOverride { get; set; }
     internal static Func<int, int>? AppListRightEdgeAutomationOverride { get; set; }
+    internal static Func<int, int>? TrayLeftEdgeAutomationOverride { get; set; }
     internal static bool ThrowInAttachChildForTesting { get; set; }
     internal static bool ThrowInDumpTaskbarHierarchyForTesting { get; set; }
     internal static bool ThrowInTrayLeftEdgeForTesting { get; set; }
+    internal static bool ThrowInTrayLeftEdgeAutomationForTesting { get; set; }
     internal static bool ThrowInAppListLeftEdgeForTesting { get; set; }
     internal static bool ThrowInAppListRightEdgeForTesting { get; set; }
     internal static bool ThrowInIsWidgetsFeatureEnabledForTesting { get; set; }
     internal static bool ThrowInExplorerLookupForTesting { get; set; }
     internal static bool FailGetClientRectForTesting { get; set; }
-    internal static bool FailPositionFloatForTesting { get; set; }
     internal static bool ThrowInQueryWidgetsButtonEdgeForTesting { get; set; }
     internal static bool ThrowInQueryAppListLeftEdgeFromAutomationForTesting { get; set; }
     internal static bool ThrowInQueryAppListRightEdgeFromAutomationForTesting { get; set; }
     internal static bool ThrowInIsTaskbarCenteredForTesting { get; set; }
+    internal static bool ThrowInScanTaskbarForTesting { get; set; }
 
     internal static IntPtr SafeFindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow)
     {
@@ -241,12 +241,18 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         return NativeMethods.FindWindowEx(hwndParent, hwndChildAfter, lpszClass, lpszWindow);
     }
 
+    [ThreadStatic]
+    internal static IntPtr? CurrentTargetTrayWnd;
+
     /// <summary>Locates Shell_TrayWnd owned by explorer.exe (avoids grabbing a
     /// third-party toolbar window that reused the same class name).</summary>
     public static IntPtr FindExplorerTrayWnd()
     {
         if (ExplorerTrayWndOverride is not null)
             return ExplorerTrayWndOverride();
+
+        if (CurrentTargetTrayWnd.HasValue && CurrentTargetTrayWnd.Value != IntPtr.Zero)
+            return CurrentTargetTrayWnd.Value;
 
         IntPtr hwnd = IntPtr.Zero;
         while ((hwnd = SafeFindWindowEx(IntPtr.Zero, hwnd, "Shell_TrayWnd", null)) != IntPtr.Zero)
@@ -270,11 +276,57 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         return IntPtr.Zero;
     }
 
+    /// <summary>Locates all Shell_SecondaryTrayWnd windows owned by explorer.exe.</summary>
+    public static List<IntPtr> FindExplorerSecondaryTrayWnds()
+    {
+        if (ExplorerSecondaryTrayWndsOverride is not null)
+            return ExplorerSecondaryTrayWndsOverride();
+
+        var list = new List<IntPtr>();
+        IntPtr hwnd = IntPtr.Zero;
+        while ((hwnd = SafeFindWindowEx(IntPtr.Zero, hwnd, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
+        {
+            NativeMethods.GetWindowThreadProcessId(hwnd, out uint pid);
+            if (pid == 0) continue;
+            try
+            {
+                if (ThrowInExplorerLookupForTesting)
+                    throw new InvalidOperationException("Simulated explorer lookup error");
+
+                using var proc = Process.GetProcessById((int)pid);
+                if (proc.ProcessName.Equals("explorer", StringComparison.OrdinalIgnoreCase))
+                    list.Add(hwnd);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "Explorer process lookup race during secondary tray scan");
+            }
+        }
+        return list;
+    }
+
+    internal static Func<List<IntPtr>>? ExplorerSecondaryTrayWndsOverride { get; set; }
+
     private void RefreshTaskbarInfo()
     {
-        var data = new NativeMethods.APPBARDATA
+        if (TargetDisplay is not null && !TargetDisplay.IsPrimary && TargetDisplay.TaskbarHwnd != IntPtr.Zero)
         {
-            cbSize = (uint)Marshal.SizeOf<NativeMethods.APPBARDATA>(),
+            if (NativeMethods.GetWindowRect(TargetDisplay.TaskbarHwnd, out var r) && r.Width > 0 && r.Height > 0)
+            {
+                _taskbarRect = new Rectangle(r.Left, r.Top, r.Width, r.Height);
+                _taskbarEdge = NativeMethods.ABE_BOTTOM;
+                return;
+            }
+
+            var fallbackSecondary = CalculateFromWorkingArea(TargetDisplay.Bounds, TargetDisplay.WorkingArea);
+            _taskbarRect = fallbackSecondary.Rect;
+            _taskbarEdge = fallbackSecondary.Edge;
+            return;
+        }
+
+        var data = new NativeMethods.AppBarData
+        {
+            cbSize = (uint)Marshal.SizeOf<NativeMethods.AppBarData>(),
         };
         NativeMethods.SHAppBarMessage(NativeMethods.ABM_GETTASKBARPOS, ref data);
         _taskbarRect = new Rectangle(data.rc.Left, data.rc.Top, data.rc.Width, data.rc.Height);
@@ -366,53 +418,242 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         }
     }
 
-    private static int GetTrayLeftEdge()
+    private static int FindNativeTrayLeft(IntPtr tray, NativeMethods.Rect trayRect)
+    {
+        int minLeft = int.MaxValue;
+        IntPtr trayNotify = SafeFindWindowEx(tray, IntPtr.Zero, "TrayNotifyWnd", null);
+        if (trayNotify != IntPtr.Zero && NativeMethods.GetWindowRect(trayNotify, out var notifyRect) && notifyRect.Width > 0)
+        {
+            minLeft = Math.Min(minLeft, notifyRect.Left);
+        }
+
+        IntPtr clock = SafeFindWindowEx(tray, IntPtr.Zero, "TrayClockWClass", null);
+        if (clock == IntPtr.Zero)
+            clock = SafeFindWindowEx(tray, IntPtr.Zero, "ClockCompWidget", null);
+        if (clock != IntPtr.Zero && NativeMethods.GetWindowRect(clock, out var clockRect) && clockRect.Width > 0)
+        {
+            minLeft = Math.Min(minLeft, clockRect.Left);
+        }
+
+        IntPtr rebar = SafeFindWindowEx(tray, IntPtr.Zero, "ReBarWindow32", null);
+        int clusterLeft = minLeft != int.MaxValue ? minLeft : trayRect.Right;
+        minLeft = Math.Min(minLeft, FindAdjacentClusterLeft(tray, trayRect, clusterLeft, rebar, trayNotify, clock));
+
+        return Math.Min(minLeft, FindRightmostChildTrayLeft(tray, trayRect));
+    }
+
+    private static bool IsAdjacentTrayChild(IntPtr child, NativeMethods.Rect trayRect, int clusterLeft, IntPtr rebar, IntPtr trayNotify, IntPtr clock, out int childLeft)
+    {
+        childLeft = 0;
+        if (child == rebar || child == trayNotify || child == clock || !NativeMethods.IsWindowVisible(child))
+            return false;
+
+        if (IsAppOverlayWindow(child))
+            return false;
+
+        if (!NativeMethods.GetWindowRect(child, out var cr) || cr.Width <= 0 || cr.Height <= 0)
+            return false;
+
+        bool isHorizontallyAdjacent = cr.Right >= clusterLeft - 20 && cr.Left < clusterLeft;
+        bool isReasonableBounds = cr.Left >= trayRect.Left + (trayRect.Width / 3) && cr.Width < trayRect.Width * 0.45;
+
+        if (isHorizontallyAdjacent && isReasonableBounds)
+        {
+            childLeft = cr.Left;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static int FindAdjacentClusterLeft(IntPtr tray, NativeMethods.Rect trayRect, int initialClusterLeft, IntPtr rebar, IntPtr trayNotify, IntPtr clock)
+    {
+        int clusterLeft = initialClusterLeft;
+        bool foundAdjacent;
+        do
+        {
+            foundAdjacent = false;
+            IntPtr child = IntPtr.Zero;
+            while ((child = SafeFindWindowEx(tray, child, null, null)) != IntPtr.Zero)
+            {
+                if (IsAdjacentTrayChild(child, trayRect, clusterLeft, rebar, trayNotify, clock, out int childLeft))
+                {
+                    clusterLeft = childLeft;
+                    foundAdjacent = true;
+                }
+            }
+        } while (foundAdjacent);
+
+        return clusterLeft;
+    }
+
+    private static int FindSecondaryClockLeft(IntPtr tray)
+    {
+        IntPtr clock = SafeFindWindowEx(tray, IntPtr.Zero, "TrayClockWClass", null);
+        if (clock == IntPtr.Zero)
+            clock = SafeFindWindowEx(tray, IntPtr.Zero, "ClockCompWidget", null);
+        if (clock != IntPtr.Zero && !IsAppOverlayWindow(clock) && NativeMethods.GetWindowRect(clock, out var clockRect) && clockRect.Width > 0)
+        {
+            return clockRect.Left;
+        }
+        return -1;
+    }
+
+    internal static Func<IntPtr, bool>? IsSecondaryTrayWindowOverride { get; set; }
+
+    private static bool IsSecondaryTrayWindow(IntPtr tray)
+    {
+        if (IsSecondaryTrayWindowOverride is not null)
+            return IsSecondaryTrayWindowOverride(tray);
+        if (tray == IntPtr.Zero) return false;
+        var className = new char[256];
+        int len = NativeMethods.GetClassName(tray, className, className.Length);
+        if (len <= 0) return false;
+        string cls = new string(className, 0, len);
+        return cls.Equals("Shell_SecondaryTrayWnd", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private const string ClockAutomationId = "Clock";
+
+    private static int FindSecondaryClockById(AutomationElement trayElem, int midX)
+    {
+        string[] clockIds = ["ClockButton", "TimeButton", "TimeWidget", ClockAutomationId, "NotificationCenterButton"];
+        foreach (string id in clockIds)
+        {
+            var clockCond = new PropertyCondition(AutomationElement.AutomationIdProperty, id);
+            var elem = trayElem.FindFirst(TreeScope.Descendants, clockCond);
+            if (elem is not null)
+            {
+                var rect = elem.Current.BoundingRectangle;
+                if (!rect.IsEmpty && rect.Width > 0 && rect.Height > 0 && (int)rect.Left >= midX)
+                {
+                    return (int)rect.Left;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static int FindSecondaryClockByPosition(AutomationElement trayElem, int midX)
+    {
+        var buttons = trayElem.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+        int rightmostLeft = -1;
+        double maxRight = double.MinValue;
+        foreach (AutomationElement btn in buttons)
+        {
+            var r = btn.Current.BoundingRectangle;
+            if (IsClockButtonCandidate(r, midX, maxRight))
+            {
+                maxRight = r.Right;
+                rightmostLeft = (int)r.Left;
+            }
+        }
+        return rightmostLeft;
+    }
+
+    private static bool IsClockButtonCandidate(System.Windows.Rect r, int midX, double maxRight) =>
+        !r.IsEmpty && r.Width is > 20 and < 250 && r.Right > maxRight && (int)r.Left >= midX;
+
+    private static int QuerySecondaryClockFromAutomation(IntPtr tray, NativeMethods.Rect trayRect)
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (_trayAutomationCache.TryGetValue(tray, out var cached) && (now - cached.Ticks) < (Stopwatch.Frequency * 30))
+        {
+            return cached.Edge;
+        }
+
+        try
+        {
+            var task = Task.Run(() =>
+            {
+                try
+                {
+                    var trayElem = AutomationElement.FromHandle(tray);
+                    if (trayElem is null) return -1;
+
+                    int midX = trayRect.Left + (trayRect.Width / 2);
+                    int idClock = FindSecondaryClockById(trayElem, midX);
+                    if (idClock != -1) return idClock;
+
+                    return FindSecondaryClockByPosition(trayElem, midX);
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug(ex, "UIAutomation query for secondary clock worker failed");
+                    return -1;
+                }
+            });
+            task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+
+            if (task.Wait(TimeSpan.FromMilliseconds(250)))
+            {
+                int calculatedLeft = task.Result;
+                if (calculatedLeft != -1)
+                {
+                    _trayAutomationCache[tray] = (calculatedLeft, now);
+                    return calculatedLeft;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "UIAutomation query for secondary clock failed");
+        }
+
+        if (_trayAutomationCache.TryGetValue(tray, out var lastKnown) && lastKnown.Edge != -1)
+        {
+            return lastKnown.Edge;
+        }
+
+        return -1;
+    }
+
+    private static int ResolveSecondaryTrayLeftEdge(IntPtr tray, NativeMethods.Rect trayRect)
+    {
+        int secClock = FindSecondaryClockLeft(tray);
+        if (secClock != -1)
+        {
+            LogTrayEdgeChange(secClock, $"resolved secondary tray clock left={secClock}");
+            return secClock;
+        }
+
+        var scan = ScanTaskbar(tray, trayRect.Width, trayRect.Left);
+        if (scan.TrayLeft != -1)
+        {
+            LogTrayEdgeChange(scan.TrayLeft, $"batched UIAutomation secondary tray left={scan.TrayLeft}");
+            return scan.TrayLeft;
+        }
+
+        int secAutoClock = QuerySecondaryClockFromAutomation(tray, trayRect);
+        if (secAutoClock != -1)
+        {
+            LogTrayEdgeChange(secAutoClock, $"UIAutomation secondary clock left={secAutoClock}");
+            return secAutoClock;
+        }
+
+        // Dynamic taskbar edge detection: when a secondary taskbar does not contain a clock or tray,
+        // its right boundary is the true right edge of the taskbar window.
+        LogTrayEdgeChange(trayRect.Right, $"secondary taskbar has no right-docked elements; boundary is right={trayRect.Right}");
+        return trayRect.Right;
+    }
+
+    internal static int ResolveTrayLeftEdge(IntPtr tray, bool isSecondary)
     {
         try
         {
             if (ThrowInTrayLeftEdgeForTesting)
                 throw new InvalidOperationException("Simulated tray left edge error");
 
-            IntPtr tray = FindExplorerTrayWnd();
-            if (tray == IntPtr.Zero) return -1;
-
-            int minLeft = int.MaxValue;
-
-            // 1. TrayNotifyWnd exists on Win10 and most Win11 builds (order: icons | clock)
-            IntPtr trayNotify = SafeFindWindowEx(tray, IntPtr.Zero, "TrayNotifyWnd", null);
-            if (trayNotify != IntPtr.Zero && NativeMethods.GetWindowRect(trayNotify, out var notifyRect) && notifyRect.Width > 0)
+            if (tray == IntPtr.Zero || !NativeMethods.GetWindowRect(tray, out var trayRect) || trayRect.Width <= 0)
             {
-                minLeft = Math.Min(minLeft, notifyRect.Left);
+                LogTrayEdgeChange(-1, "no tray marker found, returning -1");
+                return -1;
             }
 
-            // 2. Win11: clock widget
-            IntPtr clock = SafeFindWindowEx(tray, IntPtr.Zero, "TrayClockWClass", null);
-            if (clock == IntPtr.Zero)
-                clock = SafeFindWindowEx(tray, IntPtr.Zero, "ClockCompWidget", null);
-            if (clock != IntPtr.Zero && NativeMethods.GetWindowRect(clock, out var clockRect) && clockRect.Width > 0)
-            {
-                minLeft = Math.Min(minLeft, clockRect.Left);
-            }
-
-            // 3. Win11: inspect any visible child windows on the right half of the taskbar
-            if (NativeMethods.GetWindowRect(tray, out var trayRect) && trayRect.Width > 0)
-            {
-                minLeft = Math.Min(minLeft, FindRightmostChildTrayLeft(tray, trayRect));
-
-                if (minLeft != int.MaxValue)
-                {
-                    LogTrayEdgeChange(minLeft, $"resolved tray left={minLeft}");
-                    return minLeft;
-                }
-
-                int estimatedTrayWidth = EstimateTrayWidth();
-                int fallbackEdge = trayRect.Right - estimatedTrayWidth;
-                LogTrayEdgeChange(fallbackEdge, $"fallback estimate from right={trayRect.Right}, width={estimatedTrayWidth}");
-                return fallbackEdge;
-            }
-
-            LogTrayEdgeChange(-1, "no tray marker found, returning -1");
-            return -1;
+            return isSecondary
+                ? ResolveSecondaryTrayLeftEdge(tray, trayRect)
+                : ResolvePrimaryTrayLeftEdge(tray, trayRect, isSecondary);
         }
         catch (Exception ex)
         {
@@ -421,7 +662,214 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         }
     }
 
-    private static int FindRightmostChildTrayLeft(IntPtr tray, NativeMethods.RECT trayRect)
+    private static int ResolvePrimaryTrayLeftEdge(IntPtr tray, NativeMethods.Rect trayRect, bool isSecondary)
+    {
+        int nativeSecClock = FindSecondaryClockLeft(tray);
+        if (nativeSecClock != -1 && FindNativeTrayLeft(tray, trayRect) == int.MaxValue)
+        {
+            LogTrayEdgeChange(nativeSecClock, $"resolved secondary tray clock left={nativeSecClock}");
+            return nativeSecClock;
+        }
+
+        if (TrayLeftEdgeAutomationOverride is not null)
+        {
+            int automatedLeft = TrayLeftEdgeAutomationOverride(trayRect.Width);
+            if (automatedLeft != -1)
+            {
+                LogTrayEdgeChange(automatedLeft, $"UIAutomation tray left={automatedLeft}");
+                return automatedLeft;
+            }
+        }
+
+        int minLeft = FindNativeTrayLeft(tray, trayRect);
+        if (minLeft != int.MaxValue)
+        {
+            LogTrayEdgeChange(minLeft, $"resolved tray left={minLeft}");
+            return minLeft;
+        }
+
+        var scan = ScanTaskbar(tray, trayRect.Width, trayRect.Left);
+        if (scan.TrayLeft != -1)
+        {
+            LogTrayEdgeChange(scan.TrayLeft, $"batched UIAutomation tray left={scan.TrayLeft}");
+            return scan.TrayLeft;
+        }
+
+        int fallbackLeft = QueryTrayLeftEdgeFromAutomation(tray, trayRect.Width);
+        if (fallbackLeft != -1)
+        {
+            LogTrayEdgeChange(fallbackLeft, $"UIAutomation tray left={fallbackLeft}");
+            return fallbackLeft;
+        }
+
+        if (_trayAutomationCache.TryGetValue(tray, out var cached) && cached.Edge != -1)
+        {
+            return cached.Edge;
+        }
+
+        int estimatedTrayWidth = ResolveTrayWidth(tray, isSecondary);
+        int fallbackEdge = trayRect.Right - estimatedTrayWidth;
+        LogTrayEdgeChange(fallbackEdge, $"fallback estimate from right={trayRect.Right}, width={estimatedTrayWidth}");
+        return fallbackEdge;
+    }
+
+    internal static int GetTrayLeftEdge()
+    {
+        IntPtr tray = CurrentTargetTrayWnd.HasValue && CurrentTargetTrayWnd.Value != IntPtr.Zero
+            ? CurrentTargetTrayWnd.Value
+            : FindExplorerTrayWnd();
+        return ResolveTrayLeftEdge(tray, IsSecondaryTrayWindow(tray));
+    }
+
+    private static int FindChevronLeft(AutomationElement trayElem, int midX)
+    {
+        var chevronCond = new PropertyCondition(AutomationElement.AutomationIdProperty, "NotificationChevron");
+        var chevron = trayElem.FindFirst(TreeScope.Descendants, chevronCond);
+        if (chevron is not null)
+        {
+            var cr = chevron.Current.BoundingRectangle;
+            if (!cr.IsEmpty && cr.Width > 0 && cr.Height > 0 && (int)cr.Left >= midX)
+            {
+                return (int)cr.Left;
+            }
+        }
+        return -1;
+    }
+
+    private static List<System.Windows.Rect> CollectCandidateAutomationRects(AutomationElement trayElem, int midX)
+    {
+        var candidateRects = new List<System.Windows.Rect>();
+        string[] targetIds =
+        [
+            "NotificationChevron",
+            "SystemPromotedNotificationArea",
+            "NotificationArea",
+            "SystemTrayFrameGrid",
+            "SystemTrayIcons",
+            "ControlCenterButton",
+            "ClockButton",
+            "NotificationCenterButton",
+            "TimeButton",
+            "TimeWidget",
+            ClockAutomationId
+        ];
+
+        foreach (string id in targetIds)
+        {
+            var cond = new PropertyCondition(AutomationElement.AutomationIdProperty, id);
+            var elem = trayElem.FindFirst(TreeScope.Descendants, cond);
+            if (elem is null) continue;
+
+            var rect = elem.Current.BoundingRectangle;
+            if (!rect.IsEmpty && rect.Width > 0 && rect.Height > 0 && (int)rect.Left >= midX)
+            {
+                candidateRects.Add(rect);
+            }
+        }
+        return candidateRects;
+    }
+
+    private static int QueryTrayLeftEdgeWorker(IntPtr tray, int taskbarWidth)
+    {
+        try
+        {
+            var trayElem = AutomationElement.FromHandle(tray);
+            if (trayElem is null) return -1;
+
+            int taskbarLeft = 0;
+            if (tray != IntPtr.Zero && NativeMethods.GetWindowRect(tray, out var r))
+            {
+                taskbarLeft = r.Left;
+            }
+
+            int midX = taskbarLeft + (taskbarWidth > 0 ? (taskbarWidth / 2) : 0);
+            int chevronLeft = FindChevronLeft(trayElem, midX);
+            if (chevronLeft != -1) return chevronLeft;
+
+            var candidateRects = CollectCandidateAutomationRects(trayElem, midX);
+            return CalculateTrayLeft(candidateRects, taskbarWidth, taskbarLeft);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "UIAutomation query for tray left edge worker failed");
+            return -1;
+        }
+    }
+
+    private static int QueryTrayLeftEdgeFromAutomation(IntPtr tray, int taskbarWidth)
+    {
+        if (ThrowInTrayLeftEdgeAutomationForTesting)
+            throw new InvalidOperationException("Simulated tray left edge automation error");
+
+        long now = Stopwatch.GetTimestamp();
+        if (_trayAutomationCache.TryGetValue(tray, out var cached) && (now - cached.Ticks) < (Stopwatch.Frequency * 30))
+        {
+            return cached.Edge;
+        }
+
+        try
+        {
+            var queryTask = Task.Run(() => QueryTrayLeftEdgeWorker(tray, taskbarWidth));
+            queryTask.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+
+            if (queryTask.Wait(TimeSpan.FromMilliseconds(150)))
+            {
+                int calculatedLeft = queryTask.Result;
+                if (calculatedLeft != -1)
+                {
+                    _trayAutomationCache[tray] = (calculatedLeft, now);
+                    return calculatedLeft;
+                }
+            }
+            else
+            {
+                Log.Debug("UIAutomation query for tray left edge timed out; avoiding explorer deadlock");
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "UIAutomation query for tray left edge failed");
+        }
+
+        if (_trayAutomationCache.TryGetValue(tray, out var lastKnown) && lastKnown.Edge != -1)
+        {
+            return lastKnown.Edge;
+        }
+
+        return -1;
+    }
+
+    internal static int CalculateTrayLeft(IEnumerable<System.Windows.Rect> rects, int taskbarWidth, int taskbarLeft = int.MinValue)
+    {
+        var list = rects as IList<System.Windows.Rect> ?? rects.ToList();
+        if (list.Count == 0) return -1;
+
+        int midX;
+        if (taskbarLeft != int.MinValue)
+        {
+            midX = taskbarLeft + (taskbarWidth > 0 ? taskbarWidth / 2 : 0);
+        }
+        else
+        {
+            double minCoord = list.Min(r => r.Left);
+            int halfWidth = taskbarWidth > 0 ? taskbarWidth / 2 : 0;
+            midX = minCoord < 0 && taskbarWidth > 0
+                ? (int)minCoord + halfWidth
+                : halfWidth;
+        }
+
+        int minLeft = int.MaxValue;
+        foreach (var cr in list)
+        {
+            if (!cr.IsEmpty && cr.Width > 0 && cr.Height > 0 && (int)cr.Left >= midX)
+            {
+                minLeft = Math.Min(minLeft, (int)cr.Left);
+            }
+        }
+        return minLeft == int.MaxValue ? -1 : minLeft;
+    }
+
+    private static int FindRightmostChildTrayLeft(IntPtr tray, NativeMethods.Rect trayRect)
     {
         int minLeft = int.MaxValue;
         int midX = trayRect.Left + trayRect.Width / 2;
@@ -429,15 +877,185 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         while ((child = SafeFindWindowEx(tray, child, null, null)) != IntPtr.Zero)
         {
             if (!NativeMethods.IsWindowVisible(child)) continue;
+            if (IsAppOverlayWindow(child)) continue;
             if (!NativeMethods.GetWindowRect(child, out var cr) || cr.Width <= 0) continue;
 
             // If docked on the right side and doesn't span the majority of the taskbar
-            if (cr.Right >= trayRect.Right - 50 && cr.Left > midX && cr.Width < trayRect.Width * 0.45)
+            if (cr.Right >= trayRect.Right - 50 && cr.Left >= midX && cr.Width < trayRect.Width * 0.45)
             {
                 minLeft = Math.Min(minLeft, cr.Left);
             }
         }
         return minLeft;
+    }
+
+    internal static TaskbarScanResult ScanTaskbar(IntPtr tray, int taskbarWidth, int taskbarLeft)
+    {
+        long now = Stopwatch.GetTimestamp();
+        if (_taskbarScanCache.TryGetValue(tray, out var cached) && (now - cached.Ticks) < (Stopwatch.Frequency * 30))
+        {
+            return cached;
+        }
+
+        if (ThrowInScanTaskbarForTesting)
+            throw new InvalidOperationException("Simulated taskbar scan error");
+
+        if (tray == IntPtr.Zero || !NativeMethods.GetWindowRect(tray, out var tr) || tr.Width <= 0)
+        {
+            return new TaskbarScanResult(-1, -1, -1, now);
+        }
+
+        try
+        {
+            var task = Task.Run(() => PerformTaskbarScanWorker(tray, tr, taskbarWidth, taskbarLeft));
+            task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+            if (task.Wait(TimeSpan.FromMilliseconds(500)))
+            {
+                var result = task.Result;
+                _taskbarScanCache[tray] = result;
+                return result;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Batched UIAutomation scan of taskbar failed");
+        }
+
+        if (_taskbarScanCache.TryGetValue(tray, out var lastKnown))
+        {
+            return lastKnown;
+        }
+
+        return new TaskbarScanResult(-1, -1, -1, now);
+    }
+
+    private static TaskbarScanResult PerformTaskbarScanWorker(IntPtr tray, NativeMethods.Rect tr, int taskbarWidth, int taskbarLeft)
+    {
+        long now = Stopwatch.GetTimestamp();
+        try
+        {
+            var cacheReq = new CacheRequest
+            {
+                AutomationElementMode = AutomationElementMode.None,
+                TreeScope = TreeScope.Descendants
+            };
+            cacheReq.Add(AutomationElement.ClassNameProperty);
+            cacheReq.Add(AutomationElement.AutomationIdProperty);
+            cacheReq.Add(AutomationElement.BoundingRectangleProperty);
+            cacheReq.Add(AutomationElement.IsOffscreenProperty);
+            cacheReq.Add(AutomationElement.ControlTypeProperty);
+
+            NativeMethods.GetWindowThreadProcessId(tray, out uint explorerPid);
+            var filter = explorerPid != 0
+                ? (Condition)new PropertyCondition(AutomationElement.ProcessIdProperty, (int)explorerPid)
+                : Condition.TrueCondition;
+
+            AutomationElement? root;
+            AutomationElementCollection? allElements = null;
+            using (cacheReq.Activate())
+            {
+                root = AutomationElement.FromHandle(tray);
+                if (root is not null)
+                {
+                    allElements = root.FindAll(TreeScope.Descendants, filter);
+                }
+            }
+
+            int tbw = tr.Width;
+            int midX = taskbarLeft + (taskbarWidth > 0 ? (taskbarWidth / 2) : 0);
+            int appsR = int.MinValue;
+            int appsL = int.MaxValue;
+            int trayL = int.MaxValue;
+            bool isSecondary = IsSecondaryTrayWindow(tray);
+
+            int nativeTray = FindNativeTrayLeft(tray, tr);
+            if (nativeTray != int.MaxValue)
+            {
+                trayL = nativeTray;
+            }
+
+            if (allElements is not null)
+            {
+                foreach (AutomationElement elem in allElements)
+                {
+                    ProcessCachedTaskbarElement(elem, tbw, midX, ref appsR, ref appsL, ref trayL);
+                }
+            }
+
+            int finalAppsR = appsR != int.MinValue ? appsR : -1;
+            int finalAppsL = appsL != int.MaxValue ? appsL : -1;
+            int finalTrayL;
+            if (trayL != int.MaxValue)
+            {
+                finalTrayL = trayL;
+            }
+            else
+            {
+                finalTrayL = isSecondary ? tr.Right : -1;
+            }
+
+            return new TaskbarScanResult(finalAppsR, finalAppsL, finalTrayL, now);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "UIAutomation perform taskbar scan worker failed");
+            return new TaskbarScanResult(-1, -1, -1, now);
+        }
+    }
+
+    private static void ProcessCachedTaskbarElement(AutomationElement elem, int tbw, int midX,
+        ref int appsR, ref int appsL, ref int trayL)
+    {
+        try
+        {
+            if (elem.Cached.IsOffscreen) return;
+            var r = elem.Cached.BoundingRectangle;
+            if (r.IsEmpty || r.Width <= 0 || r.Height <= 0 || r.Width >= tbw * 0.8) return;
+
+            string cls = elem.Cached.ClassName ?? string.Empty;
+            string id = elem.Cached.AutomationId ?? string.Empty;
+            var ctrlType = elem.Cached.ControlType;
+
+            bool isRightDocked = (int)r.Left >= midX && (IsRightDockedId(id) || cls.Contains("Tray", StringComparison.OrdinalIgnoreCase) || cls.Contains(ClockAutomationId, StringComparison.OrdinalIgnoreCase));
+            if (isRightDocked)
+            {
+                trayL = Math.Min(trayL, (int)r.Left);
+            }
+            else
+            {
+                bool isApp = cls.StartsWith("Taskbar", StringComparison.OrdinalIgnoreCase)
+                             || cls.StartsWith("Start", StringComparison.OrdinalIgnoreCase)
+                             || cls.StartsWith("Search", StringComparison.OrdinalIgnoreCase)
+                             || id.StartsWith("Task", StringComparison.OrdinalIgnoreCase)
+                             || id.StartsWith("App", StringComparison.OrdinalIgnoreCase)
+                             || (ctrlType == ControlType.Button && r.Width < (tbw * 0.4));
+
+                if (isApp && (trayL == int.MaxValue || (int)r.Right <= trayL))
+                {
+                    appsR = Math.Max(appsR, (int)r.Right);
+                    appsL = Math.Min(appsL, (int)r.Left);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to process cached taskbar automation element");
+        }
+    }
+
+    internal static bool IsRightDockedId(string id)
+    {
+        return id is "NotificationChevron"
+            or "SystemPromotedNotificationArea"
+            or "NotificationArea"
+            or "SystemTrayFrameGrid"
+            or "SystemTrayIcons"
+            or "ControlCenterButton"
+            or "ClockButton"
+            or "NotificationCenterButton"
+            or "TimeButton"
+            or "TimeWidget"
+            or ClockAutomationId;
     }
 
     // Reposition() runs on a 200ms timer; GetTrayLeftEdge() resolves the same value every
@@ -455,11 +1073,20 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     private static int _cachedLeftWidgetRightEdge = -1;
     private static int _cachedRightWidgetLeftEdge = -1;
     private static long _lastWidgetQueryTicks = 0;
+    private static long _lastWidgetNegativeQueryTicks = 0;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, (int Edge, long Ticks)> _trayAutomationCache = new();
+    internal sealed record TaskbarScanResult(int AppsRight, int AppsLeft, int TrayLeft, long Ticks);
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, TaskbarScanResult> _taskbarScanCache = new();
 
     private int _cachedAppListRightEdge = -1;
     private long _lastAppListQueryTicks = 0;
     private int _cachedAppListLeftEdge = -1;
     private long _lastAppListLeftQueryTicks = 0;
+
+    internal static void InvalidateCaches()
+    {
+        ResetStaticEdgeCaches();
+    }
 
     private static void ResetStaticEdgeCaches()
     {
@@ -468,6 +1095,10 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         _cachedLeftWidgetRightEdge = -1;
         _cachedRightWidgetLeftEdge = -1;
         _lastWidgetQueryTicks = 0;
+        _lastWidgetNegativeQueryTicks = 0;
+        _trayAutomationCache.Clear();
+        _taskbarScanCache.Clear();
+        ActiveOverlayHwnds.Clear();
     }
 
     private static void LogWidgetEdgeChange(int edge, string message)
@@ -477,13 +1108,70 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         Log.Debug($"Detected widget edge via {message}");
     }
 
+    private int QueryLegacyTaskBandRightEdge()
+    {
+        if (_taskBandHwnd == IntPtr.Zero || !NativeMethods.IsWindow(_taskBandHwnd))
+            return -1;
+
+        int buttonRight = QueryLegacyTaskBandButtonsRightEdge();
+        if (buttonRight > 0)
+        {
+            return buttonRight;
+        }
+
+        if (NativeMethods.GetWindowRect(_taskBandHwnd, out var bandRect) && bandRect.Width > 0)
+        {
+            return bandRect.Right;
+        }
+
+        return -1;
+    }
+
+    private int QueryLegacyTaskBandButtonsRightEdge()
+    {
+        try
+        {
+            var bandElem = AutomationElement.FromHandle(_taskBandHwnd);
+            if (bandElem is not null)
+            {
+                int maxBtn = FindMaxButtonRight(bandElem);
+                if (maxBtn != -1 && maxBtn != int.MinValue)
+                {
+                    return maxBtn;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to query taskband button edge via UIAutomation");
+        }
+
+        return -1;
+    }
+
+    private int ResolveDynamicAppListRightEdge()
+    {
+        if (AppListRightEdgeAutomationOverride is not null)
+        {
+            return AppListRightEdgeAutomationOverride(_taskbarRect.Width);
+        }
+
+        var scan = ScanTaskbar(GetTargetTrayWnd(), _taskbarRect.Width, _taskbarRect.Left);
+        if (scan.AppsRight != -1)
+        {
+            return scan.AppsRight;
+        }
+
+        return QueryAppListRightEdgeFromAutomationForTray(GetTargetTrayWnd(), _taskbarRect.Width);
+    }
+
     private int GetAppListRightEdge()
     {
         if (AppListRightEdgeOverride is not null)
             return AppListRightEdgeOverride();
 
         long now = Stopwatch.GetTimestamp();
-        if (_cachedAppListRightEdge >= 0 && (now - _lastAppListQueryTicks) < (Stopwatch.Frequency * 2))
+        if (_cachedAppListRightEdge != -1 && (now - _lastAppListQueryTicks) < (Stopwatch.Frequency * 30))
         {
             return _cachedAppListRightEdge;
         }
@@ -493,19 +1181,16 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             if (ThrowInAppListRightEdgeForTesting)
                 throw new InvalidOperationException("Simulated app list right edge error");
 
-            // If legacy taskband is present, use its actual bounding rectangle
-            if (_taskBandHwnd != IntPtr.Zero && NativeMethods.IsWindow(_taskBandHwnd)
-                && NativeMethods.GetWindowRect(_taskBandHwnd, out var bandRect) && bandRect.Width > 0)
+            int legacyRight = QueryLegacyTaskBandRightEdge();
+            if (legacyRight > 0)
             {
-                _cachedAppListRightEdge = bandRect.Right;
+                _cachedAppListRightEdge = legacyRight;
                 _lastAppListQueryTicks = now;
-                return bandRect.Right;
+                return legacyRight;
             }
 
-            int automatedRight = AppListRightEdgeAutomationOverride is not null
-                ? AppListRightEdgeAutomationOverride(_taskbarRect.Width)
-                : QueryAppListRightEdgeFromAutomation(_taskbarRect.Width);
-            if (automatedRight > 0)
+            int automatedRight = ResolveDynamicAppListRightEdge();
+            if (automatedRight != -1 && automatedRight != int.MinValue)
             {
                 _cachedAppListRightEdge = automatedRight;
                 _lastAppListQueryTicks = now;
@@ -517,39 +1202,89 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             Log.Debug(ex, "Failed to determine app list right edge via UIAutomation");
         }
 
-        int fallback = _taskbarRect.Left + WindowHelpers.Scale(360, 1f);
+        if (_cachedAppListRightEdge > 0)
+        {
+            return _cachedAppListRightEdge;
+        }
+
+        int fallback = !IsTaskbarCentered()
+            ? _taskbarRect.Left + (_taskbarRect.Width / 3)
+            : _taskbarRect.Left + (_taskbarRect.Width / 2);
         _cachedAppListRightEdge = fallback;
-        _lastAppListQueryTicks = now;
+        _lastAppListQueryTicks = now - (Stopwatch.Frequency * 28);
         return fallback;
     }
 
-    private static int QueryAppListRightEdgeFromAutomation(int taskbarWidth)
+    private static int TryResolveAppListRightEdge(AutomationElement listElem, int taskbarWidth)
     {
-        IntPtr tray = FindExplorerTrayWnd();
-        if (tray == IntPtr.Zero) return -1;
+        int maxChildRight = FindMaxButtonRight(listElem);
+        if (maxChildRight != -1 && maxChildRight != int.MinValue) return maxChildRight;
 
-        if (ThrowInQueryAppListRightEdgeFromAutomationForTesting)
-            throw new InvalidOperationException("Simulated app list right edge automation error");
+        var rect = listElem.Current.BoundingRectangle;
+        int maxAllowed = taskbarWidth > 0 ? (int)(taskbarWidth * 0.75) : 1400;
+        if (!rect.IsEmpty && rect.Width > 0 && rect.Width < maxAllowed)
+        {
+            return (int)rect.Right;
+        }
 
-        var trayElem = AutomationElement.FromHandle(tray);
-        if (trayElem is null) return -1;
+        return -1;
+    }
 
-        string[] targetIds = ["TaskbarItemsContainer", "TaskList"];
+    private static int SearchAppListRightEdge(AutomationElement trayElem, int taskbarWidth)
+    {
+        string[] targetIds = ["TaskList", "TaskbarItemsContainer"];
         foreach (string id in targetIds)
         {
             var cond = new PropertyCondition(AutomationElement.AutomationIdProperty, id);
             var listElem = trayElem.FindFirst(TreeScope.Descendants, cond);
             if (listElem is null) continue;
 
-            int maxChildRight = FindMaxButtonRight(listElem);
-            if (maxChildRight > 0) return maxChildRight;
+            int edge = TryResolveAppListRightEdge(listElem, taskbarWidth);
+            if (edge != -1 && edge != int.MinValue) return edge;
+        }
+        return -1;
+    }
 
-            var rect = listElem.Current.BoundingRectangle;
-            int maxAllowed = taskbarWidth > 0 ? (int)(taskbarWidth * 0.75) : 1400;
-            if (!rect.IsEmpty && rect.Width > 0 && rect.Width < maxAllowed)
+    internal static int QueryAppListRightEdgeFromAutomation(int taskbarWidth)
+    {
+        IntPtr tray = CurrentTargetTrayWnd.HasValue && CurrentTargetTrayWnd.Value != IntPtr.Zero
+            ? CurrentTargetTrayWnd.Value
+            : FindExplorerTrayWnd();
+        return QueryAppListRightEdgeFromAutomationForTray(tray, taskbarWidth);
+    }
+
+    private static int QueryAppListRightEdgeFromAutomationForTray(IntPtr tray, int taskbarWidth)
+    {
+        if (tray == IntPtr.Zero) return -1;
+
+        try
+        {
+            if (ThrowInQueryAppListRightEdgeFromAutomationForTesting)
+                throw new InvalidOperationException("Simulated app list right edge automation error");
+
+            var task = Task.Run(() =>
             {
-                return (int)rect.Right;
+                try
+                {
+                    var trayElem = AutomationElement.FromHandle(tray);
+                    return trayElem is not null ? SearchAppListRightEdge(trayElem, taskbarWidth) : -1;
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug(ex, "UIAutomation query for AppListRightEdge worker failed");
+                    return -1;
+                }
+            });
+            task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+
+            if (task.Wait(TimeSpan.FromMilliseconds(1500)))
+            {
+                return task.Result;
             }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "UIAutomation query for AppListRightEdge failed");
         }
 
         return -1;
@@ -558,6 +1293,10 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     private static int FindMaxButtonRight(AutomationElement listElem)
     {
         var children = listElem.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+        if (children is null || children.Count == 0)
+        {
+            children = listElem.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+        }
         if (children is null || children.Count == 0) return -1;
         var rects = new List<System.Windows.Rect>(children.Count);
         foreach (AutomationElement child in children)
@@ -567,7 +1306,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
 
     internal static int CalculateMaxButtonRight(IEnumerable<System.Windows.Rect> rects)
     {
-        int maxChildRight = -1;
+        int maxChildRight = int.MinValue;
         foreach (var cr in rects)
         {
             if (!cr.IsEmpty && cr.Width > 0)
@@ -575,7 +1314,33 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
                 maxChildRight = Math.Max(maxChildRight, (int)cr.Right);
             }
         }
-        return maxChildRight;
+        return maxChildRight == int.MinValue ? -1 : maxChildRight;
+    }
+
+    private int QueryLegacyTaskBandLeftEdge()
+    {
+        if (_taskBandHwnd != IntPtr.Zero && NativeMethods.IsWindow(_taskBandHwnd)
+            && NativeMethods.GetWindowRect(_taskBandHwnd, out var bandRect) && bandRect.Width > 0)
+        {
+            return bandRect.Left;
+        }
+        return -1;
+    }
+
+    private int ResolveDynamicAppListLeftEdge()
+    {
+        if (AppListLeftEdgeAutomationOverride is not null)
+        {
+            return AppListLeftEdgeAutomationOverride(_taskbarRect.Width);
+        }
+
+        var scan = ScanTaskbar(GetTargetTrayWnd(), _taskbarRect.Width, _taskbarRect.Left);
+        if (scan.AppsLeft != -1)
+        {
+            return scan.AppsLeft;
+        }
+
+        return QueryAppListLeftEdgeFromAutomationForTray(GetTargetTrayWnd());
     }
 
     private int GetAppListLeftEdge()
@@ -584,7 +1349,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             return AppListLeftEdgeOverride();
 
         long now = Stopwatch.GetTimestamp();
-        if (_cachedAppListLeftEdge >= 0 && (now - _lastAppListLeftQueryTicks) < (Stopwatch.Frequency * 2))
+        if (_cachedAppListLeftEdge != -1 && (now - _lastAppListLeftQueryTicks) < (Stopwatch.Frequency * 30))
         {
             return _cachedAppListLeftEdge;
         }
@@ -594,18 +1359,16 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             if (ThrowInAppListLeftEdgeForTesting)
                 throw new InvalidOperationException("Simulated app list left edge error");
 
-            if (_taskBandHwnd != IntPtr.Zero && NativeMethods.IsWindow(_taskBandHwnd)
-                && NativeMethods.GetWindowRect(_taskBandHwnd, out var bandRect) && bandRect.Width > 0)
+            int legacyLeft = QueryLegacyTaskBandLeftEdge();
+            if (legacyLeft >= 0)
             {
-                _cachedAppListLeftEdge = bandRect.Left;
+                _cachedAppListLeftEdge = legacyLeft;
                 _lastAppListLeftQueryTicks = now;
-                return bandRect.Left;
+                return legacyLeft;
             }
 
-            int automatedLeft = AppListLeftEdgeAutomationOverride is not null
-                ? AppListLeftEdgeAutomationOverride(_taskbarRect.Width)
-                : QueryAppListLeftEdgeFromAutomation();
-            if (automatedLeft > 0)
+            int automatedLeft = ResolveDynamicAppListLeftEdge();
+            if (automatedLeft != -1 && automatedLeft != int.MaxValue)
             {
                 _cachedAppListLeftEdge = automatedLeft;
                 _lastAppListLeftQueryTicks = now;
@@ -617,26 +1380,37 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             Log.Debug(ex, "Failed to determine app list left edge via UIAutomation");
         }
 
-        int fallback = _taskbarRect.Width > 0
-            ? _taskbarRect.Left + (int)(_taskbarRect.Width * 0.35)
-            : 600;
+        if (_cachedAppListLeftEdge > 0)
+        {
+            return _cachedAppListLeftEdge;
+        }
+
+        int fallback = !IsTaskbarCentered()
+            ? _taskbarRect.Left
+            : _taskbarRect.Left + (_taskbarRect.Width / 4);
         _cachedAppListLeftEdge = fallback;
-        _lastAppListLeftQueryTicks = now;
+        _lastAppListLeftQueryTicks = now - (Stopwatch.Frequency * 28);
         return fallback;
     }
 
-    private static int QueryAppListLeftEdgeFromAutomation()
+    private static int FindStartButtonLeft(AutomationElement trayElem)
     {
-        IntPtr tray = FindExplorerTrayWnd();
-        if (tray == IntPtr.Zero) return -1;
+        var startCond = new PropertyCondition(AutomationElement.AutomationIdProperty, "StartButton");
+        var startBtn = trayElem.FindFirst(TreeScope.Descendants, startCond);
+        if (startBtn is not null)
+        {
+            var sr = startBtn.Current.BoundingRectangle;
+            if (!sr.IsEmpty && sr.Width > 0)
+            {
+                return (int)sr.Left;
+            }
+        }
+        return -1;
+    }
 
-        if (ThrowInQueryAppListLeftEdgeFromAutomationForTesting)
-            throw new InvalidOperationException("Simulated app list left edge automation error");
-
-        var trayElem = AutomationElement.FromHandle(tray);
-        if (trayElem is null) return -1;
-
-        string[] targetIds = ["TaskbarItemsContainer", "TaskList"];
+    private static int FindContainerLeftEdge(AutomationElement trayElem)
+    {
+        string[] targetIds = ["TaskList", "TaskbarItemsContainer"];
         foreach (string id in targetIds)
         {
             var cond = new PropertyCondition(AutomationElement.AutomationIdProperty, id);
@@ -644,13 +1418,64 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             if (listElem is null) continue;
 
             int minChildLeft = FindMinButtonLeft(listElem);
-            if (minChildLeft > 0) return minChildLeft;
+            if (minChildLeft != -1 && minChildLeft != int.MaxValue) return minChildLeft;
 
             var rect = listElem.Current.BoundingRectangle;
             if (!rect.IsEmpty && rect.Width > 0)
             {
                 return (int)rect.Left;
             }
+        }
+        return -1;
+    }
+
+    private static int QueryAppListLeftEdgeWorker(IntPtr tray)
+    {
+        try
+        {
+            var trayElem = AutomationElement.FromHandle(tray);
+            if (trayElem is null) return -1;
+
+            int startLeft = FindStartButtonLeft(trayElem);
+            if (startLeft != -1) return startLeft;
+
+            return FindContainerLeftEdge(trayElem);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "UIAutomation query for AppListLeftEdge worker failed");
+            return -1;
+        }
+    }
+
+    internal static int QueryAppListLeftEdgeFromAutomation()
+    {
+        IntPtr tray = CurrentTargetTrayWnd.HasValue && CurrentTargetTrayWnd.Value != IntPtr.Zero
+            ? CurrentTargetTrayWnd.Value
+            : FindExplorerTrayWnd();
+        return QueryAppListLeftEdgeFromAutomationForTray(tray);
+    }
+
+    private static int QueryAppListLeftEdgeFromAutomationForTray(IntPtr tray)
+    {
+        if (tray == IntPtr.Zero) return -1;
+
+        if (ThrowInQueryAppListLeftEdgeFromAutomationForTesting)
+            throw new InvalidOperationException("Simulated app list left edge automation error");
+
+        try
+        {
+            var task = Task.Run(() => QueryAppListLeftEdgeWorker(tray));
+            task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+
+            if (task.Wait(TimeSpan.FromMilliseconds(1500)))
+            {
+                return task.Result;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "UIAutomation query for AppListLeftEdge failed");
         }
 
         return -1;
@@ -659,6 +1484,10 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     private static int FindMinButtonLeft(AutomationElement listElem)
     {
         var children = listElem.FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+        if (children is null || children.Count == 0)
+        {
+            children = listElem.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button));
+        }
         if (children is null || children.Count == 0) return -1;
         var rects = new List<System.Windows.Rect>(children.Count);
         foreach (AutomationElement child in children)
@@ -681,6 +1510,13 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
 
     private void UpdateWidgetsEdges()
     {
+        if (IsSecondaryTaskbar)
+        {
+            _leftWidgetRightEdge = -1;
+            _rightWidgetLeftEdge = -1;
+            return;
+        }
+
         if (LeftWidgetRightEdgeOverride is not null)
         {
             _leftWidgetRightEdge = LeftWidgetRightEdgeOverride();
@@ -736,22 +1572,27 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
 
     private int GetRightSideBoundary()
     {
+        if (IsSecondaryTaskbar)
+        {
+            return _trayLeftEdge;
+        }
+
         if (RightWidgetLeftEdgeOverride is not null)
         {
             int r = RightWidgetLeftEdgeOverride();
-            if (r > 0 && _trayLeftEdge > 0) return Math.Min(_trayLeftEdge, r);
-            if (r > 0) return r;
+            if (r != -1 && _trayLeftEdge != -1) return Math.Min(_trayLeftEdge, r);
+            if (r != -1) return r;
         }
 
-        if (_rightWidgetLeftEdge > 0 && _trayLeftEdge > 0)
+        if (_rightWidgetLeftEdge != -1 && _trayLeftEdge != -1)
         {
             return Math.Min(_trayLeftEdge, _rightWidgetLeftEdge);
         }
 
-        if (_rightWidgetLeftEdge > 0)
+        if (_rightWidgetLeftEdge != -1)
             return _rightWidgetLeftEdge;
 
-        if (_trayLeftEdge > 0)
+        if (_trayLeftEdge != -1)
             return _trayLeftEdge;
 
         return -1;
@@ -781,12 +1622,37 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         }
     }
 
+    private static (int leftRightEdge, int rightLeftEdge) FindWidgetEdgesWorker(IntPtr tray, int taskbarWidth, long now)
+    {
+        try
+        {
+            var trayElem = AutomationElement.FromHandle(tray);
+            if (trayElem is null) return (-1, -1);
+
+            var cond = new PropertyCondition(AutomationElement.AutomationIdProperty, "WidgetsButton");
+            var widgetBtn = trayElem.FindFirst(TreeScope.Descendants, cond);
+            if (widgetBtn is null) return (-1, -1);
+
+            return ParseWidgetBoundingBox(widgetBtn, taskbarWidth, now);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "UIAutomation query for WidgetsButton worker failed");
+            return (-1, -1);
+        }
+    }
+
     private static (int leftRightEdge, int rightLeftEdge) QueryWidgetsButtonEdge(IntPtr tray, int taskbarWidth)
     {
         long now = Stopwatch.GetTimestamp();
-        if ((_cachedLeftWidgetRightEdge >= 0 || _cachedRightWidgetLeftEdge >= 0) && (now - _lastWidgetQueryTicks) < (Stopwatch.Frequency * 2))
+        if ((_cachedLeftWidgetRightEdge >= 0 || _cachedRightWidgetLeftEdge >= 0) && (now - _lastWidgetQueryTicks) < (Stopwatch.Frequency * 30))
         {
             return (_cachedLeftWidgetRightEdge, _cachedRightWidgetLeftEdge);
+        }
+
+        if (_lastWidgetNegativeQueryTicks > 0 && (now - _lastWidgetNegativeQueryTicks) < (Stopwatch.Frequency * 30))
+        {
+            return (-1, -1);
         }
 
         try
@@ -794,19 +1660,14 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             if (ThrowInQueryWidgetsButtonEdgeForTesting)
                 throw new InvalidOperationException("Simulated query widgets button error");
 
-            var trayElem = AutomationElement.FromHandle(tray);
-            if (trayElem is not null)
+            var task = Task.Run(() => FindWidgetEdgesWorker(tray, taskbarWidth, now));
+            task.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+
+            if (task.Wait(TimeSpan.FromMilliseconds(250)))
             {
-                var cond = new PropertyCondition(AutomationElement.AutomationIdProperty, "WidgetsButton");
-                var widgetBtn = trayElem.FindFirst(TreeScope.Descendants, cond);
-                if (widgetBtn is not null)
-                {
-                    var result = ParseWidgetBoundingBox(widgetBtn, taskbarWidth, now);
-                    if (result != (-1, -1))
-                    {
-                        return result;
-                    }
-                }
+                var res = task.Result;
+                if (res != (-1, -1))
+                    return res;
             }
         }
         catch (Exception ex)
@@ -817,6 +1678,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         _cachedLeftWidgetRightEdge = -1;
         _cachedRightWidgetLeftEdge = -1;
         _lastWidgetQueryTicks = now;
+        _lastWidgetNegativeQueryTicks = now;
         return (-1, -1);
     }
 
@@ -832,6 +1694,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             return (-1, -1);
         }
 
+        _lastWidgetNegativeQueryTicks = 0;
         int midX = taskbarWidth > 0 ? (taskbarWidth / 2) : 960;
         if (rect.Left < midX)
         {
@@ -903,11 +1766,19 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
                 return true;
 
             // Only if DesktopWindowContentBridge is absent AND ReBarWindow32 is present
-            // is a legacy Win10 taskbar replacement (e.g. ExplorerPatcher) active.
-            if (SafeFindWindowEx(tray, IntPtr.Zero, "ReBarWindow32", null) != IntPtr.Zero)
+            // AND an actual taskband window exists inside it is a legacy taskbar active
+            IntPtr rebar = SafeFindWindowEx(tray, IntPtr.Zero, "ReBarWindow32", null);
+            if (rebar != IntPtr.Zero)
             {
-                Log.Info("ReBarWindow32 detected without DesktopWindowContentBridge (ExplorerPatcher / legacy taskbar replacement active)");
-                return false;
+                IntPtr taskBand = SafeFindWindowEx(rebar, IntPtr.Zero, "MSTaskSwWClass", null);
+                if (taskBand == IntPtr.Zero)
+                    taskBand = SafeFindWindowEx(rebar, IntPtr.Zero, "MSTaskListWClass", null);
+
+                if (taskBand != IntPtr.Zero && NativeMethods.IsWindow(taskBand))
+                {
+                    Log.Debug("ReBarWindow32 and taskband detected without DesktopWindowContentBridge (ExplorerPatcher / legacy taskbar replacement active)");
+                    return false;
+                }
             }
         }
 
@@ -921,7 +1792,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             if (ThrowInAttachChildForTesting)
                 throw new InvalidOperationException("Simulated attach child error");
 
-            var tray = FindExplorerTrayWnd();
+            var tray = GetTargetTrayWnd();
             if (tray == IntPtr.Zero) return false;
 
             _isWin11 = IsWindows11Taskbar();
@@ -930,7 +1801,17 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             SaveOriginalTaskBandRect();
             ConfigureOverlayWindowStyles(overlayHwnd);
 
-            NativeMethods.SetParent(overlayHwnd, _parentHwnd);
+            IntPtr prevParent = NativeMethods.SetParent(overlayHwnd, _parentHwnd);
+            if (prevParent == IntPtr.Zero)
+            {
+                int err = Marshal.GetLastWin32Error();
+                Log.Debug($"SetParent to taskbar (0x{_parentHwnd:X}) failed with Win32 error {err}; falling back to owned window on taskbar");
+                int s = NativeMethods.GetWindowLong(overlayHwnd, NativeMethods.GWL_STYLE);
+                s &= ~NativeMethods.WS_CHILD;
+                s |= NativeMethods.WS_POPUP;
+                NativeMethods.SetWindowLong(overlayHwnd, NativeMethods.GWL_STYLE, s);
+                NativeMethods.SetWindowLongPtr(overlayHwnd, NativeMethods.GWLP_HWNDPARENT, _parentHwnd);
+            }
 
             RestoreOverlayLayeredStyle(overlayHwnd);
             ApplyLayeredAttributes(overlayHwnd);
@@ -943,7 +1824,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         }
         catch (Exception ex)
         {
-            Log.Error(ex, "Failed to attach overlay window to taskbar; switching to floating window fallback");
+            Log.Error(ex, "Failed to attach overlay window to taskbar");
             return false;
         }
     }
@@ -1035,19 +1916,28 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
 
         NativeMethods.GetWindowRect(_taskBandHwnd, out var cur);
         int gap = WindowHelpers.Scale(4, 1f);
-        int overlayW = overlaySize.Width + gap;
-        int newBandW = Math.Max(cur.Width - overlayW, 50);
+        int overlayW = overlaySize.Width + gap + Math.Max(0, _cfg.Overlay.PlacementOffset);
+
+        int clientOriLeft = 0;
+        if (_parentHwnd != IntPtr.Zero && NativeMethods.GetWindowRect(_parentHwnd, out var parentRect))
+        {
+            clientOriLeft = Math.Max(0, _taskBandOri.Left - parentRect.Left);
+        }
+
+        int appsRight = ResolveClientAppsRight(clientOriLeft + 50);
+        int minButtonsWidth = Math.Max(50, appsRight - clientOriLeft);
+        int newBandW = Math.Max(cur.Width - overlayW, minButtonsWidth);
 
         if (_cfg.Overlay.Placement == "left")
         {
             NativeMethods.MoveWindow(_taskBandHwnd,
-                _taskBandOri.Left + overlayW, 0,
+                clientOriLeft + overlayW, 0,
                 newBandW, cur.Height, true);
         }
         else
         {
             NativeMethods.MoveWindow(_taskBandHwnd,
-                _taskBandOri.Left, 0,
+                clientOriLeft, 0,
                 newBandW, cur.Height, true);
         }
     }
@@ -1102,6 +1992,7 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
 
     private bool PositionInBand(IntPtr overlayHwnd, Size sz)
     {
+        _currentOverlayHwnd = overlayHwnd;
         if (!ValidateBandWindows(overlayHwnd))
         {
             return false;
@@ -1114,85 +2005,243 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
             return false;
         }
 
-        int x = ComputeBandX(parentRect, sz);
-        x = Math.Max(x, 0);
-        if (x + sz.Width > parentRect.Width)
-            x = Math.Max(parentRect.Width - sz.Width, 0);
-
-        int y = Math.Max(0, (parentRect.Height - sz.Height) / 2);
-
-        string positionLog = $"Positioned overlay in taskbar band ({sz.Width}x{sz.Height} at {x},{y}, offset {_cfg.Overlay.PlacementOffset}, placement '{_cfg.Overlay.Placement}')";
-        if (positionLog != _lastPositionInBandLog)
-        {
-            _lastPositionInBandLog = positionLog;
-            Log.Debug(positionLog);
-        }
-
+        var (targetX, targetY, zOrder) = ResolveBandPlacement(overlayHwnd, parentRect, sz);
         bool success = NativeMethods.SetWindowPos(
-            overlayHwnd, NativeMethods.HWND_TOP,
-            x, y, sz.Width, sz.Height,
+            overlayHwnd, zOrder,
+            targetX, targetY, sz.Width, sz.Height,
             NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW);
         if (!success)
         {
-            int err = Marshal.GetLastWin32Error();
-            if (err is 87 or 1400)
-            {
-                Log.Debug($"SetWindowPos returned transient error {err} during band positioning at ({x}, {y}) (taskbar transition in progress).");
-                State = OverlayDeploymentState.Recovering;
-            }
-            else
-            {
-                Log.Error($"SetWindowPos failed with Win32 error {err} during band positioning at ({x}, {y}).");
-                State = OverlayDeploymentState.Failed;
-            }
+            HandleSetWindowPosFailure(targetX, targetY);
             return false;
         }
 
-        byte alpha = (byte)(_cfg.Overlay.Opacity * 255 / 100);
-        uint flags = NativeMethods.LWA_ALPHA;
-        int crKey = 0;
-        if (!KeyColor.IsEmpty)
-        {
-            flags |= NativeMethods.LWA_COLORKEY;
-            crKey = KeyColor.R | (KeyColor.G << 8) | (KeyColor.B << 16);
-        }
-        NativeMethods.SetLayeredWindowAttributes(
-            overlayHwnd, crKey, alpha, flags);
-
+        ApplyLayeredAttributes(overlayHwnd);
         return true;
     }
 
-    private int ComputeBandX(NativeMethods.RECT parentRect, Size sz)
+    private (int TargetX, int TargetY, IntPtr ZOrder) ResolveBandPlacement(IntPtr overlayHwnd, NativeMethods.Rect parentRect, Size sz)
     {
-        if (!_isWin11 && _taskBandHwnd != IntPtr.Zero && NativeMethods.IsWindow(_taskBandHwnd))
+        int x = ComputeBandX(parentRect, sz);
+        x = Math.Max(x, 0);
+        if (x + sz.Width > parentRect.Width)
         {
-            NativeMethods.GetWindowRect(_taskBandHwnd, out var bandRect);
-            var bandPt = new NativeMethods.POINT { X = bandRect.Left, Y = bandRect.Top };
-            NativeMethods.ScreenToClient(_parentHwnd, ref bandPt);
-
-            if (_cfg.Overlay.Placement == "left")
-            {
-                return Math.Max(bandPt.X - sz.Width, 0);
-            }
-
-            int bandEnd = bandPt.X + bandRect.Width;
-            int rightBound = _trayLeftEdge > 0 ? _trayLeftEdge : parentRect.Width;
-            return Math.Max(Math.Min(bandEnd, rightBound - sz.Width), 0);
+            x = Math.Max(parentRect.Width - sz.Width, 0);
         }
 
+        int y = Math.Max(0, (parentRect.Height - sz.Height) / 2);
+
+        if (_lastPositionedX == int.MinValue || Math.Abs(x - _lastPositionedX) > 2 || sz.Width != _lastPositionedWidth)
+        {
+            _lastPositionedX = x;
+            _lastPositionedWidth = sz.Width;
+            Log.Debug($"Taskbar overlay positioned at x={x}, y={y}, width={sz.Width} (slot={AvailableSlotWidth}px, constrained={IsTaskbarSpaceConstrained})");
+        }
+
+        int targetX = x;
+        int targetY = y;
+        IntPtr actualParent = NativeMethods.GetParent(overlayHwnd);
+        bool isActualChild = actualParent == _parentHwnd && _parentHwnd != IntPtr.Zero;
+        if (!isActualChild && _parentHwnd != IntPtr.Zero)
+        {
+            var pt = new NativeMethods.Point { X = x, Y = y };
+            NativeMethods.ClientToScreen(_parentHwnd, ref pt);
+            targetX = pt.X;
+            targetY = pt.Y;
+        }
+
+        IntPtr zOrder = isActualChild ? NativeMethods.HWND_TOP : NativeMethods.HWND_TOPMOST;
+        return (targetX, targetY, zOrder);
+    }
+
+    private void HandleSetWindowPosFailure(int targetX, int targetY)
+    {
+        int err = Marshal.GetLastWin32Error();
+        if (err is 87 or 1400)
+        {
+            Log.Debug($"SetWindowPos returned transient error {err} during band positioning at ({targetX}, {targetY}) (taskbar transition in progress).");
+            State = OverlayDeploymentState.Recovering;
+        }
+        else
+        {
+            Log.Error($"SetWindowPos failed with Win32 error {err} during band positioning at ({targetX}, {targetY}).");
+            State = OverlayDeploymentState.Failed;
+        }
+    }
+
+    private int CalculateRightSlotWidth(NativeMethods.Rect parentRect, int offset)
+    {
         int rightBoundary = GetRightSideBoundary();
         int clientRightBoundary;
-        if (rightBoundary > 0)
+        if (rightBoundary != int.MinValue && rightBoundary != -1)
         {
-            var pt = new NativeMethods.POINT { X = rightBoundary, Y = 0 };
+            var pt = new NativeMethods.Point { X = rightBoundary, Y = 0 };
             NativeMethods.ScreenToClient(_parentHwnd, ref pt);
             clientRightBoundary = pt.X;
         }
         else
         {
-            clientRightBoundary = parentRect.Width - EstimateTrayWidth();
+            clientRightBoundary = parentRect.Width - ResolveTrayWidth(GetTargetTrayWnd(), IsSecondaryTaskbar);
+        }
+        int appRight = GetAppListRightEdge();
+        var appPt = new NativeMethods.Point { X = appRight, Y = 0 };
+        NativeMethods.ScreenToClient(_parentHwnd, ref appPt);
+        int clientAppRight = Math.Max(0, appPt.X);
+        return Math.Max(0, clientRightBoundary - clientAppRight - (2 * offset));
+    }
+
+    private int CalculateLeftSlotWidth(int offset)
+    {
+        int leftEdge = _leftWidgetRightEdge != -1 ? _leftWidgetRightEdge : GetLeftWidgetRightEdge();
+        int clientLeftEdge = 0;
+        if (leftEdge != -1)
+        {
+            var pt = new NativeMethods.Point { X = leftEdge, Y = 0 };
+            NativeMethods.ScreenToClient(_parentHwnd, ref pt);
+            clientLeftEdge = Math.Max(0, pt.X);
         }
 
+        int appLeft = GetAppListLeftEdge();
+        var appPt = new NativeMethods.Point { X = appLeft, Y = 0 };
+        NativeMethods.ScreenToClient(_parentHwnd, ref appPt);
+        int clientAppLeft = Math.Max(clientLeftEdge, appPt.X);
+
+        return Math.Max(0, clientAppLeft - clientLeftEdge - (2 * offset));
+    }
+
+    /// <summary>Computes the available width in pixels in the taskbar band for the current placement and taskbar geometry.</summary>
+    public int CalculateAvailableSlotWidth()
+    {
+        if (_parentHwnd == IntPtr.Zero || !NativeMethods.IsWindow(_parentHwnd) || !NativeMethods.GetClientRect(_parentHwnd, out var parentRect))
+        {
+            return AvailableSlotWidth > 0 ? AvailableSlotWidth : 0;
+        }
+
+        int offset = _cfg.Overlay.PlacementOffset;
+        if (!_isWin11 && _taskBandHwnd != IntPtr.Zero && NativeMethods.IsWindow(_taskBandHwnd))
+        {
+            NativeMethods.GetWindowRect(_taskBandHwnd, out var bandRect);
+            var bandPt = new NativeMethods.Point { X = bandRect.Left, Y = bandRect.Top };
+            NativeMethods.ScreenToClient(_parentHwnd, ref bandPt);
+            if (_cfg.Overlay.Placement == "left")
+            {
+                return Math.Max(0, bandPt.X - (2 * offset));
+            }
+
+            int rightBound = FindRebarDeskBandRightBound(bandPt.X, parentRect.Width);
+            int appsRight = ResolveClientAppsRight(bandPt.X + bandRect.Width);
+            return Math.Max(0, rightBound - appsRight - (2 * offset));
+        }
+
+        if (IsTaskbarCentered() && _cfg.Overlay.Placement == "left")
+        {
+            return CalculateLeftSlotWidth(offset);
+        }
+
+        return CalculateRightSlotWidth(parentRect, offset);
+    }
+
+    private int FindRebarDeskBandRightBound(int bandPtX, int parentWidth)
+    {
+        int rightBound = parentWidth;
+        if (_trayLeftEdge != -1)
+        {
+            var trayPt = new NativeMethods.Point { X = _trayLeftEdge, Y = 0 };
+            NativeMethods.ScreenToClient(_parentHwnd, ref trayPt);
+            rightBound = Math.Min(rightBound, Math.Max(trayPt.X, 0));
+        }
+
+        IntPtr rebarChild = IntPtr.Zero;
+        while ((rebarChild = SafeFindWindowEx(_parentHwnd, rebarChild, null, null)) != IntPtr.Zero)
+        {
+            if (rebarChild == _currentOverlayHwnd || rebarChild == _taskBandHwnd || !NativeMethods.IsWindowVisible(rebarChild)) continue;
+            if (IsAppOverlayWindow(rebarChild)) continue;
+            if (!NativeMethods.GetWindowRect(rebarChild, out var cr) || cr.Width <= 0 || cr.Height <= 0) continue;
+
+            var pt = new NativeMethods.Point { X = cr.Left, Y = 0 };
+            NativeMethods.ScreenToClient(_parentHwnd, ref pt);
+            if (pt.X > bandPtX && pt.X < parentWidth)
+            {
+                rightBound = Math.Min(rightBound, pt.X);
+            }
+        }
+
+        return rightBound;
+    }
+
+    private int ResolveClientAppsRight(int fallbackX)
+    {
+        int appRightScreen = GetAppListRightEdge();
+        if (appRightScreen > 0 && _parentHwnd != IntPtr.Zero)
+        {
+            var appPt = new NativeMethods.Point { X = appRightScreen, Y = 0 };
+            NativeMethods.ScreenToClient(_parentHwnd, ref appPt);
+            return Math.Max(0, appPt.X);
+        }
+        return fallbackX;
+    }
+
+    private int ComputeBandWin10X(NativeMethods.Rect parentRect, Size sz)
+    {
+        NativeMethods.GetWindowRect(_taskBandHwnd, out var bandRect);
+        var bandPt = new NativeMethods.Point { X = bandRect.Left, Y = bandRect.Top };
+        NativeMethods.ScreenToClient(_parentHwnd, ref bandPt);
+
+        int offset = _cfg.Overlay.PlacementOffset;
+        int checkWidth = NaturalOverlayWidth > 0 ? NaturalOverlayWidth : sz.Width;
+
+        if (_cfg.Overlay.Placement == "left")
+        {
+            int availableLeft = Math.Max(0, bandPt.X - (2 * offset));
+            AvailableSlotWidth = availableLeft;
+            IsTaskbarSpaceConstrained = bandPt.X > 0 && (availableLeft == 0 || checkWidth > availableLeft);
+
+            int minLeftX = offset;
+            int maxLeftX = Math.Max(minLeftX, bandPt.X - sz.Width - offset);
+            return Math.Clamp(bandPt.X - sz.Width - offset, minLeftX, maxLeftX);
+        }
+
+        int rightBound = FindRebarDeskBandRightBound(bandPt.X, parentRect.Width);
+        int appsRight = ResolveClientAppsRight(bandPt.X + bandRect.Width);
+        int availableWidth = Math.Max(0, rightBound - appsRight - (2 * offset));
+        AvailableSlotWidth = availableWidth;
+        IsTaskbarSpaceConstrained = rightBound > 0 && (availableWidth == 0 || checkWidth > availableWidth);
+
+        if (_cfg.Overlay.Placement == "beside_apps")
+        {
+            int minX = appsRight + offset;
+            int maxX = Math.Max(minX, rightBound - sz.Width);
+            return Math.Clamp(minX, minX, maxX);
+        }
+
+        // "right" (default on Windows 10)
+        int minRightX = appsRight + offset;
+        int maxRightX = Math.Max(minRightX, rightBound - sz.Width);
+        int preferredRightX = rightBound - sz.Width - offset;
+        return Math.Clamp(preferredRightX, minRightX, maxRightX);
+    }
+
+    private int ResolveClientRightBoundary(NativeMethods.Rect parentRect)
+    {
+        int rightBoundary = GetRightSideBoundary();
+        if (rightBoundary != int.MinValue && rightBoundary != -1)
+        {
+            var pt = new NativeMethods.Point { X = rightBoundary, Y = 0 };
+            NativeMethods.ScreenToClient(_parentHwnd, ref pt);
+            return pt.X;
+        }
+
+        return parentRect.Width - ResolveTrayWidth(GetTargetTrayWnd(), IsSecondaryTaskbar);
+    }
+
+    internal int ComputeBandX(NativeMethods.Rect parentRect, Size sz)
+    {
+        if (!_isWin11 && _taskBandHwnd != IntPtr.Zero && NativeMethods.IsWindow(_taskBandHwnd))
+        {
+            return ComputeBandWin10X(parentRect, sz);
+        }
+
+        int clientRightBoundary = ResolveClientRightBoundary(parentRect);
         return !IsTaskbarCentered()
             ? ComputeBandLeftAlignedX(sz, clientRightBoundary)
             : ComputeBandCenteredX(sz, clientRightBoundary);
@@ -1201,45 +2250,48 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
     private int ComputeBandLeftAlignedX(Size sz, int clientRightBoundary)
     {
         int appRight = GetAppListRightEdge();
-        var appPt = new NativeMethods.POINT { X = appRight, Y = 0 };
+        var appPt = new NativeMethods.Point { X = appRight, Y = 0 };
         NativeMethods.ScreenToClient(_parentHwnd, ref appPt);
         int clientAppRight = Math.Max(0, appPt.X);
 
         int offset = _cfg.Overlay.PlacementOffset;
         int availableWidth = Math.Max(0, clientRightBoundary - clientAppRight - (2 * offset));
         AvailableSlotWidth = availableWidth;
-        IsTaskbarSpaceConstrained = availableWidth > 0 && sz.Width > availableWidth;
+        int checkWidth = NaturalOverlayWidth > 0 ? NaturalOverlayWidth : sz.Width;
+        IsTaskbarSpaceConstrained = clientRightBoundary > 0 && (availableWidth == 0 || checkWidth > availableWidth);
 
-        int maxRight = Math.Max(clientAppRight, clientRightBoundary - sz.Width);
-        int x = _cfg.Overlay.Placement is "beside_apps" or "left"
-            ? clientAppRight + offset
+        int minX = clientAppRight + offset;
+        int maxX = Math.Max(minX, clientRightBoundary - sz.Width);
+        int preferredX = _cfg.Overlay.Placement is "beside_apps" or "left"
+            ? minX
             : clientRightBoundary - sz.Width - offset;
 
-        return Math.Clamp(x, clientAppRight, maxRight);
+        return Math.Clamp(preferredX, minX, maxX);
     }
 
     private int ComputeBandCenteredX(Size sz, int clientRightBoundary)
     {
         int offset = _cfg.Overlay.PlacementOffset;
+        int checkWidth = NaturalOverlayWidth > 0 ? NaturalOverlayWidth : sz.Width;
         if (_cfg.Overlay.Placement == "left")
         {
-            int leftEdge = _leftWidgetRightEdge > 0 ? _leftWidgetRightEdge : GetLeftWidgetRightEdge();
+            int leftEdge = _leftWidgetRightEdge != -1 ? _leftWidgetRightEdge : GetLeftWidgetRightEdge();
             int clientLeftEdge = 0;
-            if (leftEdge > 0)
+            if (leftEdge != -1)
             {
-                var pt = new NativeMethods.POINT { X = leftEdge, Y = 0 };
+                var pt = new NativeMethods.Point { X = leftEdge, Y = 0 };
                 NativeMethods.ScreenToClient(_parentHwnd, ref pt);
                 clientLeftEdge = Math.Max(0, pt.X);
             }
 
             int appLeft = GetAppListLeftEdge();
-            var appPt = new NativeMethods.POINT { X = appLeft, Y = 0 };
+            var appPt = new NativeMethods.Point { X = appLeft, Y = 0 };
             NativeMethods.ScreenToClient(_parentHwnd, ref appPt);
             int clientAppLeft = Math.Max(clientLeftEdge, appPt.X);
 
             int availableWidth = Math.Max(0, clientAppLeft - clientLeftEdge - (2 * offset));
             AvailableSlotWidth = availableWidth;
-            IsTaskbarSpaceConstrained = availableWidth > 0 && sz.Width > availableWidth;
+            IsTaskbarSpaceConstrained = clientAppLeft > 0 && (availableWidth == 0 || checkWidth > availableWidth);
 
             int preferredX = clientLeftEdge + offset;
             if (preferredX < clientAppLeft)
@@ -1252,13 +2304,13 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         }
 
         int appRight = GetAppListRightEdge();
-        var rightAppPt = new NativeMethods.POINT { X = appRight, Y = 0 };
+        var rightAppPt = new NativeMethods.Point { X = appRight, Y = 0 };
         NativeMethods.ScreenToClient(_parentHwnd, ref rightAppPt);
         int clientAppRight = Math.Max(0, rightAppPt.X);
 
         int availableRightWidth = Math.Max(0, clientRightBoundary - clientAppRight - (2 * offset));
         AvailableSlotWidth = availableRightWidth;
-        IsTaskbarSpaceConstrained = availableRightWidth > 0 && sz.Width > availableRightWidth;
+        IsTaskbarSpaceConstrained = clientRightBoundary > 0 && (availableRightWidth == 0 || checkWidth > availableRightWidth);
 
         int preferredRightX = clientRightBoundary - sz.Width - offset;
         int minRightX = clientAppRight + offset;
@@ -1266,226 +2318,26 @@ public sealed class TaskbarEmbedder(AppSettings cfg)
         return Math.Clamp(preferredRightX, minRightX, maxRightX);
     }
 
-    private bool PositionFloat(IntPtr overlayHwnd, Size sz)
+    internal static int ResolveTrayWidth(IntPtr currentTray, bool isSecondary)
     {
-        if (FailPositionFloatForTesting)
-            return false;
-
-        if (_cfg.Overlay.FloatX >= 0 && _cfg.Overlay.FloatY >= 0)
+        if (isSecondary || IsSecondaryTrayWindow(currentTray))
         {
-            return PositionCustomFloat(overlayHwnd, sz);
+            uint dpi = currentTray != IntPtr.Zero ? NativeMethods.GetDpiForWindow(currentTray) : 96;
+            float scale = dpi > 0 ? dpi / 96f : 1f;
+            return WindowHelpers.Scale(80, scale);
         }
 
-        if (_taskbarRect.Width <= 0 || _taskbarRect.Height <= 0)
-        {
-            Log.Error($"Taskbar bounds are invalid ({_taskbarRect.Width}x{_taskbarRect.Height}); skipping overlay repositioning until taskbar geometry is resolved");
-            State = OverlayDeploymentState.Failed;
-            return false;
-        }
-
-        return PositionTaskbarFloat(overlayHwnd, sz);
-    }
-
-    private bool PositionCustomFloat(IntPtr overlayHwnd, Size sz)
-    {
-        LastComputedFloatX = _cfg.Overlay.FloatX;
-        LastComputedFloatY = _cfg.Overlay.FloatY;
-        if (overlayHwnd == IntPtr.Zero || !NativeMethods.IsWindow(overlayHwnd))
-        {
-            return false;
-        }
-
-        var targetRect = new Rectangle(_cfg.Overlay.FloatX, _cfg.Overlay.FloatY, sz.Width, sz.Height);
-        return ApplyFloatWindowPos(overlayHwnd, targetRect, $"custom float positioning ({_cfg.Overlay.FloatX}, {_cfg.Overlay.FloatY})");
-    }
-
-    private bool PositionTaskbarFloat(IntPtr overlayHwnd, Size sz)
-    {
-        bool horizontal = _taskbarEdge is NativeMethods.ABE_BOTTOM or NativeMethods.ABE_TOP;
-        int x = horizontal ? ComputeHorizontalTaskbarFloatX(sz.Width) : _taskbarRect.Left + 4;
-        int y = _taskbarRect.Top + (_taskbarRect.Height - sz.Height) / 2;
-
-        LastComputedFloatX = x;
-        LastComputedFloatY = y;
-
-        string floatLog = $"Positioned floating overlay ({sz.Width}x{sz.Height} at {x},{y}, offset {_cfg.Overlay.PlacementOffset}, placement '{_cfg.Overlay.Placement}')";
-        if (floatLog != _lastPositionFloatLog)
-        {
-            _lastPositionFloatLog = floatLog;
-            Log.Debug(floatLog);
-        }
-
-        var newFloatRect = new Rectangle(x, y, sz.Width, sz.Height);
-        return ApplyFloatWindowPos(overlayHwnd, newFloatRect, $"floating positioning at ({x}, {y})");
-    }
-
-    private int ComputeHorizontalTaskbarFloatX(int width)
-    {
-        int offset = _cfg.Overlay.PlacementOffset;
-        int x = (_isWin11 && !IsTaskbarCentered())
-            ? ComputeLeftAlignedFloatX(width, offset)
-            : ComputeCenteredFloatX(width, offset);
-
-        int minX = (_isWin11 && !IsTaskbarCentered()) ? GetAppListRightEdge() : _taskbarRect.Left;
-        int boundary = GetRightSideBoundary();
-        int maxX = Math.Max(minX, (boundary > 0 ? boundary : _taskbarRect.Right) - width);
-
-        if (x < minX || x > maxX)
-        {
-            Log.Warn($"Calculated floating X coordinate ({x}) for width {width} is out of taskbar horizontal range [{minX}, {maxX}]. Clamping to taskbar.");
-            x = Math.Clamp(x, minX, maxX);
-        }
-
-        return x;
-    }
-
-    private int ComputeLeftAlignedFloatX(int width, int offset)
-    {
-        int appRight = GetAppListRightEdge();
-        int rightBoundary = GetRightSideBoundary();
-        int limitRight = rightBoundary > 0 ? rightBoundary : _taskbarRect.Right;
-        int availableWidth = Math.Max(0, limitRight - appRight - (2 * offset));
-        AvailableSlotWidth = availableWidth;
-        IsTaskbarSpaceConstrained = availableWidth > 0 && width > availableWidth;
-
-        return _cfg.Overlay.Placement is "beside_apps" or "left"
-            ? ComputeLeftFloatX()
-            : ComputeRightFloatX(width);
-    }
-
-    private int ComputeCenteredFloatX(int width, int offset)
-    {
-        if (_cfg.Overlay.Placement == "left")
-        {
-            return ComputeCenteredLeftFloatX(width, offset);
-        }
-
-        if (_cfg.Overlay.Placement == "center")
-        {
-            return _taskbarRect.Left + (_taskbarRect.Width - width) / 2 + offset;
-        }
-
-        return ComputeCenteredRightFloatX(width, offset);
-    }
-
-    private int ComputeCenteredLeftFloatX(int width, int offset)
-    {
-        int leftEdge = _leftWidgetRightEdge > 0 ? _leftWidgetRightEdge : GetLeftWidgetRightEdge();
-        int defaultLeftBase = leftEdge > _taskbarRect.Left ? leftEdge : _taskbarRect.Left;
-        int appLeft = GetAppListLeftEdge();
-        int availableWidth = Math.Max(0, appLeft - defaultLeftBase - (2 * offset));
-        AvailableSlotWidth = availableWidth;
-        IsTaskbarSpaceConstrained = availableWidth > 0 && width > availableWidth;
-
-        int x = ComputeLeftFloatX();
-        if (x < appLeft)
-        {
-            int maxLeftFloatX = Math.Max(defaultLeftBase, appLeft - width - offset);
-            x = Math.Clamp(x, defaultLeftBase, maxLeftFloatX);
-        }
-
-        return x;
-    }
-
-    private int ComputeCenteredRightFloatX(int width, int offset)
-    {
-        int appRight = GetAppListRightEdge();
-        int rightBoundary = GetRightSideBoundary();
-        int limitRight = rightBoundary > 0 ? rightBoundary : _taskbarRect.Right;
-        int availableWidth = Math.Max(0, limitRight - appRight - (2 * offset));
-        AvailableSlotWidth = availableWidth;
-        IsTaskbarSpaceConstrained = availableWidth > 0 && width > availableWidth;
-
-        return ComputeRightFloatX(width);
-    }
-
-    private bool ApplyFloatWindowPos(IntPtr overlayHwnd, Rectangle targetRect, string errorContext)
-    {
-        if (_lastFloatRect == targetRect)
-        {
-            return true;
-        }
-
-        uint flags = NativeMethods.SWP_NOACTIVATE | NativeMethods.SWP_SHOWWINDOW;
-        if (_lastFloatRect.IsEmpty)
-        {
-            flags |= NativeMethods.SWP_FRAMECHANGED;
-        }
-
-        ApplyLayeredAttributes(overlayHwnd);
-        bool success = NativeMethods.SetWindowPos(
-            overlayHwnd, NativeMethods.HWND_TOPMOST,
-            targetRect.X, targetRect.Y, targetRect.Width, targetRect.Height,
-            flags);
-        if (!success)
-        {
-            int err = Marshal.GetLastWin32Error();
-            Log.Error($"SetWindowPos failed with Win32 error {err} during {errorContext}.");
-            State = OverlayDeploymentState.Failed;
-            return false;
-        }
-
-        _lastFloatRect = targetRect;
-        return true;
-    }
-
-    private int ComputeLeftFloatX()
-    {
-        if (_isWin11 && !IsTaskbarCentered())
-        {
-            int appRight = GetAppListRightEdge();
-            int leftBase = appRight > _taskbarRect.Left
-                ? appRight
-                : _taskbarRect.Left + WindowHelpers.Scale(360, 1f);
-            return leftBase + _cfg.Overlay.PlacementOffset;
-        }
-
-        int leftEdge = _leftWidgetRightEdge > 0 ? _leftWidgetRightEdge : GetLeftWidgetRightEdge();
-        int defaultLeftBase = leftEdge > _taskbarRect.Left
-            ? leftEdge
-            : _taskbarRect.Left;
-
-        return defaultLeftBase + _cfg.Overlay.PlacementOffset;
-    }
-
-    private int ComputeRightFloatX(int widgetWidth)
-    {
-        int rightBoundary = GetRightSideBoundary();
-        if (rightBoundary > 0)
-        {
-            int x = rightBoundary - widgetWidth - _cfg.Overlay.PlacementOffset;
-            return Math.Max(x, _taskbarRect.Left);
-        }
-
-        int trayWidth = EstimateTrayWidth();
-        return _taskbarRect.Right - widgetWidth - trayWidth - _cfg.Overlay.PlacementOffset;
-    }
-
-    private static int EstimateTrayWidth()
-    {
         int iconW = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSMICON);
-        int dpiScaledBase = WindowHelpers.Scale(360, 1f);
-        return Math.Max(iconW * 11 + 120, dpiScaledBase);
+        if (iconW <= 0) iconW = 16;
+        int dpiScaledBase = WindowHelpers.Scale(200, 1f);
+        return Math.Max(iconW * 6 + 90, dpiScaledBase);
     }
 
-    private static void RestoreLayeredStyles(IntPtr overlayHwnd)
+    internal static int EstimateTrayWidth()
     {
-        NativeMethods.SetParent(overlayHwnd, IntPtr.Zero);
-
-        int ex = NativeMethods.GetWindowLong(overlayHwnd, NativeMethods.GWL_EXSTYLE);
-        ex |= NativeMethods.WS_EX_LAYERED | NativeMethods.WS_EX_NOACTIVATE
-             | NativeMethods.WS_EX_TOOLWINDOW;
-        NativeMethods.SetWindowLong(overlayHwnd, NativeMethods.GWL_EXSTYLE, ex);
-
-        int style = NativeMethods.GetWindowLong(overlayHwnd, NativeMethods.GWL_STYLE);
-        style &= ~NativeMethods.WS_CHILD;
-        style |= NativeMethods.WS_POPUP;
-        NativeMethods.SetWindowLong(overlayHwnd, NativeMethods.GWL_STYLE, style);
-
-        IntPtr tray = FindExplorerTrayWnd();
-        if (tray != IntPtr.Zero)
-        {
-            NativeMethods.SetWindowLongPtr(overlayHwnd, NativeMethods.GWLP_HWNDPARENT, tray);
-        }
+        IntPtr currentTray = CurrentTargetTrayWnd.HasValue && CurrentTargetTrayWnd.Value != IntPtr.Zero
+            ? CurrentTargetTrayWnd.Value
+            : FindExplorerTrayWnd();
+        return ResolveTrayWidth(currentTray, IsSecondaryTrayWindow(currentTray));
     }
 }

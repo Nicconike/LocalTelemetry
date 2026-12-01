@@ -13,27 +13,37 @@ public class TaskbarEmbedderTests
     [WpfFact]
     public void TaskbarEmbedder_FullWin32EmbeddingLifecycle()
     {
-        var cfg = new AppSettings();
-        var embedder = new TaskbarEmbedder(cfg)
+        using var fakeTray = new Form { Bounds = new Rectangle(0, 1000, 1920, 48) };
+        TaskbarEmbedder.ExplorerTrayWndOverride = () => fakeTray.Handle;
+
+        try
         {
-            KeyColor = Color.Magenta
-        };
+            var cfg = new AppSettings();
+            var embedder = new TaskbarEmbedder(cfg)
+            {
+                KeyColor = Color.Magenta
+            };
 
-        using var form = new Form();
+            using var form = new Form();
 
-        embedder.KeyColor.Should().Be(Color.Magenta);
-        embedder.Embed(form.Handle, new Size(200, 30));
+            embedder.KeyColor.Should().Be(Color.Magenta);
+            embedder.Embed(form.Handle, new Size(200, 30));
 
-        embedder.IsEmbedded.Should().BeTrue();
-        bool isChild = embedder.IsChildMode;
-        isChild.Should().Be(isChild);
+            embedder.IsEmbedded.Should().BeTrue();
+            bool isChild = embedder.IsChildMode;
+            isChild.Should().Be(isChild);
 
-        embedder.UpdateLayeredSettings(form.Handle);
-        embedder.Reposition(form.Handle, new Size(220, 30));
-        embedder.OnTaskbarRecreated(form.Handle, new Size(200, 30));
-        embedder.Detach(form.Handle);
+            embedder.UpdateLayeredSettings(form.Handle);
+            embedder.Reposition(form.Handle, new Size(220, 30));
+            embedder.OnTaskbarRecreated(form.Handle, new Size(200, 30));
+            embedder.Detach(form.Handle);
 
-        form.Close();
+            form.Close();
+        }
+        finally
+        {
+            TaskbarEmbedder.ExplorerTrayWndOverride = null;
+        }
     }
 
     [Fact]
@@ -49,7 +59,7 @@ public class TaskbarEmbedderTests
         typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, tray);
         typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, tray);
         typeof(TaskbarEmbedder).GetField("_taskBandSaved", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, true);
-        typeof(TaskbarEmbedder).GetField("_taskBandOri", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new NativeMethods.RECT { Left = 10, Top = 0, Right = 500, Bottom = 40 });
+        typeof(TaskbarEmbedder).GetField("_taskBandOri", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new NativeMethods.Rect { Left = 10, Top = 0, Right = 500, Bottom = 40 });
         typeof(TaskbarEmbedder).GetField("_taskbarEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, NativeMethods.ABE_BOTTOM);
         typeof(TaskbarEmbedder).GetField("_trayLeftEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, 800);
 
@@ -88,18 +98,8 @@ public class TaskbarEmbedderTests
         }
 
         var restore = typeof(TaskbarEmbedder).GetMethod("RestoreTaskBand", BindingFlags.NonPublic | BindingFlags.Instance);
-        restore!.Invoke(embedder, null);
-
-        var compRight = typeof(TaskbarEmbedder).GetMethod("ComputeRightFloatX", BindingFlags.NonPublic | BindingFlags.Instance);
-        var x = (int)compRight!.Invoke(embedder, [150])!;
-        x.Should().BeGreaterThan(0);
-
-        typeof(TaskbarEmbedder).GetField("_trayLeftEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
-        typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, true);
-        _ = (int)compRight.Invoke(embedder, [150])!;
-
-        typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, false);
-        _ = (int)compRight.Invoke(embedder, [150])!;
+        var actRestore = () => restore!.Invoke(embedder, null);
+        actRestore.Should().NotThrow();
     }
 
     [Fact]
@@ -145,31 +145,9 @@ public class TaskbarEmbedderTests
         typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, false);
         trySetParent.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
 
-        typeof(TaskbarEmbedder).GetProperty("IsFallback", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
-        embedder.Reposition(IntPtr.Zero, new Size(200, 30));
-
-        typeof(TaskbarEmbedder).GetProperty("IsFallback", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [false]);
         typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
         embedder.UpdateLayeredSettings(IntPtr.Zero);
         embedder.Reposition(IntPtr.Zero, new Size(250, 30));
-
-        cfg.Overlay.FloatX = -1;
-        cfg.Overlay.FloatY = -1;
-        cfg.Overlay.Placement = "left";
-
-        var posFloat = typeof(TaskbarEmbedder).GetMethod("PositionFloat", BindingFlags.NonPublic | BindingFlags.Instance);
-        posFloat.Should().NotBeNull();
-        posFloat.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
-
-        cfg.Overlay.Placement = "center";
-        posFloat.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
-
-        cfg.Overlay.Placement = "right";
-        posFloat.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
-
-        cfg.Overlay.FloatX = 100;
-        cfg.Overlay.FloatY = 100;
-        posFloat.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
     }
 
     [WpfFact]
@@ -319,7 +297,7 @@ public class TaskbarEmbedderTests
         var computeBandX = typeof(TaskbarEmbedder).GetMethod("ComputeBandX", BindingFlags.NonPublic | BindingFlags.Instance);
         computeBandX.Should().NotBeNull();
 
-        var rect = new NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 40 };
+        var rect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 };
 
         TaskbarEmbedder.IsTaskbarCenteredOverride = () => true;
         try
@@ -352,25 +330,6 @@ public class TaskbarEmbedderTests
     }
 
     [Fact]
-    public void TaskbarEmbedder_PositionFloat_VerticalTaskbar_Coverage()
-    {
-        var cfg = new AppSettings();
-        cfg.Overlay.FloatX = -1;
-        cfg.Overlay.FloatY = -1;
-        var embedder = new TaskbarEmbedder(cfg);
-
-        // Vertical taskbar: 0u (ABE_LEFT)
-        typeof(TaskbarEmbedder).GetField("_taskbarEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, 0u);
-        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new Rectangle(0, 0, 60, 1080));
-
-        var posFloat = typeof(TaskbarEmbedder).GetMethod("PositionFloat", BindingFlags.NonPublic | BindingFlags.Instance);
-        posFloat!.Invoke(embedder, [IntPtr.Zero, new Size(50, 200)]);
-
-        cfg.Overlay.FloatX.Should().Be(-1);
-        embedder.LastComputedFloatX.Should().Be(4);
-    }
-
-    [Fact]
     public void TaskbarEmbedder_FindExplorerTrayWnd_RealEnumeration_ExecutesSafely()
     {
         TaskbarEmbedder.ExplorerTrayWndOverride = null;
@@ -390,7 +349,7 @@ public class TaskbarEmbedderTests
 
         typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeBand.Handle);
         typeof(TaskbarEmbedder).GetField("_taskbarEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, NativeMethods.ABE_BOTTOM);
-        typeof(TaskbarEmbedder).GetField("_taskBandOri", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new NativeMethods.RECT { Left = 50, Top = 0, Right = 500, Bottom = 40 });
+        typeof(TaskbarEmbedder).GetField("_taskBandOri", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new NativeMethods.Rect { Left = 50, Top = 0, Right = 500, Bottom = 40 });
 
         var shrink = typeof(TaskbarEmbedder).GetMethod("ShrinkTaskBand", BindingFlags.NonPublic | BindingFlags.Instance);
         cfg.Overlay.Placement = "left";
@@ -414,7 +373,7 @@ public class TaskbarEmbedderTests
 
         typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeBand.Handle);
         typeof(TaskbarEmbedder).GetField("_taskBandSaved", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, true);
-        typeof(TaskbarEmbedder).GetField("_taskBandOri", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new NativeMethods.RECT { Left = 50, Top = 10, Right = 500, Bottom = 40 });
+        typeof(TaskbarEmbedder).GetField("_taskBandOri", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new NativeMethods.Rect { Left = 50, Top = 10, Right = 500, Bottom = 40 });
 
         var restore = typeof(TaskbarEmbedder).GetMethod("RestoreTaskBand", BindingFlags.NonPublic | BindingFlags.Instance);
 
@@ -447,7 +406,7 @@ public class TaskbarEmbedderTests
         typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, false);
 
         var computeBandX = typeof(TaskbarEmbedder).GetMethod("ComputeBandX", BindingFlags.NonPublic | BindingFlags.Instance);
-        var rect = new NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 40 };
+        var rect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 };
 
         cfg.Overlay.Placement = "left";
         var xLeft = (int)computeBandX!.Invoke(embedder, [rect, new Size(200, 30)])!;
@@ -467,6 +426,51 @@ public class TaskbarEmbedderTests
     }
 
     [Fact]
+    public void TaskbarEmbedder_ComputeBandX_Win10_PlacementOffset_And_DeskBandDetection()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+
+        using var fakeParent = new Form { Width = 1920, Height = 40 };
+        using var fakeBand = new Form { Width = 600, Height = 40 };
+        using var fakeWeatherDeskBand = new Form { Width = 150, Height = 40, Left = 1500 };
+        fakeParent.Show();
+        fakeBand.Show();
+        fakeWeatherDeskBand.Show();
+
+        NativeMethods.SetParent(fakeBand.Handle, fakeParent.Handle);
+        NativeMethods.SetParent(fakeWeatherDeskBand.Handle, fakeParent.Handle);
+
+        NativeMethods.MoveWindow(fakeBand.Handle, 0, 0, 600, 40, true);
+        NativeMethods.MoveWindow(fakeWeatherDeskBand.Handle, 1500, 0, 150, 40, true);
+
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeParent.Handle);
+        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeBand.Handle);
+        typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, false);
+
+        var computeBandX = typeof(TaskbarEmbedder).GetMethod("ComputeBandX", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var rect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 };
+
+        cfg.Overlay.Placement = "right";
+        cfg.Overlay.PlacementOffset = 0;
+        int x0 = (int)computeBandX.Invoke(embedder, [rect, new Size(200, 30)])!;
+        x0.Should().BeLessThanOrEqualTo(1300);
+
+        cfg.Overlay.PlacementOffset = 50;
+        int x50 = (int)computeBandX.Invoke(embedder, [rect, new Size(200, 30)])!;
+        x50.Should().Be(x0 - 50);
+
+        cfg.Overlay.Placement = "beside_apps";
+        cfg.Overlay.PlacementOffset = 10;
+        int xBeside = (int)computeBandX.Invoke(embedder, [rect, new Size(200, 30)])!;
+        xBeside.Should().BeGreaterThan(0);
+
+        fakeParent.Close();
+        fakeBand.Close();
+        fakeWeatherDeskBand.Close();
+    }
+
+    [Fact]
     public void TaskbarEmbedder_ResolveParentAndTaskBand_Win11Mode_ReturnsTrue()
     {
         var cfg = new AppSettings();
@@ -477,23 +481,6 @@ public class TaskbarEmbedderTests
         var res = (bool)resolve!.Invoke(embedder, [new IntPtr(12345)])!;
         res.Should().BeTrue();
         embedder.ParentHwnd.Should().Be(new IntPtr(12345));
-    }
-
-    [Fact]
-    public void TaskbarEmbedder_PositionFloat_InvalidTaskbarBounds_SkipsPositioning()
-    {
-        var cfg = new AppSettings();
-        cfg.Overlay.FloatX = -1;
-        cfg.Overlay.FloatY = -1;
-        var embedder = new TaskbarEmbedder(cfg);
-
-        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, Rectangle.Empty);
-
-        var posFloat = typeof(TaskbarEmbedder).GetMethod("PositionFloat", BindingFlags.NonPublic | BindingFlags.Instance);
-        posFloat!.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
-
-        embedder.LastComputedFloatX.Should().Be(0);
-        embedder.LastComputedFloatY.Should().Be(0);
     }
 
     [WpfFact]
@@ -534,18 +521,27 @@ public class TaskbarEmbedderTests
     [WpfFact]
     public void TaskbarEmbedder_Embed_InvalidTaskbarGeometry_SetsFailedStateAndReturnsFalse()
     {
+        using var fakeTray = new Form { Bounds = new Rectangle(0, 1000, 1920, 48) };
         using var overlayForm = new Form();
-        var cfg = new AppSettings();
-        var embedder = new TaskbarEmbedder(cfg);
+        TaskbarEmbedder.ExplorerTrayWndOverride = () => fakeTray.Handle;
+        TaskbarEmbedder.FailGetClientRectForTesting = true;
 
-        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, Rectangle.Empty);
+        try
+        {
+            var cfg = new AppSettings();
+            var embedder = new TaskbarEmbedder(cfg);
 
-        var posFloat = typeof(TaskbarEmbedder).GetMethod("PositionFloat", BindingFlags.NonPublic | BindingFlags.Instance);
-        var result = (bool)posFloat!.Invoke(embedder, [overlayForm.Handle, new Size(200, 30)])!;
+            var result = embedder.Embed(overlayForm.Handle, new Size(200, 30));
 
-        result.Should().BeFalse();
-        embedder.State.Should().Be(OverlayDeploymentState.Failed);
-        embedder.IsEmbedded.Should().BeFalse();
+            result.Should().BeFalse();
+            embedder.State.Should().Be(OverlayDeploymentState.Failed);
+            embedder.IsEmbedded.Should().BeFalse();
+        }
+        finally
+        {
+            TaskbarEmbedder.ExplorerTrayWndOverride = null;
+            TaskbarEmbedder.FailGetClientRectForTesting = false;
+        }
     }
 
     [WpfFact]
@@ -596,33 +592,6 @@ public class TaskbarEmbedderTests
 
         TaskbarEmbedder.ExplorerTrayWndOverride = null;
         TaskbarEmbedder.FindWindowExOverride = null;
-    }
-
-    [WpfFact]
-    public void TaskbarEmbedder_PositionFloat_CustomCoordinates_MovesWindow()
-    {
-        using var form = new Form();
-        form.Show();
-
-        var cfg = new AppSettings();
-        cfg.Overlay.FloatX = 120;
-        cfg.Overlay.FloatY = 80;
-
-        var embedder = new TaskbarEmbedder(cfg);
-        var posFloat = typeof(TaskbarEmbedder).GetMethod("PositionFloat", BindingFlags.NonPublic | BindingFlags.Instance);
-        posFloat.Should().NotBeNull();
-
-        // First call sets position and flags
-        bool ok1 = (bool)posFloat.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        ok1.Should().BeTrue();
-        embedder.LastComputedFloatX.Should().Be(120);
-        embedder.LastComputedFloatY.Should().Be(80);
-
-        // Second call hits cached target rect
-        bool ok2 = (bool)posFloat.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        ok2.Should().BeTrue();
-
-        form.Close();
     }
 
     [WpfFact]
@@ -682,7 +651,7 @@ public class TaskbarEmbedderTests
     }
 
     [WpfFact]
-    public void TaskbarEmbedder_Detach_FallbackMode_CleansHwndParent()
+    public void TaskbarEmbedder_Detach_EmbeddedMode_CleansHwndParent()
     {
         using var form = new Form();
         form.Show();
@@ -690,8 +659,6 @@ public class TaskbarEmbedderTests
         var cfg = new AppSettings();
         var embedder = new TaskbarEmbedder(cfg);
 
-        // Force fallback mode
-        typeof(TaskbarEmbedder).GetProperty("IsFallback", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
         typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
 
         embedder.Detach(form.Handle);
@@ -700,68 +667,6 @@ public class TaskbarEmbedderTests
         embedder.State.Should().Be(OverlayDeploymentState.Uninitialized);
 
         form.Close();
-    }
-
-    [Fact]
-    public void TaskbarEmbedder_PositionFloat_ClampingAndEdgeCases_Coverage()
-    {
-        TaskbarEmbedder.LeftWidgetRightEdgeOverride = () => -1;
-        TaskbarEmbedder.RightWidgetLeftEdgeOverride = () => -1;
-        TaskbarEmbedder.AppListLeftEdgeOverride = () => 600;
-        TaskbarEmbedder.AppListRightEdgeOverride = () => 1200;
-        TaskbarEmbedder.ExplorerTrayWndOverride = () => IntPtr.Zero;
-        TaskbarEmbedder.IsTaskbarCenteredOverride = () => true;
-
-        try
-        {
-            var cfg = new AppSettings();
-            var embedder = new TaskbarEmbedder(cfg);
-
-            var posFloatMethod = typeof(TaskbarEmbedder).GetMethod("PositionFloat", BindingFlags.NonPublic | BindingFlags.Instance);
-            posFloatMethod.Should().NotBeNull();
-
-            var rectField = typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance);
-            var edgeField = typeof(TaskbarEmbedder).GetField("_taskbarEdge", BindingFlags.NonPublic | BindingFlags.Instance);
-
-            // 1. Invalid taskbar bounds (lines 705-710)
-            rectField!.SetValue(embedder, Rectangle.Empty);
-            bool failRes = (bool)posFloatMethod.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)])!;
-            failRes.Should().BeFalse();
-            embedder.State.Should().Be(OverlayDeploymentState.Failed);
-
-            // 2. Horizontal clamping: left overflow (lines 724-727)
-            rectField.SetValue(embedder, new Rectangle(0, 1000, 1920, 48));
-            edgeField!.SetValue(embedder, NativeMethods.ABE_BOTTOM);
-            cfg.Overlay.Placement = "left";
-            cfg.Overlay.PlacementOffset = -500;
-            bool clampLeft = (bool)posFloatMethod.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)])!;
-            clampLeft.Should().BeFalse(); // IntPtr.Zero HWND returns false on SetWindowPos but executes calculation
-            embedder.LastComputedFloatX.Should().Be(0);
-
-            // 3. Horizontal clamping: right overflow (lines 724-727)
-            cfg.Overlay.Placement = "left";
-            cfg.Overlay.PlacementOffset = 5000;
-            posFloatMethod.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
-            embedder.LastComputedFloatX.Should().Be(1920 - 200);
-
-            // 4. Vertical taskbar placement (line 720)
-            edgeField.SetValue(embedder, NativeMethods.ABE_LEFT);
-            posFloatMethod.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
-            embedder.LastComputedFloatX.Should().Be(4);
-
-            edgeField.SetValue(embedder, NativeMethods.ABE_RIGHT);
-            posFloatMethod.Invoke(embedder, [IntPtr.Zero, new Size(200, 30)]);
-            embedder.LastComputedFloatX.Should().Be(4);
-        }
-        finally
-        {
-            TaskbarEmbedder.LeftWidgetRightEdgeOverride = null;
-            TaskbarEmbedder.RightWidgetLeftEdgeOverride = null;
-            TaskbarEmbedder.AppListLeftEdgeOverride = null;
-            TaskbarEmbedder.AppListRightEdgeOverride = null;
-            TaskbarEmbedder.ExplorerTrayWndOverride = null;
-            TaskbarEmbedder.IsTaskbarCenteredOverride = null;
-        }
     }
 
     [Fact]
@@ -785,7 +690,7 @@ public class TaskbarEmbedderTests
             cfg.Overlay.Placement = "right";
             cfg.Overlay.PlacementOffset = 10;
 
-            var parentRect = new NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
+            var parentRect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
             int x = (int)computeBandX.Invoke(embedder, [parentRect, new Size(200, 30)])!;
             x.Should().BeGreaterThan(0);
 
@@ -865,46 +770,42 @@ public class TaskbarEmbedderTests
     [Fact]
     public void TaskbarEmbedder_LeftWidgetPositioning_BandAndFloat()
     {
+        using var fakeTray = new Form { Bounds = new Rectangle(0, 0, 1920, 48) };
         var cfg = new AppSettings();
         var embedder = new TaskbarEmbedder(cfg);
 
-        IntPtr tray = TaskbarEmbedder.FindExplorerTrayWnd();
-        if (tray == IntPtr.Zero)
-            tray = NativeMethods.FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null);
-
-        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, tray);
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeTray.Handle);
         typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, true);
-        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new Rectangle(0, 1000, 1920, 48));
+        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new Rectangle(0, 0, 1920, 48));
 
         cfg.Overlay.Placement = "left";
         cfg.Overlay.PlacementOffset = 10;
 
         TaskbarEmbedder.IsTaskbarCenteredOverride = () => true;
+        TaskbarEmbedder.AppListLeftEdgeOverride = () => 600;
+        TaskbarEmbedder.LeftWidgetRightEdgeOverride = () => -1;
         try
         {
             var computeBandX = typeof(TaskbarEmbedder).GetMethod("ComputeBandX", BindingFlags.NonPublic | BindingFlags.Instance);
-            var computeLeftFloat = typeof(TaskbarEmbedder).GetMethod("ComputeLeftFloatX", BindingFlags.NonPublic | BindingFlags.Instance);
-            var parentRect = new NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
+            var parentRect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
 
             // 1. When widget is present on left at X=180
+            TaskbarEmbedder.LeftWidgetRightEdgeOverride = () => 180;
             typeof(TaskbarEmbedder).GetField("_leftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, 180);
-            int floatXWithWidget = (int)computeLeftFloat!.Invoke(embedder, null)!;
-            floatXWithWidget.Should().Be(180 + 10); // 180 + Offset (10) = 190
-
             int bandXWithWidget = (int)computeBandX!.Invoke(embedder, [parentRect, new Size(200, 30)])!;
             bandXWithWidget.Should().BeGreaterThan(0);
 
             // 2. When no widget is present (_leftWidgetRightEdge = -1)
+            TaskbarEmbedder.LeftWidgetRightEdgeOverride = () => -1;
             typeof(TaskbarEmbedder).GetField("_leftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
-            int floatXNoWidget = (int)computeLeftFloat.Invoke(embedder, null)!;
-            floatXNoWidget.Should().Be(0 + 10); // _taskbarRect.Left (0) + Offset (10) = 10
-
             int bandXNoWidget = (int)computeBandX.Invoke(embedder, [parentRect, new Size(200, 30)])!;
             bandXNoWidget.Should().Be(10);
         }
         finally
         {
             TaskbarEmbedder.IsTaskbarCenteredOverride = null;
+            TaskbarEmbedder.AppListLeftEdgeOverride = null;
+            TaskbarEmbedder.LeftWidgetRightEdgeOverride = null;
         }
     }
 
@@ -1012,14 +913,8 @@ public class TaskbarEmbedderTests
     }
 
     [Fact]
-    public void TaskbarEmbedder_PositionFloat_Modes_And_EdgeCases()
+    public void TaskbarEmbedder_EdgeCaches_And_TrayInspection_Coverage()
     {
-        var cfg = new AppSettings();
-        var embedder = new TaskbarEmbedder(cfg);
-        using var form = new Form();
-
-        var posFloatMethod = typeof(TaskbarEmbedder).GetMethod("PositionFloat", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var compLeftFloatMethod = typeof(TaskbarEmbedder).GetMethod("ComputeLeftFloatX", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var estTrayWidthMethod = typeof(TaskbarEmbedder).GetMethod("EstimateTrayWidth", BindingFlags.NonPublic | BindingFlags.Static)!;
         var logTrayEdgeMethod = typeof(TaskbarEmbedder).GetMethod("LogTrayEdgeChange", BindingFlags.NonPublic | BindingFlags.Static)!;
         var logWidgetEdgeMethod = typeof(TaskbarEmbedder).GetMethod("LogWidgetEdgeChange", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -1044,71 +939,6 @@ public class TaskbarEmbedderTests
         // 3. EstimateTrayWidth
         int trayWidth = (int)estTrayWidthMethod.Invoke(null, null)!;
         trayWidth.Should().BeGreaterThan(0);
-
-        // 4. PositionFloat with invalid bounds -> returns false
-        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, Rectangle.Empty);
-        bool failRes = (bool)posFloatMethod.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        failRes.Should().BeFalse();
-        embedder.State.Should().Be(OverlayDeploymentState.Failed);
-
-        // 5. PositionCustomFloat when FloatX and FloatY >= 0
-        cfg.Overlay.FloatX = 150;
-        cfg.Overlay.FloatY = 250;
-        bool customRes = (bool)posFloatMethod.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        customRes.Should().BeTrue();
-        embedder.LastComputedFloatX.Should().Be(150);
-        embedder.LastComputedFloatY.Should().Be(250);
-
-        // Repeated call to verify _lastFloatRect == targetRect early return
-        bool repeatCustomRes = (bool)posFloatMethod.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        repeatCustomRes.Should().BeTrue();
-
-        // 6. PositionTaskbarFloat with horizontal taskbar (bottom and top)
-        cfg.Overlay.FloatX = -1;
-        cfg.Overlay.FloatY = -1;
-        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(embedder, new Rectangle(0, 1000, 1920, 48));
-        typeof(TaskbarEmbedder).GetField("_taskbarEdge", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(embedder, NativeMethods.ABE_BOTTOM);
-
-        // Placement = "left"
-        cfg.Overlay.Placement = "left";
-        typeof(TaskbarEmbedder).GetField("_leftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, 120);
-        int leftXWithWidget = (int)compLeftFloatMethod.Invoke(embedder, null)!;
-        leftXWithWidget.Should().BeGreaterThan(0);
-
-        typeof(TaskbarEmbedder).GetField("_leftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
-        int leftXNoWidget = (int)compLeftFloatMethod.Invoke(embedder, null)!;
-        leftXNoWidget.Should().Be(cfg.Overlay.PlacementOffset);
-
-        bool leftFloatRes = (bool)posFloatMethod.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        leftFloatRes.Should().BeTrue();
-
-        // Placement = "center"
-        cfg.Overlay.Placement = "center";
-        bool centerFloatRes = (bool)posFloatMethod.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        centerFloatRes.Should().BeTrue();
-
-        // Placement = "right" with clamping condition (e.g. huge offset or edge outside)
-        cfg.Overlay.Placement = "right";
-        cfg.Overlay.PlacementOffset = 5000; // triggers out-of-range clamping
-        bool clampedRes = (bool)posFloatMethod.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        clampedRes.Should().BeTrue();
-
-        // 7. Vertical taskbar float (ABE_LEFT and ABE_RIGHT)
-        typeof(TaskbarEmbedder).GetField("_taskbarEdge", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(embedder, NativeMethods.ABE_LEFT);
-        bool vertLeftRes = (bool)posFloatMethod.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        vertLeftRes.Should().BeTrue();
-
-        typeof(TaskbarEmbedder).GetField("_taskbarEdge", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(embedder, NativeMethods.ABE_RIGHT);
-        bool vertRightRes = (bool)posFloatMethod.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        vertRightRes.Should().BeTrue();
-
-        // 8. RestoreLayeredStyles static invocation
-        var restoreLayered = typeof(TaskbarEmbedder).GetMethod("RestoreLayeredStyles", BindingFlags.NonPublic | BindingFlags.Static)!;
-        restoreLayered.Invoke(null, [form.Handle]);
     }
 
     [Fact]
@@ -1181,10 +1011,8 @@ public class TaskbarEmbedderTests
         try
         {
             var compBandX = typeof(TaskbarEmbedder).GetMethod("ComputeBandX", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var compLeftFloat = typeof(TaskbarEmbedder).GetMethod("ComputeLeftFloatX", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var compRightFloat = typeof(TaskbarEmbedder).GetMethod("ComputeRightFloatX", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-            var parentRect = new NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
+            var parentRect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
             var overlaySize = new Size(300, 40);
 
             // 1. Placement = "left" on left-aligned taskbar
@@ -1195,9 +1023,6 @@ public class TaskbarEmbedderTests
             // Band left position must start at or after app list (500 + 10 = 510)
             bandLeftX.Should().BeGreaterThanOrEqualTo(510);
 
-            int floatLeftX = (int)compLeftFloat.Invoke(embedder, null)!;
-            floatLeftX.Should().Be(510);
-
             // 2. Placement = "right" on left-aligned taskbar
             cfg.Overlay.Placement = "right";
             cfg.Overlay.PlacementOffset = 10;
@@ -1206,9 +1031,6 @@ public class TaskbarEmbedderTests
             // Band right position must stay before tray left (1600 - 300 - 10 = 1290)
             bandRightX.Should().BeLessThanOrEqualTo(1290);
             bandRightX.Should().BeGreaterThanOrEqualTo(500);
-
-            int floatRightX = (int)compRightFloat.Invoke(embedder, [overlaySize.Width])!;
-            floatRightX.Should().Be(1290);
         }
         finally
         {
@@ -1243,9 +1065,8 @@ public class TaskbarEmbedderTests
         try
         {
             var compBandX = typeof(TaskbarEmbedder).GetMethod("ComputeBandX", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var compRightFloat = typeof(TaskbarEmbedder).GetMethod("ComputeRightFloatX", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-            var parentRect = new NativeMethods.RECT { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
+            var parentRect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
             var overlaySize = new Size(300, 40);
 
             cfg.Overlay.Placement = "right";
@@ -1255,9 +1076,6 @@ public class TaskbarEmbedderTests
             // Expected placement: 1450 - 300 - 10 = 1140 (safely left of weather widget!)
             int bandRightX = (int)compBandX.Invoke(embedder, [parentRect, overlaySize])!;
             bandRightX.Should().Be(1140);
-
-            int floatRightX = (int)compRightFloat.Invoke(embedder, [overlaySize.Width])!;
-            floatRightX.Should().Be(1140);
         }
         finally
         {
@@ -1324,7 +1142,7 @@ public class TaskbarEmbedderTests
         // 4. FindRightmostChildTrayLeft
         var findChild = typeof(TaskbarEmbedder).GetMethod("FindRightmostChildTrayLeft", BindingFlags.NonPublic | BindingFlags.Static);
         findChild.Should().NotBeNull();
-        var dummyRect = new NativeMethods.RECT { Left = 0, Top = 1000, Right = 1920, Bottom = 1048 };
+        var dummyRect = new NativeMethods.Rect { Left = 0, Top = 1000, Right = 1920, Bottom = 1048 };
         int childLeft = (int)findChild.Invoke(null, [form.Handle, dummyRect])!;
         childLeft.Should().Be(int.MaxValue);
     }
@@ -1419,68 +1237,6 @@ public class TaskbarEmbedderTests
         resetCaches.Should().NotBeNull();
         var actReset = () => resetCaches.Invoke(null, null);
         actReset.Should().NotThrow();
-    }
-
-    [Fact]
-    public void TaskbarEmbedder_TaskbarFloatPositioning_And_ClampingBranches()
-    {
-        var cfg = new AppSettings();
-        var embedder = new TaskbarEmbedder(cfg);
-
-        using var form = new Form();
-        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new Rectangle(0, 1032, 1920, 48));
-        typeof(TaskbarEmbedder).GetField("_taskbarEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, NativeMethods.ABE_BOTTOM);
-        typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, true);
-
-        var compFloatX = typeof(TaskbarEmbedder).GetMethod("ComputeHorizontalTaskbarFloatX", BindingFlags.NonPublic | BindingFlags.Instance);
-        compFloatX.Should().NotBeNull();
-
-        // 1. Win11 Left Aligned branches
-        TaskbarEmbedder.IsTaskbarCenteredOverride = () => false;
-        TaskbarEmbedder.AppListRightEdgeOverride = () => 400;
-        cfg.Overlay.Placement = "left";
-        cfg.Overlay.PlacementOffset = 5;
-        int xLeft = (int)compFloatX.Invoke(embedder, [200])!;
-        xLeft.Should().Be(405);
-
-        cfg.Overlay.Placement = "beside_apps";
-        int xBeside = (int)compFloatX.Invoke(embedder, [200])!;
-        xBeside.Should().Be(405);
-
-        cfg.Overlay.Placement = "right";
-        TaskbarEmbedder.RightWidgetLeftEdgeOverride = () => 1600;
-        int xRight = (int)compFloatX.Invoke(embedder, [200])!;
-        xRight.Should().Be(1395);
-
-        // Clamping branch: force out of range to trigger Math.Clamp and warning log
-        cfg.Overlay.PlacementOffset = -1000;
-        int xClamped = (int)compFloatX.Invoke(embedder, [200])!;
-        xClamped.Should().BeGreaterThanOrEqualTo(400);
-
-        // 2. Win11 Centered branches
-        TaskbarEmbedder.IsTaskbarCenteredOverride = () => true;
-        cfg.Overlay.PlacementOffset = 0;
-        cfg.Overlay.Placement = "center";
-        int xCenter = (int)compFloatX.Invoke(embedder, [200])!;
-        xCenter.Should().Be(860);
-
-        cfg.Overlay.Placement = "left";
-        TaskbarEmbedder.LeftWidgetRightEdgeOverride = () => 180;
-        int xCenterLeft = (int)compFloatX.Invoke(embedder, [200])!;
-        xCenterLeft.Should().Be(180);
-
-        TaskbarEmbedder.LeftWidgetRightEdgeOverride = null;
-        TaskbarEmbedder.RightWidgetLeftEdgeOverride = null;
-        TaskbarEmbedder.AppListRightEdgeOverride = null;
-        TaskbarEmbedder.IsTaskbarCenteredOverride = null;
-
-        // 3. PositionFloat invalid bounds branch
-        typeof(TaskbarEmbedder).GetField("_taskbarRect", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, new Rectangle(0, 0, 0, 0));
-        var posFloat = typeof(TaskbarEmbedder).GetMethod("PositionFloat", BindingFlags.NonPublic | BindingFlags.Instance);
-        posFloat.Should().NotBeNull();
-        bool floatRes = (bool)posFloat.Invoke(embedder, [form.Handle, new Size(200, 30)])!;
-        floatRes.Should().BeFalse();
-        embedder.State.Should().Be(OverlayDeploymentState.Failed);
     }
 
     [Fact]
@@ -1584,8 +1340,10 @@ public class TaskbarEmbedderTests
         var queryAppList = typeof(TaskbarEmbedder).GetMethod("QueryAppListRightEdgeFromAutomation", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         var origExplorerTray = TaskbarEmbedder.ExplorerTrayWndOverride;
+        var lastWidgetQueryTicksField = typeof(TaskbarEmbedder).GetField("_lastWidgetQueryTicks", BindingFlags.NonPublic | BindingFlags.Static);
         try
         {
+            lastWidgetQueryTicksField?.SetValue(null, 0L);
             TaskbarEmbedder.ExplorerTrayWndOverride = () => IntPtr.Zero;
             var wRes = queryWidgets.Invoke(null, [IntPtr.Zero, 1920]);
             wRes.Should().Be((-1, -1));
@@ -1770,7 +1528,6 @@ public class TaskbarEmbedderTests
         try
         {
             TaskbarEmbedder.ThrowInAttachChildForTesting = true;
-            TaskbarEmbedder.FailPositionFloatForTesting = true;
 
             bool embedded = embedder.Embed(overlayForm.Handle, new Size(200, 30));
             embedded.Should().BeFalse();
@@ -1779,7 +1536,6 @@ public class TaskbarEmbedderTests
         finally
         {
             TaskbarEmbedder.ThrowInAttachChildForTesting = false;
-            TaskbarEmbedder.FailPositionFloatForTesting = false;
         }
 
         // 9. FindRightmostChildTrayLeft
@@ -1788,7 +1544,7 @@ public class TaskbarEmbedderTests
         fakeChild.Visible = true;
         NativeMethods.GetWindowRect(fakeChild.Handle, out var actualChildRect);
         var findRight = typeof(TaskbarEmbedder).GetMethod("FindRightmostChildTrayLeft", BindingFlags.NonPublic | BindingFlags.Static);
-        var trayRect = new NativeMethods.RECT { Left = 0, Top = actualChildRect.Top - 5, Right = actualChildRect.Right + 10, Bottom = actualChildRect.Bottom + 5 };
+        var trayRect = new NativeMethods.Rect { Left = 0, Top = actualChildRect.Top - 5, Right = actualChildRect.Right + 10, Bottom = actualChildRect.Bottom + 5 };
         TaskbarEmbedder.FindWindowExOverride = (p, c, cls, name) => c == IntPtr.Zero ? fakeChild.Handle : IntPtr.Zero;
         try
         {
@@ -1818,13 +1574,22 @@ public class TaskbarEmbedderTests
             TaskbarEmbedder.FindWindowExOverride = null;
         }
 
-        // 11. GetAppListRightEdge with _taskBandHwnd set
-        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeTray.Handle);
+        // 11. GetAppListRightEdge with _taskBandHwnd set (with and without child buttons)
+        using var fakeBand = new Form { Bounds = new Rectangle(0, 1000, 1920, 48), FormBorderStyle = FormBorderStyle.None };
+        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeBand.Handle);
         typeof(TaskbarEmbedder).GetField("_cachedAppListRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
         typeof(TaskbarEmbedder).GetField("_lastAppListQueryTicks", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, 0L);
         var queryAppBand = typeof(TaskbarEmbedder).GetMethod("GetAppListRightEdge", BindingFlags.NonPublic | BindingFlags.Instance);
         var bandRight = (int)queryAppBand?.Invoke(embedder, null)!;
-        bandRight.Should().Be(fakeTray.Right);
+        NativeMethods.GetWindowRect(fakeBand.Handle, out var fakeBandRect);
+        bandRight.Should().Be(fakeBandRect.Right);
+
+        // Taskband with buttons returns button edge
+        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeTray.Handle);
+        typeof(TaskbarEmbedder).GetField("_cachedAppListRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
+        typeof(TaskbarEmbedder).GetField("_lastAppListQueryTicks", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, 0L);
+        var buttonBandRight = (int)queryAppBand?.Invoke(embedder, null)!;
+        buttonBandRight.Should().BeGreaterThan(0);
 
         // 12. UpdateWidgetsEdges branches (tray null vs tray valid)
         TaskbarEmbedder.LeftWidgetRightEdgeOverride = null;
@@ -1836,54 +1601,59 @@ public class TaskbarEmbedderTests
         updateWidgetsMethod?.Invoke(embedder, null);
 
         // Tray is valid, with ThrowInQueryWidgetsButtonEdgeForTesting
-        TaskbarEmbedder.ExplorerTrayWndOverride = () => fakeTray.Handle;
-        TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting = true;
-        typeof(TaskbarEmbedder).GetField("_cachedLeftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, -1);
-        typeof(TaskbarEmbedder).GetField("_cachedRightWidgetLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, -1);
-        updateWidgetsMethod?.Invoke(embedder, null);
-        TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting = false;
+        try
+        {
+            TaskbarEmbedder.ExplorerTrayWndOverride = () => fakeTray.Handle;
+            TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting = true;
+            typeof(TaskbarEmbedder).GetField("_cachedLeftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, -1);
+            typeof(TaskbarEmbedder).GetField("_cachedRightWidgetLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, -1);
+            updateWidgetsMethod?.Invoke(embedder, null);
+            TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting = false;
 
-        // QueryWidgetsButtonEdge cache hit
-        typeof(TaskbarEmbedder).GetField("_cachedLeftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, 150);
-        typeof(TaskbarEmbedder).GetField("_cachedRightWidgetLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, 1200);
-        typeof(TaskbarEmbedder).GetField("_lastWidgetQueryTicks", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, System.Diagnostics.Stopwatch.GetTimestamp());
-        var queryWidgets = typeof(TaskbarEmbedder).GetMethod("QueryWidgetsButtonEdge", BindingFlags.NonPublic | BindingFlags.Static);
-        var cachedRes = ((int, int))queryWidgets?.Invoke(null, [fakeTray.Handle, 1920])!;
-        cachedRes.Item1.Should().Be(150);
-        cachedRes.Item2.Should().Be(1200);
+            // QueryWidgetsButtonEdge cache hit
+            typeof(TaskbarEmbedder).GetField("_cachedLeftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, 150);
+            typeof(TaskbarEmbedder).GetField("_cachedRightWidgetLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, 1200);
+            typeof(TaskbarEmbedder).GetField("_lastWidgetQueryTicks", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, System.Diagnostics.Stopwatch.GetTimestamp());
+            var queryWidgets = typeof(TaskbarEmbedder).GetMethod("QueryWidgetsButtonEdge", BindingFlags.NonPublic | BindingFlags.Static);
+            var cachedRes = ((int, int))queryWidgets?.Invoke(null, [fakeTray.Handle, 1920])!;
+            cachedRes.Item1.Should().Be(150);
+            cachedRes.Item2.Should().Be(1200);
 
-        // Controls inside fakeTray for UIAutomation queries
-        var containerBtn = new Button { Name = "TaskbarItemsContainer", Bounds = new Rectangle(100, 0, 400, 40) };
-        var childBtn = new Button { Name = "AppButton1", Bounds = new Rectangle(10, 5, 50, 30) };
-        containerBtn.Controls.Add(childBtn);
-        fakeTray.Controls.Add(containerBtn);
+            // Controls inside fakeTray for UIAutomation queries
+            var containerBtn = new Button { Name = "TaskbarItemsContainer", Bounds = new Rectangle(100, 0, 400, 40) };
+            var childBtn = new Button { Name = "AppButton1", Bounds = new Rectangle(10, 5, 50, 30) };
+            containerBtn.Controls.Add(childBtn);
+            fakeTray.Controls.Add(containerBtn);
 
-        var widgetsBtn = new Button { Name = "WidgetsButton", Bounds = new Rectangle(50, 5, 100, 30) };
-        fakeTray.Controls.Add(widgetsBtn);
-        fakeTray.Show();
+            var widgetsBtn = new Button { Name = "WidgetsButton", Bounds = new Rectangle(50, 5, 100, 30) };
+            fakeTray.Controls.Add(widgetsBtn);
+            fakeTray.Show();
 
-        // UIAutomation find WidgetsButton
-        typeof(TaskbarEmbedder).GetField("_cachedLeftWidgetRightEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, -1);
-        typeof(TaskbarEmbedder).GetField("_cachedRightWidgetLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, -1);
-        var autoWidgetRes = ((int, int))queryWidgets?.Invoke(null, [fakeTray.Handle, 1920])!;
-        autoWidgetRes.Should().NotBe((-1, -1));
+            // UIAutomation find WidgetsButton
+            TaskbarEmbedder.InvalidateCaches();
+            var autoWidgetRes = ((int, int))queryWidgets?.Invoke(null, [fakeTray.Handle, 1920])!;
+            autoWidgetRes.Should().NotBe((-1, -1));
 
-        // 13. QueryAppListRightEdgeFromAutomation error path, null tray path, and UIAutomation find
-        var queryAppAutomation = typeof(TaskbarEmbedder).GetMethod("QueryAppListRightEdgeFromAutomation", BindingFlags.NonPublic | BindingFlags.Static);
-        TaskbarEmbedder.ExplorerTrayWndOverride = () => IntPtr.Zero;
-        var resNullTray = (int)queryAppAutomation?.Invoke(null, [1920])!;
-        resNullTray.Should().Be(-1);
+            // 13. QueryAppListRightEdgeFromAutomation error path, null tray path, and UIAutomation find
+            var queryAppAutomation = typeof(TaskbarEmbedder).GetMethod("QueryAppListRightEdgeFromAutomation", BindingFlags.NonPublic | BindingFlags.Static);
+            TaskbarEmbedder.ExplorerTrayWndOverride = () => IntPtr.Zero;
+            var resNullTray = (int)queryAppAutomation?.Invoke(null, [1920])!;
+            resNullTray.Should().Be(-1);
 
-        TaskbarEmbedder.ExplorerTrayWndOverride = () => fakeTray.Handle;
-        var autoAppRight = (int)queryAppAutomation?.Invoke(null, [1920])!;
-        autoAppRight.Should().BeGreaterThan(0);
+            TaskbarEmbedder.ExplorerTrayWndOverride = () => fakeTray.Handle;
+            var autoAppRight = (int)queryAppAutomation?.Invoke(null, [1920])!;
+            autoAppRight.Should().BeGreaterThan(0);
 
-        TaskbarEmbedder.ThrowInQueryAppListRightEdgeFromAutomationForTesting = true;
-        typeof(TaskbarEmbedder).GetField("_cachedAppListRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
-        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, IntPtr.Zero);
-        queryAppBand?.Invoke(embedder, null);
-        TaskbarEmbedder.ThrowInQueryAppListRightEdgeFromAutomationForTesting = false;
-        TaskbarEmbedder.ExplorerTrayWndOverride = null;
+            TaskbarEmbedder.ThrowInQueryAppListRightEdgeFromAutomationForTesting = true;
+            typeof(TaskbarEmbedder).GetField("_cachedAppListRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
+            typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, IntPtr.Zero);
+            queryAppBand?.Invoke(embedder, null);
+            TaskbarEmbedder.ThrowInQueryAppListRightEdgeFromAutomationForTesting = false;
+        }
+        finally
+        {
+            TaskbarEmbedder.ExplorerTrayWndOverride = null;
+        }
 
         // 14. ThrowInIsTaskbarCenteredForTesting
         TaskbarEmbedder.IsTaskbarCenteredOverride = null;
@@ -1972,21 +1742,21 @@ public class TaskbarEmbedderTests
         TaskbarEmbedder.CalculateMaxButtonRight([new System.Windows.Rect(150, 0, 50, 20), new System.Windows.Rect(100, 0, 40, 20)]).Should().Be(200);
 
         // 3. CalculateFromWorkingArea edge tests
-        var bounds = new System.Drawing.Rectangle(0, 0, 1920, 1080);
+        var bounds = new Rectangle(0, 0, 1920, 1080);
         // Bottom
-        var (bRect, bEdge) = TaskbarEmbedder.CalculateFromWorkingArea(bounds, new System.Drawing.Rectangle(0, 0, 1920, 1032));
+        var (bRect, bEdge) = TaskbarEmbedder.CalculateFromWorkingArea(bounds, new Rectangle(0, 0, 1920, 1032));
         bEdge.Should().Be(NativeMethods.ABE_BOTTOM);
         bRect.Height.Should().Be(48);
         // Top
-        var (tRect, tEdge) = TaskbarEmbedder.CalculateFromWorkingArea(bounds, new System.Drawing.Rectangle(0, 48, 1920, 1032));
+        var (tRect, tEdge) = TaskbarEmbedder.CalculateFromWorkingArea(bounds, new Rectangle(0, 48, 1920, 1032));
         tEdge.Should().Be(NativeMethods.ABE_TOP);
         tRect.Height.Should().Be(48);
         // Right
-        var (rRect, rEdge) = TaskbarEmbedder.CalculateFromWorkingArea(bounds, new System.Drawing.Rectangle(0, 0, 1872, 1080));
+        var (rRect, rEdge) = TaskbarEmbedder.CalculateFromWorkingArea(bounds, new Rectangle(0, 0, 1872, 1080));
         rEdge.Should().Be(NativeMethods.ABE_RIGHT);
         rRect.Width.Should().Be(48);
         // Left
-        var (lRect, lEdge) = TaskbarEmbedder.CalculateFromWorkingArea(bounds, new System.Drawing.Rectangle(48, 0, 1872, 1080));
+        var (lRect, lEdge) = TaskbarEmbedder.CalculateFromWorkingArea(bounds, new Rectangle(48, 0, 1872, 1080));
         lEdge.Should().Be(NativeMethods.ABE_LEFT);
         lRect.Width.Should().Be(48);
         // Fallback (identical bounds)
@@ -1995,7 +1765,7 @@ public class TaskbarEmbedderTests
         fRect.Height.Should().Be(48);
 
         // 4. Band positioning failure and clamping paths
-        using var fakeForm = new System.Windows.Forms.Form();
+        using var fakeForm = new Form();
         fakeForm.SetBounds(0, 0, 800, 48);
         fakeForm.Show();
 
@@ -2004,7 +1774,7 @@ public class TaskbarEmbedderTests
         var embedder = new TaskbarEmbedder(cfg);
         typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, fakeForm.Handle);
 
-        using var fakeOverlay = new System.Windows.Forms.Form();
+        using var fakeOverlay = new Form();
         fakeOverlay.SetBounds(0, 0, 100, 30);
         fakeOverlay.Show();
 
@@ -2012,11 +1782,11 @@ public class TaskbarEmbedderTests
 
         // Clamping branch when size width > parent width
         cfg.Overlay.Placement = "TaskbarLeft";
-        var resClamp = positionBand?.Invoke(embedder, [fakeOverlay.Handle, new System.Drawing.Size(1000, 40)]);
+        var resClamp = positionBand?.Invoke(embedder, [fakeOverlay.Handle, new Size(1000, 40)]);
         resClamp.Should().Be(true);
 
         // Invalid overlay handle
-        var resInvalid = positionBand?.Invoke(embedder, [(IntPtr)0xDEAD, new System.Drawing.Size(100, 40)]);
+        var resInvalid = positionBand?.Invoke(embedder, [(IntPtr)0xDEAD, new Size(100, 40)]);
         resInvalid.Should().Be(false);
 
         // 5. GetAppListLeftEdge testing seams
@@ -2116,7 +1886,7 @@ public class TaskbarEmbedderTests
         try
         {
             TaskbarEmbedder.FailGetClientRectForTesting = true;
-            var resFail = positionBand?.Invoke(embedder, [fakeOverlay.Handle, new System.Drawing.Size(100, 40)]);
+            var resFail = positionBand?.Invoke(embedder, [fakeOverlay.Handle, new Size(100, 40)]);
             resFail.Should().Be(false);
             embedder.State.Should().Be(OverlayDeploymentState.Failed);
         }
@@ -2132,7 +1902,7 @@ public class TaskbarEmbedderTests
             cfg.Overlay.Placement = "TaskbarLeft";
             cfg.Overlay.PlacementOffset = 50;
             TaskbarEmbedder.AppListLeftEdgeOverride = () => 0;
-            var resX = (int)computeX?.Invoke(embedder, [new NativeMethods.RECT { Left = 0, Top = 0, Right = 800, Bottom = 48 }, new System.Drawing.Size(100, 40)])!;
+            var resX = (int)computeX?.Invoke(embedder, [new NativeMethods.Rect { Left = 0, Top = 0, Right = 800, Bottom = 48 }, new Size(100, 40)])!;
             resX.Should().BeGreaterThan(0);
         }
         finally
@@ -2141,7 +1911,7 @@ public class TaskbarEmbedderTests
         }
 
         // 13. UI Automation queries without button children (bounding rect fallback)
-        var panel = new System.Windows.Forms.Panel { Name = "TaskbarItemsContainer" };
+        var panel = new Panel { Name = "TaskbarItemsContainer" };
         panel.SetBounds(100, 0, 300, 48);
         fakeForm.Controls.Add(panel);
 
@@ -2162,5 +1932,725 @@ public class TaskbarEmbedderTests
 
         fakeOverlay.Close();
         fakeForm.Close();
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_CalculateTrayLeft_VariousBoundingBoxes()
+    {
+        // 1. Empty rects list
+        int resEmpty = TaskbarEmbedder.CalculateTrayLeft([], 1920);
+        resEmpty.Should().Be(-1);
+
+        // 2. Rectangles with empty or zero size
+        var invalidRects = new List<System.Windows.Rect>
+        {
+            System.Windows.Rect.Empty,
+            new(1000, 0, 0, 48),
+            new(1000, 0, 50, 0)
+        };
+        int resInvalid = TaskbarEmbedder.CalculateTrayLeft(invalidRects, 1920);
+        resInvalid.Should().Be(-1);
+
+        // 3. Rectangles on the left side of taskbar (Left < midX where midX = 960)
+        var leftSideRects = new List<System.Windows.Rect>
+        {
+            new(100, 0, 200, 48),
+            new(500, 0, 100, 48)
+        };
+        int resLeftSide = TaskbarEmbedder.CalculateTrayLeft(leftSideRects, 1920);
+        resLeftSide.Should().Be(-1);
+
+        // 4. Valid tray rectangles on the right side
+        var trayRects = new List<System.Windows.Rect>
+        {
+            new(1720, 0, 24, 48),  // e.g. NotificationChevron
+            new(1750, 0, 60, 48),  // e.g. SystemPromotedNotificationArea
+            new(1820, 0, 80, 48)   // e.g. ControlCenter / Clock
+        };
+        int resTray = TaskbarEmbedder.CalculateTrayLeft(trayRects, 1920);
+        resTray.Should().Be(1720);
+
+        // 5. Zero taskbar width defaults midX to 0
+        int resZeroWidth = TaskbarEmbedder.CalculateTrayLeft([new(50, 0, 100, 48)], 0);
+        resZeroWidth.Should().Be(50);
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_TrayLeftEdgeAutomation_Tests()
+    {
+        // Reset static caches
+        var resetStaticCaches = typeof(TaskbarEmbedder).GetMethod("ResetStaticEdgeCaches", BindingFlags.NonPublic | BindingFlags.Static)!;
+        resetStaticCaches.Invoke(null, null);
+
+        using var fakeTray = new Form { Bounds = new Rectangle(0, 1000, 1920, 48) };
+        TaskbarEmbedder.ExplorerTrayWndOverride = () => fakeTray.Handle;
+
+        try
+        {
+            // 1. Test TrayLeftEdgeAutomationOverride hook in GetTrayLeftEdge
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = width => 1650;
+            var getTrayLeft = typeof(TaskbarEmbedder).GetMethod("GetTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+            int trayLeft = (int)getTrayLeft.Invoke(null, null)!;
+            trayLeft.Should().Be(1650);
+
+            // 2. ThrowInTrayLeftEdgeAutomationForTesting hook in QueryTrayLeftEdgeFromAutomation
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = null;
+            TaskbarEmbedder.ThrowInTrayLeftEdgeAutomationForTesting = true;
+            var queryTrayAuto = typeof(TaskbarEmbedder).GetMethod("QueryTrayLeftEdgeFromAutomation", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var actThrow = () => queryTrayAuto.Invoke(null, [fakeTray.Handle, 1920]);
+            actThrow.Should().Throw<TargetInvocationException>()
+                .WithInnerException<InvalidOperationException>()
+                .WithMessage("Simulated tray left edge automation error");
+            TaskbarEmbedder.ThrowInTrayLeftEdgeAutomationForTesting = false;
+
+            // 3. Automation query on fake tray without matching elements returns -1
+            int queryNone = (int)queryTrayAuto.Invoke(null, [fakeTray.Handle, 1920])!;
+            queryNone.Should().Be(-1);
+
+            // 4. Fallback EstimateTrayWidth
+            var estWidthMethod = typeof(TaskbarEmbedder).GetMethod("EstimateTrayWidth", BindingFlags.NonPublic | BindingFlags.Static)!;
+            int estWidth = (int)estWidthMethod.Invoke(null, null)!;
+            estWidth.Should().BeGreaterThanOrEqualTo(200);
+        }
+        finally
+        {
+            TaskbarEmbedder.ExplorerTrayWndOverride = null;
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = null;
+            TaskbarEmbedder.ThrowInTrayLeftEdgeAutomationForTesting = false;
+            resetStaticCaches.Invoke(null, null);
+            fakeTray.Close();
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_CalculateTrayLeft_NegativeCoordinates()
+    {
+        // Monitor positioned to the left of primary: bounds -2560 to -512 (width 2048)
+        var rects = new List<System.Windows.Rect>
+        {
+            new(-700, 0, 80, 48),  // Clock on right side of secondary monitor
+            new(-2400, 0, 60, 48)  // Start button on left side of secondary monitor
+        };
+
+        int trayLeft = TaskbarEmbedder.CalculateTrayLeft(rects, 2048);
+        trayLeft.Should().Be(-700);
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_SecondaryTaskbar_EstimateTrayWidth()
+    {
+        using var fakeSecondaryTray = new Form { Bounds = new Rectangle(-2560, 0, 2048, 48) };
+        try
+        {
+            TaskbarEmbedder.CurrentTargetTrayWnd = fakeSecondaryTray.Handle;
+            TaskbarEmbedder.IsSecondaryTrayWindowOverride = _ => true;
+            var estWidthMethod = typeof(TaskbarEmbedder).GetMethod("EstimateTrayWidth", BindingFlags.NonPublic | BindingFlags.Static)!;
+            int estWidth = (int)estWidthMethod.Invoke(null, null)!;
+            estWidth.Should().Be(LocalTelemetry.App.Win32.WindowHelpers.Scale(80, 1f));
+        }
+        finally
+        {
+            TaskbarEmbedder.CurrentTargetTrayWnd = null;
+            TaskbarEmbedder.IsSecondaryTrayWindowOverride = null;
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_IsRightDockedId_IdentifiesKnownTrayElements()
+    {
+        TaskbarEmbedder.IsRightDockedId("NotificationChevron").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("SystemPromotedNotificationArea").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("ClockButton").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("TimeWidget").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("NotificationCenterButton").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("Clock").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("RandomAppButton").Should().BeFalse();
+        TaskbarEmbedder.IsRightDockedId(string.Empty).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_ScanTaskbar_HandlesZeroHwndAndTestingFlags()
+    {
+        var zeroRes = TaskbarEmbedder.ScanTaskbar(IntPtr.Zero, 1920, 0);
+        zeroRes.AppsLeft.Should().Be(-1);
+        zeroRes.AppsRight.Should().Be(-1);
+        zeroRes.TrayLeft.Should().Be(-1);
+
+        try
+        {
+            TaskbarEmbedder.ThrowInScanTaskbarForTesting = true;
+            var act = () => TaskbarEmbedder.ScanTaskbar((IntPtr)12345, 1920, 0);
+            act.Should().Throw<InvalidOperationException>();
+        }
+        finally
+        {
+            TaskbarEmbedder.ThrowInScanTaskbarForTesting = false;
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_ScanTaskbar_CachesResultsAndClearsOnReset()
+    {
+        var testHandle = (IntPtr)0x12345;
+        var fakeResult = new TaskbarEmbedder.TaskbarScanResult(800, 100, 1600, Stopwatch.GetTimestamp());
+        var cache = (System.Collections.Concurrent.ConcurrentDictionary<IntPtr, TaskbarEmbedder.TaskbarScanResult>)
+            typeof(TaskbarEmbedder).GetField("_taskbarScanCache", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+
+        cache[testHandle] = fakeResult;
+
+        try
+        {
+            var res = TaskbarEmbedder.ScanTaskbar(testHandle, 1920, 0);
+            res.Should().Be(fakeResult);
+
+            TaskbarEmbedder.InvalidateCaches();
+
+            var resAfterReset = TaskbarEmbedder.ScanTaskbar(testHandle, 1920, 0);
+            resAfterReset.Should().NotBe(fakeResult);
+        }
+        finally
+        {
+            TaskbarEmbedder.InvalidateCaches();
+        }
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_IsAdjacentTrayChild_And_ClusterLeft_Coverage()
+    {
+        var isAdjacentMethod = typeof(TaskbarEmbedder).GetMethod("IsAdjacentTrayChild", BindingFlags.NonPublic | BindingFlags.Static);
+        isAdjacentMethod.Should().NotBeNull();
+
+        using var trayForm = new Form { StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(0, 0, 1920, 50) };
+        trayForm.Show();
+        using var childForm = new Form { StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(1200, 0, 80, 50) };
+        childForm.Show();
+
+        NativeMethods.GetWindowRect(childForm.Handle, out var actualCr);
+        var trayRect = new NativeMethods.Rect { Left = 0, Top = 0, Right = actualCr.Right + 500, Bottom = 50 };
+        int clusterLeft = actualCr.Right + 10;
+
+        // Valid adjacent child
+        object[] args = [childForm.Handle, trayRect, clusterLeft, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0];
+        bool res = (bool)isAdjacentMethod.Invoke(null, args)!;
+        res.Should().BeTrue();
+        ((int)args[6]).Should().Be(actualCr.Left);
+
+        // App overlay window handle or title -> false (must not self-detect)
+        TaskbarEmbedder.ActiveOverlayHwnds.TryAdd(childForm.Handle, 0);
+        args = [childForm.Handle, trayRect, clusterLeft, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+        TaskbarEmbedder.ActiveOverlayHwnds.TryRemove(childForm.Handle, out _);
+
+        childForm.Text = "LocalTelemetry_Overlay";
+        args = [childForm.Handle, trayRect, clusterLeft, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+        childForm.Text = "MockChild";
+
+        // Same as rebar or trayNotify or clock -> false
+        args = [childForm.Handle, trayRect, clusterLeft, childForm.Handle, IntPtr.Zero, IntPtr.Zero, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+
+        args = [childForm.Handle, trayRect, clusterLeft, IntPtr.Zero, childForm.Handle, IntPtr.Zero, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+
+        args = [childForm.Handle, trayRect, clusterLeft, IntPtr.Zero, IntPtr.Zero, childForm.Handle, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+
+        // Hidden window -> false
+        childForm.Visible = false;
+        args = [childForm.Handle, trayRect, clusterLeft, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+        childForm.Visible = true;
+
+        // Horizontally not adjacent (too far left: actualCr.Right < clusterLeft - 20)
+        int farClusterLeft = actualCr.Right + 50;
+        args = [childForm.Handle, trayRect, farClusterLeft, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+
+        // Not reasonable bounds (tray width too small so child exceeds 45% of width)
+        var narrowTrayRect = new NativeMethods.Rect { Left = 0, Top = actualCr.Top, Right = actualCr.Width + 10, Bottom = actualCr.Bottom };
+        args = [childForm.Handle, narrowTrayRect, clusterLeft, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+
+        // Zero/negative width window handle (IntPtr.Zero) -> false
+        args = [IntPtr.Zero, trayRect, clusterLeft, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0];
+        ((bool)isAdjacentMethod.Invoke(null, args)!).Should().BeFalse();
+
+        // FindAdjacentClusterLeft with childForm as a child of trayForm
+        NativeMethods.SetParent(childForm.Handle, trayForm.Handle);
+        var findClusterMethod = typeof(TaskbarEmbedder).GetMethod("FindAdjacentClusterLeft", BindingFlags.NonPublic | BindingFlags.Static);
+        findClusterMethod.Should().NotBeNull();
+        int finalCluster = (int)findClusterMethod.Invoke(null, [trayForm.Handle, trayRect, clusterLeft, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero])!;
+        finalCluster.Should().BeLessThanOrEqualTo(clusterLeft);
+
+        trayForm.Close();
+        childForm.Close();
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_RefactoredMethods_CompleteBranchCoverage()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+
+        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1920, 48) };
+        using var bandForm = new Form { Bounds = new Rectangle(100, 0, 400, 48) };
+        parentForm.Show();
+        bandForm.Show();
+
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, parentForm.Handle);
+        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, bandForm.Handle);
+
+        // 1. QueryLegacyTaskBandRightEdge and LeftEdge with valid window
+        var queryRight = typeof(TaskbarEmbedder).GetMethod("QueryLegacyTaskBandRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var queryLeft = typeof(TaskbarEmbedder).GetMethod("QueryLegacyTaskBandLeftEdge", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        ((int)queryRight.Invoke(embedder, null)!).Should().BeGreaterThan(0);
+        ((int)queryLeft.Invoke(embedder, null)!).Should().BeGreaterThanOrEqualTo(0);
+
+        // When taskband is IntPtr.Zero
+        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, IntPtr.Zero);
+        ((int)queryRight.Invoke(embedder, null)!).Should().Be(-1);
+        ((int)queryLeft.Invoke(embedder, null)!).Should().Be(-1);
+
+        // 2. ResolveDynamicAppListRightEdge and LeftEdge automation overrides
+        var resolveRight = typeof(TaskbarEmbedder).GetMethod("ResolveDynamicAppListRightEdge", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var resolveLeft = typeof(TaskbarEmbedder).GetMethod("ResolveDynamicAppListLeftEdge", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        try
+        {
+            TaskbarEmbedder.AppListRightEdgeAutomationOverride = _ => 999;
+            TaskbarEmbedder.AppListLeftEdgeAutomationOverride = _ => 111;
+            ((int)resolveRight.Invoke(embedder, null)!).Should().Be(999);
+            ((int)resolveLeft.Invoke(embedder, null)!).Should().Be(111);
+        }
+        finally
+        {
+            TaskbarEmbedder.AppListRightEdgeAutomationOverride = null;
+            TaskbarEmbedder.AppListLeftEdgeAutomationOverride = null;
+        }
+
+        // When overrides are null, scan taskbar fallback
+        int dynRight = (int)resolveRight.Invoke(embedder, null)!;
+        int dynLeft = (int)resolveLeft.Invoke(embedder, null)!;
+        dynRight.Should().BeInRange(-1, 1920);
+        dynLeft.Should().BeInRange(-1, 1920);
+
+        // 3. ResolveClientRightBoundary with valid boundary vs invalid (-1)
+        var resolveClientRight = typeof(TaskbarEmbedder).GetMethod("ResolveClientRightBoundary", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var parentRect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 48 };
+
+        typeof(TaskbarEmbedder).GetField("_trayLeftEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, 1600);
+        var expectedPt = new NativeMethods.Point { X = 1600, Y = 0 };
+        NativeMethods.ScreenToClient(parentForm.Handle, ref expectedPt);
+        int clientRight = (int)resolveClientRight.Invoke(embedder, [parentRect])!;
+        clientRight.Should().Be(expectedPt.X);
+
+        typeof(TaskbarEmbedder).GetField("_trayLeftEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
+        int fallbackRight = (int)resolveClientRight.Invoke(embedder, [parentRect])!;
+        fallbackRight.Should().BeGreaterThan(0);
+
+        // 4. FindRebarDeskBandRightBound with _trayLeftEdge == -1 vs valid
+        var findDeskBandBound = typeof(TaskbarEmbedder).GetMethod("FindRebarDeskBandRightBound", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        typeof(TaskbarEmbedder).GetField("_trayLeftEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, -1);
+        int bound1 = (int)findDeskBandBound.Invoke(embedder, [500, 1920])!;
+        bound1.Should().Be(1920);
+
+        typeof(TaskbarEmbedder).GetField("_trayLeftEdge", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, 1500);
+        var expectedTrayPt = new NativeMethods.Point { X = 1500, Y = 0 };
+        NativeMethods.ScreenToClient(parentForm.Handle, ref expectedTrayPt);
+        int bound2 = (int)findDeskBandBound.Invoke(embedder, [500, 1920])!;
+        bound2.Should().Be(expectedTrayPt.X);
+
+        parentForm.Close();
+        bandForm.Close();
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_ComputeBandLeftAlignedX_PlacementRight_NeverOverlapsAppButtonsWhenConstrained()
+    {
+        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1000, 48) };
+        var cfg = new AppSettings();
+        cfg.Overlay.Placement = "right";
+        cfg.Overlay.PlacementOffset = 5;
+
+        var embedder = new TaskbarEmbedder(cfg);
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, parentForm.Handle);
+
+        try
+        {
+            TaskbarEmbedder.AppListRightEdgeOverride = () => 600;
+
+            var compute = typeof(TaskbarEmbedder).GetMethod("ComputeBandLeftAlignedX", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            // clientRightBoundary = 500, overlay width = 400.
+            // Available slot = 500 - 600 - 10 = 0px. Overlay is 400px.
+            int x = (int)compute.Invoke(embedder, [new Size(400, 30), 500])!;
+
+            var expectedPt = new NativeMethods.Point { X = 600, Y = 0 };
+            NativeMethods.ScreenToClient(parentForm.Handle, ref expectedPt);
+            int expectedX = Math.Max(0, expectedPt.X) + cfg.Overlay.PlacementOffset;
+
+            // Overlay must be clamped so it begins at or after appRight + offset, never overlapping app icons
+            x.Should().Be(expectedX);
+            embedder.IsTaskbarSpaceConstrained.Should().BeTrue();
+            embedder.AvailableSlotWidth.Should().Be(Math.Max(0, 500 - Math.Max(0, expectedPt.X) - (2 * cfg.Overlay.PlacementOffset)));
+        }
+        finally
+        {
+            TaskbarEmbedder.AppListRightEdgeOverride = null;
+        }
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_ComputeBandWin10X_SpaceConstrained_ClampsWithoutOverlappingApps()
+    {
+        using var parentForm = new Form
+        {
+            StartPosition = FormStartPosition.Manual,
+            FormBorderStyle = FormBorderStyle.None,
+            Bounds = new Rectangle(0, 0, 1000, 40)
+        };
+        using var bandForm = new Form { Bounds = new Rectangle(0, 0, 800, 40) };
+        parentForm.Show();
+        bandForm.Show();
+        NativeMethods.SetParent(bandForm.Handle, parentForm.Handle);
+
+        var cfg = new AppSettings();
+        cfg.Overlay.Placement = "right";
+        cfg.Overlay.PlacementOffset = 5;
+
+        var embedder = new TaskbarEmbedder(cfg);
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, parentForm.Handle);
+        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, bandForm.Handle);
+        typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, false);
+
+        try
+        {
+            TaskbarEmbedder.AppListRightEdgeOverride = () => 700;
+            var compute = typeof(TaskbarEmbedder).GetMethod("ComputeBandWin10X", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            // Slot is parent width (800) - appRight (approx 536) - 2*offset (10) = 254px.
+            // Overlay width is 400px > 254px available.
+            var parentRect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 800, Bottom = 40 };
+            int x = (int)compute.Invoke(embedder, [parentRect, new Size(400, 30)])!;
+
+            // Overlay must not overlap appRight; must be clamped to minRightX.
+            var pt = new NativeMethods.Point { X = 700, Y = 0 };
+            NativeMethods.ScreenToClient(parentForm.Handle, ref pt);
+            int expectedMinX = Math.Max(0, pt.X) + cfg.Overlay.PlacementOffset;
+
+            x.Should().Be(expectedMinX);
+            embedder.IsTaskbarSpaceConstrained.Should().BeTrue();
+            embedder.AvailableSlotWidth.Should().Be(Math.Max(0, 800 - Math.Max(0, pt.X) - (2 * cfg.Overlay.PlacementOffset)));
+        }
+        finally
+        {
+            TaskbarEmbedder.AppListRightEdgeOverride = null;
+            parentForm.Close();
+            bandForm.Close();
+        }
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_CalculateAvailableSlotWidth_Win10Mode_ComputesExpectedWidth()
+    {
+        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1000, 40) };
+        using var bandForm = new Form { Bounds = new Rectangle(0, 0, 600, 40) };
+        parentForm.Show();
+        bandForm.Show();
+        NativeMethods.SetParent(bandForm.Handle, parentForm.Handle);
+
+        var cfg = new AppSettings();
+        cfg.Overlay.Placement = "right";
+        cfg.Overlay.PlacementOffset = 5;
+
+        var embedder = new TaskbarEmbedder(cfg);
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, parentForm.Handle);
+        typeof(TaskbarEmbedder).GetField("_taskBandHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, bandForm.Handle);
+        typeof(TaskbarEmbedder).GetField("_isWin11", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, false);
+
+        try
+        {
+            TaskbarEmbedder.AppListRightEdgeOverride = () => 600;
+
+            NativeMethods.GetClientRect(parentForm.Handle, out var parentRect);
+            int slotWidth = embedder.CalculateAvailableSlotWidth();
+            var pt = new NativeMethods.Point { X = 600, Y = 0 };
+            NativeMethods.ScreenToClient(parentForm.Handle, ref pt);
+            int expected = Math.Max(0, parentRect.Width - Math.Max(0, pt.X) - (2 * cfg.Overlay.PlacementOffset));
+
+            slotWidth.Should().Be(expected);
+        }
+        finally
+        {
+            TaskbarEmbedder.AppListRightEdgeOverride = null;
+            parentForm.Close();
+            bandForm.Close();
+        }
+    }
+
+    [WpfFact]
+    public void TaskbarEmbedder_SecondaryTray_And_RightSlotWidth_Coverage()
+    {
+        var origFind = TaskbarEmbedder.FindWindowExOverride;
+        var origThrow = TaskbarEmbedder.ThrowInExplorerLookupForTesting;
+        try
+        {
+            using var f = new Form { Bounds = new Rectangle(0, 0, 100, 40) };
+            _ = f.Handle;
+            int call = 0;
+            TaskbarEmbedder.FindWindowExOverride = (_, _, cls, _) =>
+            {
+                if (cls == "Shell_SecondaryTrayWnd" && call++ == 0) return f.Handle;
+                return IntPtr.Zero;
+            };
+            TaskbarEmbedder.ThrowInExplorerLookupForTesting = true;
+            var res = TaskbarEmbedder.FindExplorerSecondaryTrayWnds();
+            res.Should().BeEmpty();
+        }
+        finally
+        {
+            TaskbarEmbedder.FindWindowExOverride = origFind;
+            TaskbarEmbedder.ThrowInExplorerLookupForTesting = origThrow;
+        }
+
+        // ResolveSecondaryTrayLeftEdge fallback to trayRect.Right when no clock/elements exist
+        var resolveSec = typeof(TaskbarEmbedder).GetMethod("ResolveSecondaryTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var rect = new NativeMethods.Rect { Left = 0, Top = 1040, Right = 1920, Bottom = 1080 };
+        var secEdge = (int)resolveSec.Invoke(null, [IntPtr.Zero, rect])!;
+        secEdge.Should().Be(1920);
+
+        // CalculateRightSlotWidth with both valid and -1 rightBoundary
+        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1000, 40) };
+        _ = parentForm.Handle;
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, parentForm.Handle);
+        var calcRight = typeof(TaskbarEmbedder).GetMethod("CalculateRightSlotWidth", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        try
+        {
+            TaskbarEmbedder.RightWidgetLeftEdgeOverride = () => 800;
+            TaskbarEmbedder.AppListRightEdgeOverride = () => 400;
+            int w1 = (int)calcRight.Invoke(embedder, [new NativeMethods.Rect { Left = 0, Top = 0, Right = 1000, Bottom = 40 }, 5])!;
+            w1.Should().BeGreaterThanOrEqualTo(0);
+
+            TaskbarEmbedder.RightWidgetLeftEdgeOverride = () => -1;
+            int w2 = (int)calcRight.Invoke(embedder, [new NativeMethods.Rect { Left = 0, Top = 0, Right = 1000, Bottom = 40 }, 5])!;
+            w2.Should().BeGreaterThanOrEqualTo(0);
+        }
+        finally
+        {
+            TaskbarEmbedder.RightWidgetLeftEdgeOverride = null;
+            TaskbarEmbedder.AppListRightEdgeOverride = null;
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_CalculationsAndSlotWidth_Coverage()
+    {
+        // 1. IsRightDockedId
+        TaskbarEmbedder.IsRightDockedId("NotificationChevron").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("ClockButton").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("SystemTrayIcons").Should().BeTrue();
+        TaskbarEmbedder.IsRightDockedId("RandomButton").Should().BeFalse();
+
+        // 2. CalculateTrayLeft
+        var emptyRects = new List<System.Windows.Rect>();
+        TaskbarEmbedder.CalculateTrayLeft(emptyRects, 1920).Should().Be(-1);
+
+        var validRects = new List<System.Windows.Rect>
+        {
+            new System.Windows.Rect(1600, 0, 50, 40),
+            new System.Windows.Rect(1700, 0, 100, 40)
+        };
+        TaskbarEmbedder.CalculateTrayLeft(validRects, 1920, 0).Should().Be(1600);
+
+        // 3. CalculateAvailableSlotWidth
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+
+        // Parent HWND zero -> 0
+        embedder.CalculateAvailableSlotWidth().Should().Be(0);
+
+        // Parent HWND set
+        using var parentForm = new Form { Bounds = new Rectangle(0, 0, 1920, 40) };
+        _ = parentForm.Handle;
+        typeof(TaskbarEmbedder).GetField("_parentHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(embedder, parentForm.Handle);
+
+        // Placement = "left"
+        cfg.Overlay.Placement = "left";
+        var actLeft = () => embedder.CalculateAvailableSlotWidth();
+        actLeft.Should().NotThrow();
+
+        // Placement = "right"
+        cfg.Overlay.Placement = "right";
+        var actRight = () => embedder.CalculateAvailableSlotWidth();
+        actRight.Should().NotThrow();
+
+        // 4. ResolveSecondaryTrayLeftEdge & ResolvePrimaryTrayLeftEdge
+        var secResolve = typeof(TaskbarEmbedder).GetMethod("ResolveSecondaryTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+        int secResult = (int)secResolve.Invoke(null, [parentForm.Handle, new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 }])!;
+        secResult.Should().Be(1920);
+
+        var primResolve = typeof(TaskbarEmbedder).GetMethod("ResolvePrimaryTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+        int primResult = (int)primResolve.Invoke(null, [parentForm.Handle, new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 }, false])!;
+        primResult.Should().Be(1920);
+
+        // 5. QueryWidgetsButtonEdge with simulated throw
+        var priorThrow = TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting;
+        try
+        {
+            TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting = true;
+            var queryWidgets = typeof(TaskbarEmbedder).GetMethod("QueryWidgetsButtonEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+            var actWidgets = () => queryWidgets.Invoke(null, [parentForm.Handle, 1920]);
+            actWidgets.Should().NotThrow();
+        }
+        finally
+        {
+            TaskbarEmbedder.ThrowInQueryWidgetsButtonEdgeForTesting = priorThrow;
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_ResolveTrayLeftEdge_EdgeCases_Coverage()
+    {
+        var rect = new NativeMethods.Rect { Left = 0, Top = 0, Right = 1920, Bottom = 40 };
+
+        // 1. ThrowInTrayLeftEdgeForTesting
+        var priorThrow = TaskbarEmbedder.ThrowInTrayLeftEdgeForTesting;
+        try
+        {
+            TaskbarEmbedder.ThrowInTrayLeftEdgeForTesting = true;
+            TaskbarEmbedder.ResolveTrayLeftEdge(IntPtr.Zero, false).Should().Be(-1);
+            TaskbarEmbedder.ResolveTrayLeftEdge(IntPtr.Zero, true).Should().Be(-1);
+        }
+        finally
+        {
+            TaskbarEmbedder.ThrowInTrayLeftEdgeForTesting = priorThrow;
+        }
+
+        // 2. TrayLeftEdgeAutomationOverride
+        var priorOverride = TaskbarEmbedder.TrayLeftEdgeAutomationOverride;
+        try
+        {
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = _ => 1550;
+            var primResolve = typeof(TaskbarEmbedder).GetMethod("ResolvePrimaryTrayLeftEdge", BindingFlags.NonPublic | BindingFlags.Static)!;
+            int res = (int)primResolve.Invoke(null, [IntPtr.Zero, rect, false])!;
+            res.Should().Be(1550);
+
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = _ => -1;
+            int fallback = (int)primResolve.Invoke(null, [IntPtr.Zero, rect, false])!;
+            fallback.Should().BeGreaterThan(0);
+        }
+        finally
+        {
+            TaskbarEmbedder.TrayLeftEdgeAutomationOverride = priorOverride;
+        }
+    }
+
+    [Theory]
+    [InlineData("NotificationChevron", true)]
+    [InlineData("SystemPromotedNotificationArea", true)]
+    [InlineData("NotificationArea", true)]
+    [InlineData("SystemTrayFrameGrid", true)]
+    [InlineData("SystemTrayIcons", true)]
+    [InlineData("ControlCenterButton", true)]
+    [InlineData("ClockButton", true)]
+    [InlineData("NotificationCenterButton", true)]
+    [InlineData("TimeButton", true)]
+    [InlineData("TimeWidget", true)]
+    [InlineData("Clock", true)]
+    [InlineData("TaskbarApp", false)]
+    [InlineData("", false)]
+    public void TaskbarEmbedder_IsRightDockedId_MatchesExpected(string id, bool expected)
+    {
+        TaskbarEmbedder.IsRightDockedId(id).Should().Be(expected);
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_IsClockButtonCandidate_And_InvalidateCaches()
+    {
+        TaskbarEmbedder.InvalidateCaches();
+
+        var isCandidateMethod = typeof(TaskbarEmbedder).GetMethod(
+            "IsClockButtonCandidate",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        isCandidateMethod.Should().NotBeNull();
+
+        // Valid candidate: width in (20, 250), Right > maxRight, Left >= midX
+        var validRect = new System.Windows.Rect(1000, 0, 80, 40);
+        bool valid = (bool)isCandidateMethod.Invoke(null, [validRect, 900, 500.0])!;
+        valid.Should().BeTrue();
+
+        // Empty rect: invalid
+        bool empty = (bool)isCandidateMethod.Invoke(null, [System.Windows.Rect.Empty, 900, 500.0])!;
+        empty.Should().BeFalse();
+
+        // Width too small (<= 20)
+        var smallRect = new System.Windows.Rect(1000, 0, 15, 40);
+        bool small = (bool)isCandidateMethod.Invoke(null, [smallRect, 900, 500.0])!;
+        small.Should().BeFalse();
+
+        // Left < midX
+        var leftRect = new System.Windows.Rect(800, 0, 80, 40);
+        bool leftTooFar = (bool)isCandidateMethod.Invoke(null, [leftRect, 900, 500.0])!;
+        leftTooFar.Should().BeFalse();
+
+        // LogTrayEdgeChange
+        var logMethod = typeof(TaskbarEmbedder).GetMethod(
+            "LogTrayEdgeChange",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        logMethod.Should().NotBeNull();
+        logMethod.Invoke(null, [1200, "unit test"]);
+        logMethod.Invoke(null, [1210, "unit test suppressed change"]);
+        logMethod.Invoke(null, [1300, "unit test significant change"]);
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_CurrentTargetTrayWnd_And_LookupFailureTesting()
+    {
+        var dummyHandle = new IntPtr(0x5555);
+        try
+        {
+            TaskbarEmbedder.CurrentTargetTrayWnd = dummyHandle;
+            TaskbarEmbedder.FindExplorerTrayWnd().Should().Be(dummyHandle);
+
+            TaskbarEmbedder.CurrentTargetTrayWnd = null;
+            TaskbarEmbedder.ThrowInExplorerLookupForTesting = true;
+
+            var actPrimary = () => TaskbarEmbedder.FindExplorerTrayWnd();
+            actPrimary.Should().NotThrow();
+
+            var actSecondary = () => TaskbarEmbedder.FindExplorerSecondaryTrayWnds();
+            actSecondary.Should().NotThrow();
+        }
+        finally
+        {
+            TaskbarEmbedder.CurrentTargetTrayWnd = null;
+            TaskbarEmbedder.ThrowInExplorerLookupForTesting = false;
+        }
+    }
+
+    [Fact]
+    public void TaskbarEmbedder_RefreshTaskbarInfo_SecondaryTargetDisplay()
+    {
+        using var dummySecondaryTray = new Form { Bounds = new Rectangle(1920, 1000, 1920, 48) };
+        var secDisplay = new DisplayInfo
+        {
+            Id = "display_2",
+            IsPrimary = false,
+            TaskbarHwnd = dummySecondaryTray.Handle
+        };
+
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg, secDisplay);
+
+        var refreshMethod = typeof(TaskbarEmbedder).GetMethod(
+            "RefreshTaskbarInfo",
+            BindingFlags.NonPublic | BindingFlags.Instance);
+        refreshMethod.Should().NotBeNull();
+
+        var act = () => refreshMethod.Invoke(embedder, null);
+        act.Should().NotThrow();
     }
 }

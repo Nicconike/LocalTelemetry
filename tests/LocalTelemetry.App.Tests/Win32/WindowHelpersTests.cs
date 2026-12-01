@@ -419,4 +419,32 @@ public class WindowHelpersTests
             WindowHelpers.RunKeyQuery = null;
         }
     }
+
+    [Fact]
+    public void WindowHelpers_CheckSchtasksFallback_And_RegistryStartup_Coverage()
+    {
+        var checkFallback = typeof(WindowHelpers).GetMethod("CheckSchtasksFallback", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var actFallback = () => checkFallback.Invoke(null, null);
+        actFallback.Should().NotThrow();
+
+        var isReg = typeof(WindowHelpers).GetMethod("IsRegistryStartupEnabled", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var actReg = () => isReg.Invoke(null, null);
+        actReg.Should().NotThrow();
+
+        var prevFactory = WindowHelpers.TaskSchedulerFactory;
+        var prevExitCode = WindowHelpers.StartupQueryExitCode;
+        try
+        {
+            WindowHelpers.StartupQueryExitCode = null;
+            WindowHelpers.TaskSchedulerFactory = () => throw new InvalidOperationException("Simulated COM failure");
+            var isTs = typeof(WindowHelpers).GetMethod("IsScheduledTaskStartupEnabled", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            var actTs = () => isTs.Invoke(null, null);
+            actTs.Should().NotThrow();
+        }
+        finally
+        {
+            WindowHelpers.TaskSchedulerFactory = prevFactory;
+            WindowHelpers.StartupQueryExitCode = prevExitCode;
+        }
+    }
 }

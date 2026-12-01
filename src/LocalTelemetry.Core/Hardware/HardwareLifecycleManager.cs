@@ -26,6 +26,9 @@ public interface IHardwareLifecycleManager : IDisposable
     /// <summary>Fired when hardware devices (USB, storage, PnP) arrive or are removed.</summary>
     event Action? DevicePnPChanged;
 
+    /// <summary>Fired when the Windows user session is locked (<c>true</c>) or unlocked (<c>false</c>).</summary>
+    event Action<bool>? SessionLockStateChanged;
+
     /// <summary>Notifies the manager of an external display configuration change (e.g. from WM_DISPLAYCHANGE).</summary>
     void NotifyDisplayChanged();
 
@@ -50,8 +53,11 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
     public event Action? PowerResumed;
     public event Action? NetworkTopologyChanged;
     public event Action? DevicePnPChanged;
+    public event Action<bool>? SessionLockStateChanged;
 
-    private readonly object _lock = new();
+    private static event Action<bool>? GlobalSessionLockStateChanged;
+
+    private readonly Lock _lock = new();
     private bool _disposed;
     private bool _isSuspended;
     private DateTime _lastDisplayEvent = DateTime.MinValue;
@@ -62,6 +68,7 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
     private int _lastMonitorCount;
     private const int DebounceMs = 3000;
     private const int NetworkDebounceMs = 2000;
+    private readonly Timer? _networkTrailingTimer;
 
     internal static Action<HardwareLifecycleManager>? SubscribeSystemEventsHook { get; set; }
     internal static Action<HardwareLifecycleManager>? SubscribeNetworkChangeHook { get; set; }
@@ -73,6 +80,8 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
     /// </summary>
     public HardwareLifecycleManager()
     {
+        _networkTrailingTimer = new Timer(_ => FireNetworkTopologyChanged(), null, Timeout.Infinite, Timeout.Infinite);
+        GlobalSessionLockStateChanged += OnGlobalSessionLockStateChanged;
         try
         {
             if (SubscribeSystemEventsHook is not null)
@@ -152,15 +161,21 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Trace.WriteLine($"[HardwareLifecycleManager] Error logging session ending: {ex.Message}");
+            Log.Error(ex, "Error processing session ending event");
         }
+    }
+
+    private void OnGlobalSessionLockStateChanged(bool isLocked)
+    {
+        if (_disposed) return;
+        SessionLockStateChanged?.Invoke(isLocked);
     }
 
     private static void OnSessionSwitch(object? sender, SessionSwitchEventArgs e)
     {
         try
         {
-            string reason = e.Reason switch
+            string reason = e?.Reason switch
             {
                 SessionSwitchReason.SessionLock => "Session locked",
                 SessionSwitchReason.SessionUnlock => "Session unlocked",
@@ -168,13 +183,25 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
                 SessionSwitchReason.SessionLogoff => "User logged off",
                 SessionSwitchReason.RemoteConnect => "Remote desktop connected",
                 SessionSwitchReason.RemoteDisconnect => "Remote desktop disconnected",
-                _ => e.Reason.ToString()
+                _ => e?.Reason.ToString() ?? "Unknown"
             };
             Log.Info($"Windows session event ({reason})");
+
+            if (e is not null)
+            {
+                if (e.Reason == SessionSwitchReason.SessionLock)
+                {
+                    GlobalSessionLockStateChanged?.Invoke(true);
+                }
+                else if (e.Reason == SessionSwitchReason.SessionUnlock)
+                {
+                    GlobalSessionLockStateChanged?.Invoke(false);
+                }
+            }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Trace.WriteLine($"[HardwareLifecycleManager] Error logging session switch: {ex.Message}");
+            Log.Error(ex, "Error processing session switch event");
         }
     }
 
@@ -192,13 +219,38 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
     {
         if (_isSuspended) return;
 
+        bool fireImmediate = false;
         lock (_lock)
         {
             var now = DateTime.UtcNow;
-            if ((now - _lastNetworkEvent).TotalMilliseconds < NetworkDebounceMs) return;
-            _lastNetworkEvent = now;
+            if ((now - _lastNetworkEvent).TotalMilliseconds >= NetworkDebounceMs)
+            {
+                _lastNetworkEvent = now;
+                fireImmediate = true;
+            }
         }
 
+        if (fireImmediate)
+        {
+            FireNetworkTopologyChanged();
+        }
+
+        try
+        {
+            if (!_disposed)
+            {
+                _networkTrailingTimer?.Change(750, Timeout.Infinite);
+            }
+        }
+        catch (ObjectDisposedException ex)
+        {
+            Log.Debug(ex, "Network trailing timer disposed during trigger");
+        }
+    }
+
+    private void FireNetworkTopologyChanged()
+    {
+        if (_isSuspended || _disposed) return;
         try
         {
             Log.Debug("Network topology or availability changed; notifying network monitor");
@@ -278,6 +330,8 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
         {
             if (_disposed) return;
             _disposed = true;
+            GlobalSessionLockStateChanged -= OnGlobalSessionLockStateChanged;
+            _networkTrailingTimer?.Dispose();
         }
 
         try

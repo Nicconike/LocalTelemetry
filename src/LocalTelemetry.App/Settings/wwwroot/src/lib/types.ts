@@ -35,6 +35,13 @@ export interface MonitoringDto {
     logBatteryMode: number;
 }
 
+export interface DetectedDisplayDto {
+    id: string;
+    name: string;
+    isPrimary: boolean;
+    hasTaskbar: boolean;
+}
+
 export interface OverlayDto {
     visible: boolean;
     doubleClickAction: string;
@@ -52,11 +59,16 @@ export interface OverlayDto {
     groupColors: Record<string, string>;
     defaultMetricColors: Record<string, string>;
     followWindowsTheme: boolean;
+    layoutPreset?: string;
+    columns: string[][];
     row1: string[];
     userCustomizedMetricColors: string[];
     userCustomizedGroupColors: string[];
     taskbarSpaceConstrained?: boolean;
     availableSlotWidth?: number;
+    displayMode?: 'primary' | 'all' | 'custom';
+    enabledDisplays?: string[];
+    detectedDisplays?: DetectedDisplayDto[];
 }
 
 export interface AlertsDto {
@@ -72,6 +84,7 @@ export interface AlertsDto {
     alertCpuPower: boolean;
     alertGpuFreq: boolean;
     alertGpuPower: boolean;
+    alertDiskTemp: boolean;
     alertNetDaily: boolean;
     alertNetMonthly: boolean;
     cpuUsageMaxPct: number;
@@ -80,6 +93,7 @@ export interface AlertsDto {
     gpuVramMaxMb: number;
     cpuTempMaxC: number;
     gpuTempMaxC: number;
+    diskTempMaxC: number;
     batteryLowPct: number;
     cpuFreqMinMhz: number;
     cpuPowerMaxW: number;
@@ -89,6 +103,7 @@ export interface AlertsDto {
     netMonthlyMaxGb: number;
     showToastNotif: boolean;
     flashOverlay: boolean;
+    sustainedSecs?: number;
     cooldownSecs: number;
     fireOncePerSession: boolean;
 }
@@ -127,9 +142,17 @@ export interface DiskInfo {
     model: string;
     vendor: string;
     busType: string;
+    mediaType?: string | null;
+    displayType?: string | null;
+    formattedSize?: string | null;
     sizeGb?: string | null;
     diskIndex?: number | null;
     boot: boolean;
+    health?: string | null;
+    temperatureC?: number | null;
+    remainingLifePercent?: number | null;
+    totalWrittenTb?: string | null;
+    totalReadTb?: string | null;
 }
 
 export interface SystemInfo {
@@ -236,6 +259,7 @@ export type BridgeMessageType =
     | "checkForUpdates"
     | "openFolder"
     | "openUrl"
+    | "exportDatabase"
     | "log";
 
 export type BridgeEventType =
@@ -249,7 +273,9 @@ export type BridgeEventType =
     | "trafficToday"
     | "importDatResult"
     | "windowsUsageImportResult"
-    | "updateCheckResult";
+    | "exportDatabaseResult"
+    | "updateCheckResult"
+    | "taskbarSlotChanged";
 
 export interface BridgeMessage<T = unknown> {
     type: BridgeMessageType;

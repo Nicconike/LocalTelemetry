@@ -5,7 +5,7 @@
  * and updating docs/.vitepress/versions.mjs before VitePress builds.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, copyFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,7 +30,10 @@ const gitExecutable = (() => {
 function runGit(args) {
     try {
         return execFileSync(gitExecutable, args, { cwd: root, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    } catch {
+    } catch (err) {
+        if (process.env.DEBUG) {
+            console.debug(`[build-versions] Git execution failed for args '${args.join(' ')}': ${err.message}`);
+        }
         return '';
     }
 }
@@ -85,7 +88,7 @@ function compareSemVer(a, b) {
     return 0;
 }
 
-function getValidReleaseTags() {
+function getValidReleaseTags(includePrereleases = true) {
     const tagOutput = runGit(['tag', '-l', 'v*']);
     if (!tagOutput) return [];
 
@@ -100,6 +103,7 @@ function getValidReleaseTags() {
         .filter((t) => {
             const parsed = parseSemVer(t);
             if (!parsed) return false;
+            if (!includePrereleases && parsed.prereleaseType) return false;
             return compareSemVer(t, MIN_VERSION) >= 0;
         })
         .sort((a, b) => compareSemVer(b, a)); // Newest first
@@ -250,15 +254,35 @@ function updateVersionsFile(validTags) {
     writeFileSync(versionsFile, newContent);
 }
 
-function main() {
-    const args = process.argv.slice(2);
-    const force = args.includes('--force');
-    const tagArgIndex = args.indexOf('--tag');
-    const extraTag = tagArgIndex !== -1 && args[tagArgIndex + 1] ? args[tagArgIndex + 1] : process.env.RELEASE_TAG;
+function cleanStaleVersionDirs(activeTags) {
+    if (!existsSync(docsDir)) return;
+    const activeDirs = new Set(activeTags.map((tag) => `v${tag.replace(/^v/, '')}`));
+    try {
+        const entries = readdirSync(docsDir, { withFileTypes: true });
+        for (const entry of entries) {
+            if (entry.isDirectory() && /^v\d+\.\d+\.\d+/.test(entry.name)) {
+                if (!activeDirs.has(entry.name)) {
+                    console.log(`[build-versions] Removing stale version folder: docs/${entry.name}`);
+                    rmSync(join(docsDir, entry.name), { recursive: true, force: true });
+                }
+            }
+        }
+    } catch (err) {
+        console.warn(`[build-versions] Warning: Failed to clean stale version folders: ${err.message}`);
+    }
+}
 
-    console.log(`[build-versions] Scanning for release tags >= v${MIN_VERSION}...`);
-    const validTags = getValidReleaseTags();
+function ensureMermaidBundle() {
+    const mermaidOut = join(docsDir, 'public', 'mermaid.min.js');
+    if (!existsSync(mermaidOut)) {
+        const mermaidSource = join(docsDir, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js');
+        if (existsSync(mermaidSource)) {
+            copyFileSync(mermaidSource, mermaidOut);
+        }
+    }
+}
 
+function resolveTagsToBuild(validTags, extraTag) {
     if (extraTag) {
         const normalizedTag = extraTag.startsWith('v') ? extraTag : `v${extraTag}`;
         if (compareSemVer(normalizedTag, MIN_VERSION) >= 0 && !validTags.includes(normalizedTag)) {
@@ -268,25 +292,60 @@ function main() {
     }
 
     if (validTags.length === 0) {
-        console.log(`[build-versions] No release tags >= v${MIN_VERSION} found yet. Serving Latest docs only.`);
-        updateVersionsFile([]);
-        return;
+        return [];
     }
 
-    console.log(`[build-versions] Found ${validTags.length} valid tag(s): ${validTags.join(', ')}`);
+    const latestStable = validTags.find((t) => !parseSemVer(t)?.prereleaseType);
+    const tagsToBuild = [];
+    if (validTags[0]) {
+        tagsToBuild.push(validTags[0]);
+    }
+    if (latestStable && !tagsToBuild.includes(latestStable)) {
+        tagsToBuild.push(latestStable);
+    }
+    return tagsToBuild;
+}
 
+function extractAllDocs(tagsToBuild, force) {
+    cleanStaleVersionDirs(tagsToBuild);
     const successfullyExtracted = [];
-    for (const tag of validTags) {
-        const ok = extractDocsFromTag(tag, force);
-        if (ok) {
+    for (const tag of tagsToBuild) {
+        if (extractDocsFromTag(tag, force)) {
             successfullyExtracted.push(tag);
         } else {
             console.warn(`[build-versions] Warning: Could not extract docs from tag ${tag}`);
         }
     }
-
-    updateVersionsFile(successfullyExtracted);
-    console.log(`[build-versions] Version check complete. Ready for VitePress.`);
+    return successfullyExtracted;
 }
 
-main();
+ensureMermaidBundle();
+
+const args = process.argv.slice(2);
+const force = args.includes('--force');
+const isDev = args.includes('--dev');
+const tagArgIndex = args.indexOf('--tag');
+const extraTag = tagArgIndex !== -1 && args[tagArgIndex + 1] ? args[tagArgIndex + 1] : process.env.RELEASE_TAG;
+
+if (isDev) {
+    console.log('[build-versions] Dev mode: skipping past version extractions.');
+    if (!existsSync(versionsFile)) {
+        updateVersionsFile([]);
+    }
+    console.log('[build-versions] Version check complete. Ready for VitePress.');
+} else {
+    console.log(`[build-versions] Scanning for release tags >= v${MIN_VERSION}...`);
+    const validTags = getValidReleaseTags(true);
+    const tagsToBuild = resolveTagsToBuild(validTags, extraTag);
+
+    if (tagsToBuild.length === 0) {
+        console.log(`[build-versions] No release tags >= v${MIN_VERSION} found yet. Serving Latest docs only.`);
+        cleanStaleVersionDirs([]);
+        updateVersionsFile([]);
+    } else {
+        console.log(`[build-versions] Release versions detected: ${tagsToBuild.join(', ')}`);
+        const successfullyExtracted = extractAllDocs(tagsToBuild, force);
+        updateVersionsFile(successfullyExtracted);
+        console.log('[build-versions] Version check complete. Ready for VitePress.');
+    }
+}

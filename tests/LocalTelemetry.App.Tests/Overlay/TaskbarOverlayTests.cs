@@ -73,7 +73,7 @@ public class TaskbarOverlayTests
     public void InternalDrawing_Row1AndRow2_FlashAndThemeRendering()
     {
         var cfg = new AppSettings();
-        cfg.Overlay.Row1 = ["cpu_pct", "cpu_temp", "ram_pct", "net_down", "gpu_pct", "gpu_temp", "ram_used", "net_up"];
+        cfg.Overlay.Columns = [["cpu_pct", "cpu_temp"], ["ram_pct", "net_down"], ["gpu_pct", "gpu_temp"], ["ram_used", "net_up"]];
         cfg.Overlay.MetricColors["cpu_pct"] = "#FF0000";
 
         var embedder = new TaskbarEmbedder(cfg);
@@ -201,19 +201,46 @@ public class TaskbarOverlayTests
     }
 
     [WpfFact]
+    public void SetAlertActive_UpdatesAlertStateAndChangesBrushColor()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+
+        var makeBrush = typeof(TaskbarOverlay).GetMethod("MakeValueBrush", BindingFlags.NonPublic | BindingFlags.Instance);
+        var normalBrush = (SolidBrush)makeBrush!.Invoke(overlay, [Metrics.CpuTemp, cfg.Overlay])!;
+
+        overlay.SetAlertActive(Metrics.CpuTemp, true);
+        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
+
+        var alertBrush = (SolidBrush)makeBrush.Invoke(overlay, [Metrics.CpuTemp, cfg.Overlay])!;
+        alertBrush.Color.R.Should().Be(255);
+        alertBrush.Color.G.Should().Be(68);
+        alertBrush.Color.B.Should().Be(68);
+
+        overlay.SetAlertActive(Metrics.CpuTemp, false);
+        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+
+        var revertedBrush = (SolidBrush)makeBrush.Invoke(overlay, [Metrics.CpuTemp, cfg.Overlay])!;
+        revertedBrush.Color.Should().Be(normalBrush.Color);
+    }
+
+    [WpfFact]
     public void TaskbarOverlay_FullWindowLifecycleAndWndProc()
     {
         var cfg = new AppSettings();
         cfg.Overlay.Visible = true;
         cfg.Overlay.FollowWindowsTheme = true;
         cfg.Overlay.DoubleClickAction = "settings";
-        cfg.Overlay.Row1 = [
-            "cpu_pct", "cpu_temp", "cpu_freq", "cpu_power",
-            "ram_pct", "ram_used",
-            "gpu_pct", "gpu_temp", "gpu_vram", "gpu_freq", "gpu_power",
-            "net_down", "net_up", "net_total",
-            "battery_pct", "battery_rate",
-            "disk_disk0_read", "disk_disk0_write"
+        cfg.Overlay.Columns = [
+            ["cpu_pct", "cpu_temp"], ["cpu_freq", "cpu_power"],
+            ["ram_pct", "ram_used"],
+            ["gpu_pct", "gpu_temp"], ["gpu_vram", "gpu_freq"], ["gpu_power", "net_down"],
+            ["net_up", "net_total"],
+            ["battery_pct", "battery_rate"],
+            ["disk_disk0_read", "disk_disk0_write"]
         ];
 
         var embedder = new TaskbarEmbedder(cfg);
@@ -266,11 +293,7 @@ public class TaskbarOverlayTests
         clickedAction.Should().Be("settings");
 
         // Reflection invocations for timer handlers & rendering
-        typeof(TaskbarEmbedder).GetProperty("IsFallback", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [false]);
         typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [false]);
-
-        var renderFloat = typeof(TaskbarOverlay).GetMethod("RenderFloat", BindingFlags.NonPublic | BindingFlags.Instance);
-        renderFloat!.Invoke(overlay, null);
 
         var posTick = typeof(TaskbarOverlay).GetMethod("PosTick", BindingFlags.NonPublic | BindingFlags.Instance);
         posTick!.Invoke(overlay, null);
@@ -296,7 +319,7 @@ public class TaskbarOverlayTests
     {
         var cfg = new AppSettings();
         cfg.Overlay.Visible = true;
-        cfg.Overlay.Row1 = [Metrics.CpuPct, Metrics.RamPct, Metrics.GpuPct, Metrics.NetDown];
+        cfg.Overlay.Columns = [[Metrics.CpuPct, Metrics.RamPct], [Metrics.GpuPct, Metrics.NetDown]];
 
         var embedder = new TaskbarEmbedder(cfg);
         using var overlay = new TaskbarOverlay(cfg, embedder);
@@ -316,13 +339,14 @@ public class TaskbarOverlayTests
 
         // Exercise mouse hook procedure
         var mouseProc = typeof(TaskbarOverlay).GetMethod("MouseHookCallback", BindingFlags.NonPublic | BindingFlags.Instance);
-        var structPtr = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MSLLHOOKSTRUCT>());
+        var structPtr = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MsllHookStruct>());
         try
         {
-            System.Runtime.InteropServices.Marshal.StructureToPtr(new NativeMethods.MSLLHOOKSTRUCT { pt = new NativeMethods.POINT { X = 10, Y = 10 } }, structPtr, false);
+            System.Runtime.InteropServices.Marshal.StructureToPtr(new NativeMethods.MsllHookStruct { pt = new NativeMethods.Point { X = 10, Y = 10 } }, structPtr, false);
 
-            // WM_RBUTTONUP (context menu)
-            mouseProc!.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_RBUTTONUP, structPtr]);
+            // WM_RBUTTONDOWN then WM_RBUTTONUP (context menu)
+            mouseProc!.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_RBUTTONDOWN, structPtr]);
+            mouseProc.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_RBUTTONUP, structPtr]);
 
             // WM_LBUTTONDOWN & WM_LBUTTONDBLCLK
             mouseProc.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_LBUTTONDOWN, structPtr]);
@@ -332,6 +356,43 @@ public class TaskbarOverlayTests
         {
             System.Runtime.InteropServices.Marshal.FreeHGlobal(structPtr);
         }
+
+        overlay.Hide();
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_MeasureSize_AutoScalesDown_WhenConstrained()
+    {
+        var cfg = new AppSettings();
+        cfg.Overlay.Visible = true;
+        cfg.Overlay.Columns = [
+            [Metrics.CpuPct, Metrics.RamPct],
+            [Metrics.GpuPct, Metrics.NetDown],
+            [Metrics.GpuTemp, Metrics.NetUp]
+        ];
+
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        overlay.Show();
+
+        var measureSize = typeof(TaskbarOverlay).GetMethod("MeasureSize", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var unconstrained = (Size)measureSize.Invoke(overlay, null)!;
+
+        // Simulate slot constrained to 200px
+        typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.AvailableSlotWidth))!
+            .GetSetMethod(true)!.Invoke(embedder, [200]);
+        typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.IsTaskbarSpaceConstrained))!
+            .GetSetMethod(true)!.Invoke(embedder, [true]);
+
+        var constrainedSz = (Size)measureSize.Invoke(overlay, null)!;
+        constrainedSz.Width.Should().BeLessThan(unconstrained.Width);
+
+        // Simulate slot constrained to 0px
+        typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.AvailableSlotWidth))!
+            .GetSetMethod(true)!.Invoke(embedder, [0]);
+        var zeroSlotSz = (Size)measureSize.Invoke(overlay, null)!;
+        zeroSlotSz.Width.Should().BeLessThan(unconstrained.Width);
 
         overlay.Hide();
     }
@@ -361,7 +422,7 @@ public class TaskbarOverlayTests
         getDiskLabel.Should().NotBeNull();
 
         // Disks of same type get numbered
-        ((string)getDiskLabel!.Invoke(overlay, ["disk_disk0_read"])!).Should().Be("NVMe1R");
+        ((string)getDiskLabel.Invoke(overlay, ["disk_disk0_read"])!).Should().Be("NVMe1R");
         ((string)getDiskLabel.Invoke(overlay, ["disk_disk1_write"])!).Should().Be("NVMe2W");
         ((string)getDiskLabel.Invoke(overlay, ["disk_disk2_read"])!).Should().Be("SATAR");
         ((string)getDiskLabel.Invoke(overlay, ["disk_disk3_write"])!).Should().Be("HDDW");
@@ -376,7 +437,7 @@ public class TaskbarOverlayTests
     public void TaskbarOverlay_DrawItems_SingleRow_And_CustomSettings_Coverage()
     {
         var cfg = new AppSettings();
-        cfg.Overlay.Row1 = [Metrics.CpuPct]; // Single row layout
+        cfg.Overlay.Columns = [[Metrics.CpuPct]]; // Single row layout
         cfg.Overlay.FontBold = false;
         cfg.Overlay.ScalePct = 120;
         cfg.Overlay.ValueColor = "#00FF00";
@@ -396,7 +457,7 @@ public class TaskbarOverlayTests
         actDrawSingle.Should().NotThrow();
 
         // Empty row
-        cfg.Overlay.Row1 = [];
+        cfg.Overlay.Columns = [];
         var actDrawEmpty = () => drawContent!.Invoke(overlay, [g]);
         actDrawEmpty.Should().NotThrow();
     }
@@ -420,7 +481,7 @@ public class TaskbarOverlayTests
 
         // WM_SETCURSOR / WM_MOUSEMOVE
         object[] setCursorArgs = [NativeMethods.WM_SETCURSOR, IntPtr.Zero];
-        ((bool)handleMouse!.Invoke(overlay, setCursorArgs)!).Should().BeFalse();
+        ((bool)handleMouse.Invoke(overlay, setCursorArgs)!).Should().BeFalse();
 
         // WM_RBUTTONDOWN
         object[] rBtnDownArgs = [NativeMethods.WM_RBUTTONDOWN, IntPtr.Zero];
@@ -438,6 +499,22 @@ public class TaskbarOverlayTests
         // Unhandled
         object[] unhandledArgs = [0x9999, IntPtr.Zero];
         ((bool)handleMouse.Invoke(overlay, unhandledArgs)!).Should().BeFalse();
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_IsOverlayOrTaskbarAtPoint_ValidatesPointHierarchy()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+        overlay.Show();
+
+        var method = typeof(TaskbarOverlay).GetMethod("IsOverlayOrTaskbarAtPoint", BindingFlags.NonPublic | BindingFlags.Instance);
+        method.Should().NotBeNull();
+
+        // In test mode (SkipEmbedForTesting || SkipShowWindowForTesting), returns true
+        var result = (bool)method.Invoke(overlay, [new NativeMethods.Point { X = 50, Y = 50 }])!;
+        result.Should().BeTrue();
     }
 
     [WpfFact]
@@ -493,7 +570,6 @@ public class TaskbarOverlayTests
         overlay.Show();
 
         typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
-        typeof(TaskbarEmbedder).GetProperty("IsFallback", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [false]);
 
         // Exercise PosTick when IsChildMode is true and DPI changes
         typeof(TaskbarOverlay).GetField("_dpi", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, 0.5f);
@@ -619,11 +695,11 @@ public class TaskbarOverlayTests
         overlay.CloseContextMenuAction = () => closeContextMenuCalled = true;
 
         var mouseProc = typeof(TaskbarOverlay).GetMethod("MouseHookCallback", BindingFlags.NonPublic | BindingFlags.Instance);
-        var structPtr = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MSLLHOOKSTRUCT>());
+        var structPtr = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MsllHookStruct>());
         try
         {
             // Click outside the context menu bounds (at 10, 10)
-            System.Runtime.InteropServices.Marshal.StructureToPtr(new NativeMethods.MSLLHOOKSTRUCT { pt = new NativeMethods.POINT { X = 10, Y = 10 } }, structPtr, false);
+            System.Runtime.InteropServices.Marshal.StructureToPtr(new NativeMethods.MsllHookStruct { pt = new NativeMethods.Point { X = 10, Y = 10 } }, structPtr, false);
             mouseProc!.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_LBUTTONDOWN, structPtr]);
 
             closeContextMenuCalled.Should().BeTrue();
@@ -642,6 +718,9 @@ public class TaskbarOverlayTests
         bool priorEmbed = TaskbarOverlay.SkipEmbedForTesting;
         bool priorMouse = TaskbarOverlay.SkipMouseHookForTesting;
 
+        using var fakeTray = new Form { Bounds = new Rectangle(0, 1000, 1920, 48) };
+        TaskbarEmbedder.ExplorerTrayWndOverride = () => fakeTray.Handle;
+
         TaskbarOverlay.SkipShowWindowForTesting = false;
         TaskbarOverlay.SkipEmbedForTesting = false;
         TaskbarOverlay.SkipMouseHookForTesting = false;
@@ -650,7 +729,7 @@ public class TaskbarOverlayTests
         {
             var cfg = new AppSettings();
             cfg.Overlay.Visible = true;
-            cfg.Overlay.Row1 = ["cpu_pct", "ram_pct"];
+            cfg.Overlay.Columns = [["cpu_pct", "ram_pct"]];
 
             var embedder = new TaskbarEmbedder(cfg);
             using var overlay = new TaskbarOverlay(cfg, embedder);
@@ -677,6 +756,7 @@ public class TaskbarOverlayTests
         }
         finally
         {
+            TaskbarEmbedder.ExplorerTrayWndOverride = null;
             TaskbarOverlay.SkipShowWindowForTesting = priorShow;
             TaskbarOverlay.SkipEmbedForTesting = priorEmbed;
             TaskbarOverlay.SkipMouseHookForTesting = priorMouse;
@@ -835,6 +915,289 @@ public class TaskbarOverlayTests
         finally
         {
             TaskbarOverlay.SkipEmbedForTesting = origSkipEmbed;
+        }
+    }
+
+    [Fact]
+    public void TaskbarOverlay_CheckAndNotifySpaceConstraint_FiresEventWhenStateChanges()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        bool? notifiedConstrained = null;
+        int? notifiedWidth = null;
+        int eventCount = 0;
+
+        overlay.TaskbarSpaceConstraintChanged += (constrained, width) =>
+        {
+            notifiedConstrained = constrained;
+            notifiedWidth = width;
+            eventCount++;
+        };
+
+        // Initially _lastReportedSpaceConstrained is false and _lastReportedSlotWidth is -1
+        overlay.CheckAndNotifySpaceConstraint();
+        eventCount.Should().Be(1);
+        notifiedConstrained.Should().Be(false);
+        notifiedWidth.Should().Be(0);
+
+        // Calling again without change should not re-fire
+        overlay.CheckAndNotifySpaceConstraint();
+        eventCount.Should().Be(1);
+
+        // Simulate change in embedder constraint state
+        typeof(TaskbarEmbedder).GetField("<IsTaskbarSpaceConstrained>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(embedder, true);
+        typeof(TaskbarEmbedder).GetField("<AvailableSlotWidth>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(embedder, 180);
+
+        overlay.CheckAndNotifySpaceConstraint();
+        eventCount.Should().Be(2);
+        notifiedConstrained.Should().Be(true);
+        notifiedWidth.Should().Be(180);
+
+        // Simulate returning to normal (unconstrained, wider slot)
+        typeof(TaskbarEmbedder).GetField("<IsTaskbarSpaceConstrained>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(embedder, false);
+        typeof(TaskbarEmbedder).GetField("<AvailableSlotWidth>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(embedder, 500);
+
+        overlay.CheckAndNotifySpaceConstraint();
+        eventCount.Should().Be(3);
+        notifiedConstrained.Should().Be(false);
+        notifiedWidth.Should().Be(500);
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_MeasureSize_MultiStageDownsizing_Stage1_CompressesSpacing()
+    {
+        var cfg = new AppSettings();
+        cfg.Overlay.Columns = [[Metrics.CpuPct, Metrics.RamPct], [Metrics.GpuPct, Metrics.NetDown]];
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        var measureInternal = typeof(TaskbarOverlay).GetMethod("MeasureSizeInternal", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var initialSize = (Size)measureInternal.Invoke(overlay, null)!;
+
+        // Stage 1 target: slot width matches compressed width with spacing compressed to 0.5f
+        var spacingField = typeof(TaskbarOverlay).GetField("_spacingScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        spacingField.SetValue(overlay, 0.5f);
+        var compressedSize = (Size)measureInternal.Invoke(overlay, null)!;
+        spacingField.SetValue(overlay, 1.0f);
+
+        typeof(TaskbarEmbedder).GetField("<AvailableSlotWidth>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(embedder, compressedSize.Width);
+
+        var measureSize = typeof(TaskbarOverlay).GetMethod("MeasureSize", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var measured = (Size)measureSize.Invoke(overlay, null)!;
+
+        var autoScaleField = typeof(TaskbarOverlay).GetField("_autoScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        measured.Width.Should().BeLessThanOrEqualTo(initialSize.Width);
+        ((float)spacingField.GetValue(overlay)!).Should().Be(0.5f);
+        ((float)autoScaleField.GetValue(overlay)!).Should().Be(1.0f);
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_MeasureSize_MultiStageDownsizing_Stage2_ContinuousScaling()
+    {
+        var cfg = new AppSettings();
+        cfg.Overlay.Columns = [[Metrics.CpuPct, Metrics.RamPct], [Metrics.GpuPct, Metrics.NetDown]];
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        var measureInternal = typeof(TaskbarOverlay).GetMethod("MeasureSizeInternal", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var initialSize = (Size)measureInternal.Invoke(overlay, null)!;
+
+        // Target: 75% of initial width, requiring continuous scaling factor between 0.60 and 0.90
+        int targetWidth = (int)(initialSize.Width * 0.75f);
+        typeof(TaskbarEmbedder).GetField("<AvailableSlotWidth>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(embedder, targetWidth);
+
+        var measureSize = typeof(TaskbarOverlay).GetMethod("MeasureSize", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var measured = (Size)measureSize.Invoke(overlay, null)!;
+
+        var spacingField = typeof(TaskbarOverlay).GetField("_spacingScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var autoScaleField = typeof(TaskbarOverlay).GetField("_autoScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        ((float)spacingField.GetValue(overlay)!).Should().Be(0.5f);
+        ((float)autoScaleField.GetValue(overlay)!).Should().BeInRange(0.60f, 0.90f);
+        measured.Width.Should().BeLessThanOrEqualTo(initialSize.Width);
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_MeasureSize_MultiStageDownsizing_Stage3_ReadabilityFloorClamp()
+    {
+        var cfg = new AppSettings();
+        cfg.Overlay.Columns = [[Metrics.CpuPct, Metrics.RamPct], [Metrics.GpuPct, Metrics.NetDown]];
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        // Target: extremely narrow slot (e.g. 15px) requiring clamp to 0.60f floor
+        typeof(TaskbarEmbedder).GetField("<AvailableSlotWidth>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(embedder, 15);
+
+        var measureSize = typeof(TaskbarOverlay).GetMethod("MeasureSize", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var measured = (Size)measureSize.Invoke(overlay, null)!;
+
+        var autoScaleField = typeof(TaskbarOverlay).GetField("_autoScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        ((float)autoScaleField.GetValue(overlay)!).Should().Be(0.60f);
+        measured.Width.Should().BeGreaterThan(0);
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_SingleMetricColumn_MeasuresAndRendersWithoutExtraRowHeight()
+    {
+        var cfgSingle = new AppSettings();
+        cfgSingle.Overlay.Columns = [[Metrics.CpuPct]];
+        var embedderSingle = new TaskbarEmbedder(cfgSingle);
+        using var overlaySingle = new TaskbarOverlay(cfgSingle, embedderSingle);
+
+        var measureSingle = typeof(TaskbarOverlay).GetMethod("MeasureSize", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var szSingle = (Size)measureSingle.Invoke(overlaySingle, null)!;
+
+        var cfgDual = new AppSettings();
+        cfgDual.Overlay.Columns = [[Metrics.CpuPct, Metrics.CpuTemp]];
+        var embedderDual = new TaskbarEmbedder(cfgDual);
+        using var overlayDual = new TaskbarOverlay(cfgDual, embedderDual);
+
+        var szDual = (Size)measureSingle.Invoke(overlayDual, null)!;
+
+        // Single metric overlay should be strictly shorter than dual metric overlay
+        szSingle.Height.Should().BeLessThan(szDual.Height);
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_MixedColumns_RendersTopRowOnlyInSingleMetricColumn()
+    {
+        var cfg = new AppSettings();
+        // Col 0 has 1 metric; Col 1 has 2 metrics
+        cfg.Overlay.Columns = [[Metrics.CpuPct], [Metrics.GpuPct, Metrics.GpuTemp]];
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        using var bmp = new Bitmap(300, 50);
+        using var g = Graphics.FromImage(bmp);
+
+        var drawContent = typeof(TaskbarOverlay).GetMethod("DrawContent", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        var act = () => drawContent.Invoke(overlay, [g]);
+        act.Should().NotThrow();
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_Alerts_MouseHook_And_ThemeDetection_Coverage()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        // 1. Alert activation and deactivation
+        overlay.SetAlertActive("cpu", true);
+        overlay.SetAlertActive("cpu", true); // duplicate add
+        overlay.SetAlertActive("cpu", false);
+        overlay.SetAlertActive("cpu", false); // duplicate remove
+
+        // 2. Mouse hook state and stop
+        overlay.IsMouseHookActive.Should().BeFalse();
+        overlay.StopMouseHook();
+
+        // 3. IsOverlayOrTaskbarAtPoint
+        var pt = new LocalTelemetry.App.Win32.NativeMethods.Point { X = 100, Y = 100 };
+        var priorSkipEmbed = TaskbarOverlay.SkipEmbedForTesting;
+        var priorSkipShow = TaskbarOverlay.SkipShowWindowForTesting;
+        try
+        {
+            TaskbarOverlay.SkipEmbedForTesting = true;
+            overlay.IsOverlayOrTaskbarAtPoint(pt).Should().BeTrue();
+
+            TaskbarOverlay.SkipEmbedForTesting = false;
+            TaskbarOverlay.SkipShowWindowForTesting = false;
+            overlay.IsOverlayOrTaskbarAtPoint(pt).Should().BeFalse();
+        }
+        finally
+        {
+            TaskbarOverlay.SkipEmbedForTesting = priorSkipEmbed;
+            TaskbarOverlay.SkipShowWindowForTesting = priorSkipShow;
+        }
+
+        // 4. HandleOutsideContextMenuClick & TryHandleOverlayClick
+        var hookStruct = new LocalTelemetry.App.Win32.NativeMethods.MsllHookStruct
+        {
+            pt = new LocalTelemetry.App.Win32.NativeMethods.Point { X = 200, Y = 200 }
+        };
+        IntPtr ptr = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(hookStruct));
+        try
+        {
+            System.Runtime.InteropServices.Marshal.StructureToPtr(hookStruct, ptr, false);
+
+            var handleOutside = typeof(TaskbarOverlay).GetMethod("HandleOutsideContextMenuClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            handleOutside.Invoke(overlay, [LocalTelemetry.App.Win32.NativeMethods.WM_LBUTTONDOWN, ptr]);
+
+            // With IsContextMenuOpen returning true
+            overlay.IsContextMenuOpen = () => true;
+            overlay.CloseContextMenuAction = () => { };
+            overlay.IsPointInsideContextMenu = _ => false;
+            handleOutside.Invoke(overlay, [LocalTelemetry.App.Win32.NativeMethods.WM_LBUTTONDOWN, ptr]);
+
+            var tryHandle = typeof(TaskbarOverlay).GetMethod("TryHandleOverlayClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            object?[] tryArgs = [LocalTelemetry.App.Win32.NativeMethods.WM_MOUSEMOVE, ptr, IntPtr.Zero];
+            var resMove = (bool)tryHandle.Invoke(overlay, tryArgs)!;
+            resMove.Should().BeFalse();
+
+            tryArgs = [LocalTelemetry.App.Win32.NativeMethods.WM_RBUTTONDOWN, ptr, IntPtr.Zero];
+            tryHandle.Invoke(overlay, tryArgs);
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
+        }
+
+        // 5. ThemeTick and DetectSystemTheme
+        var themeTick = typeof(TaskbarOverlay).GetMethod("ThemeTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var actTheme = () => themeTick.Invoke(overlay, null);
+        actTheme.Should().NotThrow();
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_MouseHook_And_Timers_Coverage()
+    {
+        var cfg = new AppSettings();
+        var embedder = new TaskbarEmbedder(cfg);
+        using var overlay = new TaskbarOverlay(cfg, embedder);
+
+        // 1. StartMouseHook with SkipMouseHookForTesting = false
+        var priorSkipHook = TaskbarOverlay.SkipMouseHookForTesting;
+        try
+        {
+            TaskbarOverlay.SkipMouseHookForTesting = false;
+            var startHook = typeof(TaskbarOverlay).GetMethod("StartMouseHook", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            startHook.Invoke(overlay, null);
+            overlay.IsMouseHookActive.Should().BeTrue();
+            overlay.StopMouseHook();
+            overlay.IsMouseHookActive.Should().BeFalse();
+        }
+        finally
+        {
+            TaskbarOverlay.SkipMouseHookForTesting = priorSkipHook;
+        }
+
+        // 2. ResumeTimers and PosTick with SkipTimersForTesting = false
+        var priorSkipTimers = TaskbarOverlay.SkipTimersForTesting;
+        try
+        {
+            TaskbarOverlay.SkipTimersForTesting = false;
+            overlay.PauseTimers();
+            overlay.ResumeTimers();
+
+            var posTick = typeof(TaskbarOverlay).GetMethod("PosTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var actPos = () => posTick.Invoke(overlay, null);
+            actPos.Should().NotThrow();
+        }
+        finally
+        {
+            TaskbarOverlay.SkipTimersForTesting = priorSkipTimers;
         }
     }
 }

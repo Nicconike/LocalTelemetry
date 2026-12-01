@@ -72,7 +72,7 @@ public sealed class AppSettingsTests : IDisposable
             ShowSystemTrayIcon = false,
             EnableFileLogging = false,
             WindowTheme = "dark",
-            Monitoring = new MonitoringConfig { PollIntervalMs = 500 },
+            Monitoring = new MonitoringConfig { PollIntervalMs = 2000 },
             Overlay = new OverlayConfig { Visible = true }
         };
         custom.Save();
@@ -83,7 +83,7 @@ public sealed class AppSettingsTests : IDisposable
         reloaded.ShowSystemTrayIcon.Should().BeFalse();
         reloaded.EnableFileLogging.Should().BeFalse();
         reloaded.WindowTheme.Should().Be("dark");
-        reloaded.Monitoring.PollIntervalMs.Should().Be(500);
+        reloaded.Monitoring.PollIntervalMs.Should().Be(2000);
         reloaded.Overlay.Visible.Should().BeTrue();
     }
 
@@ -275,8 +275,6 @@ public sealed class AppSettingsTests : IDisposable
             Visible = true,
             Placement = "right",
             PlacementOffset = 10,
-            FloatX = 100,
-            FloatY = 200,
             DoubleClickAction = "taskmanager",
             Opacity = 80,
             ScalePct = 120,
@@ -291,14 +289,12 @@ public sealed class AppSettingsTests : IDisposable
             FollowWindowsTheme = false,
             UserCustomizedMetricColors = ["cpu_pct"],
             UserCustomizedGroupColors = ["cpu"],
-            Row1 = ["cpu_pct", "gpu_pct"]
+            Columns = [["cpu_pct", "gpu_pct"]]
         };
 
         overlay.Visible.Should().BeTrue();
         overlay.Placement.Should().Be("right");
         overlay.PlacementOffset.Should().Be(10);
-        overlay.FloatX.Should().Be(100);
-        overlay.FloatY.Should().Be(200);
         overlay.DoubleClickAction.Should().Be("taskmanager");
         overlay.Opacity.Should().Be(80);
         overlay.ScalePct.Should().Be(120);
@@ -313,7 +309,8 @@ public sealed class AppSettingsTests : IDisposable
         overlay.FollowWindowsTheme.Should().BeFalse();
         overlay.UserCustomizedMetricColors.Should().Contain("cpu_pct");
         overlay.UserCustomizedGroupColors.Should().Contain("cpu");
-        overlay.Row1.Should().HaveCount(2);
+        overlay.Columns.Should().HaveCount(1);
+        overlay.Columns[0].Should().HaveCount(2);
         appSettings.Overlay = overlay;
         appSettings.Overlay.Should().BeSameAs(overlay);
 
@@ -396,5 +393,122 @@ public sealed class AppSettingsTests : IDisposable
 
         AppSettings.LastDirectoryError.Should().NotBeNull();
         AppSettings.LogsDir.Should().Be(subDir);
+    }
+
+    [Fact]
+    public void UpdateConfig_DefaultIncludePrereleases_RespectsVersionAndExplicitOverrides()
+    {
+        bool originalDefault = UpdateConfig.DefaultIncludePrereleases;
+        try
+        {
+            // Test beta mode default
+            UpdateConfig.DefaultIncludePrereleases = true;
+            var betaCfg = new UpdateConfig();
+            betaCfg.IncludePrereleases.Should().BeTrue();
+            betaCfg.UserExplicitlySetIncludePrereleases.Should().BeFalse();
+
+            // Explicit user toggle
+            betaCfg.IncludePrereleases = false;
+            betaCfg.UserExplicitlySetIncludePrereleases = true;
+            betaCfg.IncludePrereleases.Should().BeFalse();
+
+            // Test stable mode default
+            UpdateConfig.DefaultIncludePrereleases = false;
+            var stableCfg = new UpdateConfig();
+            stableCfg.IncludePrereleases.Should().BeFalse();
+
+            // Test config migration when running beta build
+            UpdateConfig.DefaultIncludePrereleases = true;
+            var appSettings = new AppSettings();
+            appSettings.Updates.IncludePrereleases = false;
+            appSettings.Updates.UserExplicitlySetIncludePrereleases = false;
+            appSettings.Save();
+
+            var loaded = AppSettings.Load();
+            loaded.Updates.IncludePrereleases.Should().BeTrue();
+
+            // Test config migration respects explicit user setting
+            loaded.Updates.IncludePrereleases = false;
+            loaded.Updates.UserExplicitlySetIncludePrereleases = true;
+            loaded.Save();
+
+            var loadedExplicit = AppSettings.Load();
+            loadedExplicit.Updates.IncludePrereleases.Should().BeFalse();
+        }
+        finally
+        {
+            UpdateConfig.DefaultIncludePrereleases = originalDefault;
+        }
+    }
+
+    [Fact]
+    public void OverlayConfig_MultiDisplay_DefaultsAndSerialization()
+    {
+        var cfg = new OverlayConfig();
+        cfg.DisplayMode.Should().Be("primary");
+        cfg.EnabledDisplays.Should().ContainSingle().Which.Should().Be("primary");
+
+        var settings = new AppSettings();
+        settings.Overlay.DisplayMode = "custom";
+        settings.Overlay.EnabledDisplays = ["primary", "display_2", "display_3"];
+        settings.Save();
+
+        var loaded = AppSettings.Load();
+        loaded.Overlay.DisplayMode.Should().Be("custom");
+        loaded.Overlay.EnabledDisplays.Should().BeEquivalentTo("primary", "display_2", "display_3");
+    }
+
+    [Fact]
+    public void MigrateConfig_ClampsSubSecondPollIntervalTo1000()
+    {
+        var settings = new AppSettings();
+        settings.Monitoring.PollIntervalMs = 500;
+        var method = typeof(AppSettings).GetMethod("MigrateConfig", BindingFlags.NonPublic | BindingFlags.Static)!;
+        method.Invoke(null, [settings]);
+
+        settings.Monitoring.PollIntervalMs.Should().Be(1000);
+    }
+
+    [Fact]
+    public void AppSettings_CopyFrom_CopiesAllPropertiesCorrectly()
+    {
+        var source = new AppSettings
+        {
+            RunAtStartup = true,
+            StartMinimized = true,
+            MinimizeToTrayOnClose = false,
+            ShowSystemTrayIcon = false,
+            EnableFileLogging = false,
+            SystemLogLevel = "Debug",
+            WindowTheme = "light"
+        };
+        var target = new AppSettings();
+
+        target.CopyFrom(source);
+
+        target.RunAtStartup.Should().BeTrue();
+        target.StartMinimized.Should().BeTrue();
+        target.MinimizeToTrayOnClose.Should().BeFalse();
+        target.ShowSystemTrayIcon.Should().BeFalse();
+        target.EnableFileLogging.Should().BeFalse();
+        target.SystemLogLevel.Should().Be("Debug");
+        target.WindowTheme.Should().Be("light");
+    }
+
+    [Fact]
+    public void UpdateConfig_Properties_ReadWriteAndDefaults()
+    {
+        var cfg = new UpdateConfig
+        {
+            CheckFrequency = "daily",
+            IncludePrereleases = true,
+            UserExplicitlySetIncludePrereleases = true,
+            LastCheckUtc = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+
+        cfg.CheckFrequency.Should().Be("daily");
+        cfg.IncludePrereleases.Should().BeTrue();
+        cfg.UserExplicitlySetIncludePrereleases.Should().BeTrue();
+        cfg.LastCheckUtc.Should().Be(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
     }
 }

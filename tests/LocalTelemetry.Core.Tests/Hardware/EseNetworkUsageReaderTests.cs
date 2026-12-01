@@ -9,7 +9,7 @@ namespace LocalTelemetry.Core.Tests.Hardware;
 [Collection("TrafficHistory")]
 public class EseNetworkUsageReaderTests
 {
-    private static readonly object SyncLock = new();
+    private static readonly Lock SyncLock = new();
 
     [Fact]
     public void EseNetworkUsageReader_GetInterfaceName_MapsIanaTypesCorrectly()
@@ -32,7 +32,7 @@ public class EseNetworkUsageReaderTests
     public async Task EseNetworkUsageReader_ReadUsageInternalAsync_WithMockDatabase_ReadsRecords()
     {
         string tempSrum = Path.Combine(Path.GetTempPath(), $"SRUDB_Mock_{Guid.NewGuid():N}.dat");
-        await File.WriteAllTextAsync(tempSrum, "mock esent database content");
+        await File.WriteAllTextAsync(tempSrum, "mock esent database content", TestContext.Current.CancellationToken);
 
         try
         {
@@ -42,11 +42,7 @@ public class EseNetworkUsageReaderTests
                 new() { Date = "01-08-2026", InterfaceType = "Ethernet", DownBytes = 1048576, UpBytes = 524288 }
             };
 
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(
-                now.AddDays(-7), now, tempSrum,
-                (exe, src, dst, flag, token) => Task.FromResult(true),
-                (exe, db) => true,
-                (dbPath, start, end) => mockRecords);
+            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(now.AddDays(-7), now, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => true, (dbPath, start, end) => mockRecords, TestContext.Current.CancellationToken);
 
             records.Should().HaveCount(1);
             records[0].InterfaceType.Should().Be("Ethernet");
@@ -115,7 +111,7 @@ public class EseNetworkUsageReaderTests
         method.Should().NotBeNull();
 
         string tempDest = Path.Combine(Path.GetTempPath(), $"SRUDB_Copy_{Guid.NewGuid():N}.dat");
-        await File.WriteAllTextAsync(tempDest, "mock");
+        await File.WriteAllTextAsync(tempDest, "mock", TestContext.Current.CancellationToken);
 
         try
         {
@@ -156,11 +152,7 @@ public class EseNetworkUsageReaderTests
     {
         string missing = Path.Combine(Path.GetTempPath(), $"SRUDB_Missing_{Guid.NewGuid():N}.dat");
 
-        var records = await EseNetworkUsageReader.ReadUsageInternalAsync(
-            DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, missing,
-            (exe, src, dst, flag, token) => Task.FromResult(true),
-            (exe, db) => true,
-            (dbPath, start, end) => [new WindowsNetworkUsageRecord()]);
+        var records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, missing, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => true, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
 
         records.Should().BeEmpty();
     }
@@ -169,14 +161,10 @@ public class EseNetworkUsageReaderTests
     public async Task EseNetworkUsageReader_ReadUsageInternalAsync_AllCopyMethodsFail_ReturnsEmpty()
     {
         string tempSrum = Path.Combine(Path.GetTempPath(), $"SRUDB_CopyFail_{Guid.NewGuid():N}.dat");
-        await File.WriteAllTextAsync(tempSrum, "mock esent database content");
+        await File.WriteAllTextAsync(tempSrum, "mock esent database content", TestContext.Current.CancellationToken);
         try
         {
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(
-                DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, tempSrum,
-                (exe, src, dst, flag, token) => Task.FromResult(false),
-                (exe, db) => true,
-                (dbPath, start, end) => [new WindowsNetworkUsageRecord()]);
+            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(false), (exe, db) => true, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
 
             records.Should().BeEmpty();
         }
@@ -190,14 +178,10 @@ public class EseNetworkUsageReaderTests
     public async Task EseNetworkUsageReader_ReadUsageInternalAsync_RepairFails_ReturnsEmpty()
     {
         string tempSrum = Path.Combine(Path.GetTempPath(), $"SRUDB_RepairFail_{Guid.NewGuid():N}.dat");
-        await File.WriteAllTextAsync(tempSrum, "mock esent database content");
+        await File.WriteAllTextAsync(tempSrum, "mock esent database content", TestContext.Current.CancellationToken);
         try
         {
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(
-                DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, tempSrum,
-                (exe, src, dst, flag, token) => Task.FromResult(true),
-                (exe, db) => false,
-                (dbPath, start, end) => [new WindowsNetworkUsageRecord()]);
+            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => false, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
 
             records.Should().BeEmpty();
         }
@@ -211,28 +195,24 @@ public class EseNetworkUsageReaderTests
     public async Task EseNetworkUsageReader_ReadUsageInternalAsync_FallsBackToSecondCopy_NormalizesDatesAndCleansUp()
     {
         string tempSrum = Path.Combine(Path.GetTempPath(), $"SRUDB_Fallback_{Guid.NewGuid():N}.dat");
-        await File.WriteAllTextAsync(tempSrum, "mock esent database content");
+        await File.WriteAllTextAsync(tempSrum, "mock esent database content", TestContext.Current.CancellationToken);
         var flags = new List<string?>();
         DateTime? receivedStart = null;
         DateTime? receivedEnd = null;
         string? receivedDest = null;
         try
         {
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(
-                new DateTime(2026, 8, 1, 12, 34, 56, DateTimeKind.Utc), new DateTime(2026, 8, 7, 23, 59, 59, DateTimeKind.Utc), tempSrum,
-                (exe, src, dst, flag, token) =>
+            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 12, 34, 56, DateTimeKind.Utc), new DateTime(2026, 8, 7, 23, 59, 59, DateTimeKind.Utc), tempSrum, (exe, src, dst, flag, token) =>
                 {
                     flags.Add(flag);
                     return Task.FromResult(flag != "/vss");
-                },
-                (exe, db) => true,
-                (dbPath, start, end) =>
+                }, (exe, db) => true, (dbPath, start, end) =>
                 {
                     receivedDest = dbPath;
                     receivedStart = start;
                     receivedEnd = end;
                     return [new WindowsNetworkUsageRecord { Date = "01-08-2026", InterfaceType = "Ethernet", DownBytes = 1, UpBytes = 2 }];
-                });
+                }, TestContext.Current.CancellationToken);
 
             records.Should().HaveCount(1);
             records[0].InterfaceType.Should().Be("Ethernet");
@@ -284,15 +264,11 @@ public class EseNetworkUsageReaderTests
                 new SrumRow(default, 1234, 5678, SrumLuid(6), RawOleTs: double.NaN),        // non-finite -> skipped
             ]);
 
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(
-                new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 7, 0, 0, 0, DateTimeKind.Utc), dbPath,
-                (exe, src, dst, flag, token) =>
+            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 7, 0, 0, 0, DateTimeKind.Utc), dbPath, (exe, src, dst, flag, token) =>
                 {
                     File.Copy(src, dst, true);
                     return Task.FromResult(true);
-                },
-                (exe, db) => true,
-                null);
+                }, (exe, db) => true, null, TestContext.Current.CancellationToken);
 
             records.Should().HaveCount(2);
             records.Should().Contain(r => r.Date == "01-08-2026" && r.InterfaceType == "Ethernet" && r.DownBytes == 2200 && r.UpBytes == 1100);
@@ -315,15 +291,11 @@ public class EseNetworkUsageReaderTests
                 ColTimeStamp, ColBytesSent, ColBytesRecvd, ColInterfaceLuid
             ], null);
 
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(
-                new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 7, 0, 0, 0, DateTimeKind.Utc), dbPath,
-                (exe, src, dst, flag, token) =>
+            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 7, 0, 0, 0, DateTimeKind.Utc), dbPath, (exe, src, dst, flag, token) =>
                 {
                     File.Copy(src, dst, true);
                     return Task.FromResult(true);
-                },
-                (exe, db) => true,
-                null);
+                }, (exe, db) => true, null, TestContext.Current.CancellationToken);
 
             records.Should().BeEmpty();
         }
@@ -496,7 +468,7 @@ public class EseNetworkUsageReaderTests
         string tempDir = Path.Combine(Path.GetTempPath(), $"temp_ese_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
         string dummyRaw = Path.Combine(tempDir, $"test_{Guid.NewGuid():N}.INTEG.RAW");
-        await File.WriteAllTextAsync(dummyRaw, "dummy raw content");
+        await File.WriteAllTextAsync(dummyRaw, "dummy raw content", TestContext.Current.CancellationToken);
 
         var copyMethod = typeof(EseNetworkUsageReader).GetMethod("RunEsentutlCopy", BindingFlags.NonPublic | BindingFlags.Static)!;
         try
@@ -520,13 +492,12 @@ public class EseNetworkUsageReaderTests
     public async Task EseNetworkUsageReader_MissingEsentutl_ReturnsEmpty()
     {
         string dummyDb = Path.Combine(Path.GetTempPath(), $"DummySrum_{Guid.NewGuid():N}.dat");
-        await File.WriteAllBytesAsync(dummyDb, [1, 2, 3]);
+        await File.WriteAllBytesAsync(dummyDb, [1, 2, 3], TestContext.Current.CancellationToken);
 
         try
         {
             EseNetworkUsageReader.EsentUtlPathOverride = @"C:\NonExistent_Esentutl.exe";
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(
-                DateTime.Today.AddDays(-1), DateTime.Today, dummyDb, null, null, null);
+            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.Today.AddDays(-1), DateTime.Today, dummyDb, null, null, null, TestContext.Current.CancellationToken);
             records.Should().BeEmpty();
         }
         finally

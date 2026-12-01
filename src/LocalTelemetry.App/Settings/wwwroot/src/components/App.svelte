@@ -24,7 +24,7 @@
         requestTrafficHistoryAll,
         logError,
     } from "../lib/bridge.ts";
-    import { deepClone } from "../lib/utils.ts";
+    import { deepClone, sanitizeSettingsForDirtyCheck } from "../lib/utils.ts";
     import { applyThemeVars } from "../lib/themes.ts";
     import Sidebar from "./Sidebar.svelte";
     import GeneralPage from "./pages/GeneralPage.svelte";
@@ -45,12 +45,31 @@
 
     let isDirty = $derived.by(() => {
         if (!$settings || !$pristineSettings) return false;
-        return JSON.stringify($settings) !== $pristineSettings;
+        try {
+            const currentClean = sanitizeSettingsForDirtyCheck($settings);
+            const pristineClean = sanitizeSettingsForDirtyCheck(
+                JSON.parse($pristineSettings),
+            );
+            return (
+                JSON.stringify(currentClean) !== JSON.stringify(pristineClean)
+            );
+        } catch (err) {
+            console.debug(
+                "Failed comparing clean settings, falling back to raw JSON",
+                err,
+            );
+            return JSON.stringify($settings) !== $pristineSettings;
+        }
     });
 
     $effect(() => {
         $activePage;
         scrollToTop();
+    });
+    $effect(() => {
+        if ($settings?.windowTheme) {
+            applyThemeVars($settings.windowTheme);
+        }
     });
     function scrollToTop() {
         const el = document.getElementById("main-content");
@@ -89,7 +108,9 @@
             });
 
             const unsub5 = onMessage("trafficHistoryAll", (payload) => {
-                const records = payload.records ?? [];
+                const records = Array.isArray(payload)
+                    ? payload
+                    : (payload?.records ?? []);
                 allTrafficHistory.set(records);
                 const now = new Date();
                 const currentMonth = records.filter((r) => {
@@ -102,8 +123,8 @@
                 });
                 trafficHistory.set(currentMonth);
                 trafficToday.set({
-                    downBytes: payload.todayDown ?? 0,
-                    upBytes: payload.todayUp ?? 0,
+                    downBytes: payload?.todayDown ?? 0,
+                    upBytes: payload?.todayUp ?? 0,
                 });
             });
 
@@ -162,11 +183,51 @@
                 requestTrafficMonths();
             });
 
+            const unsubSlot = onMessage("taskbarSlotChanged", (payload) => {
+                if (!payload || typeof payload !== "object") return;
+                const slot = payload;
+                settings.update((s) => {
+                    if (!s || !s.overlay) return s;
+                    return {
+                        ...s,
+                        overlay: {
+                            ...s.overlay,
+                            taskbarSpaceConstrained:
+                                slot.taskbarSpaceConstrained ??
+                                s.overlay.taskbarSpaceConstrained,
+                            availableSlotWidth:
+                                slot.availableSlotWidth ??
+                                s.overlay.availableSlotWidth,
+                        },
+                    };
+                });
+                pristineSettings.update((p) => {
+                    if (!p) return p;
+                    try {
+                        const parsed = JSON.parse(p);
+                        if (parsed?.overlay) {
+                            parsed.overlay.taskbarSpaceConstrained =
+                                slot.taskbarSpaceConstrained ??
+                                parsed.overlay.taskbarSpaceConstrained;
+                            parsed.overlay.availableSlotWidth =
+                                slot.availableSlotWidth ??
+                                parsed.overlay.availableSlotWidth;
+                            return JSON.stringify(parsed);
+                        }
+                    } catch (err) {
+                        console.debug(
+                            "Failed updating slot metrics in pristine settings",
+                            err,
+                        );
+                    }
+                    return p;
+                });
+            });
+
             requestSettings();
             requestNics();
             requestSystemInfo();
             requestTrafficMonths();
-            requestTrafficHistoryAll();
             return () => {
                 unsub1();
                 unsub2();
@@ -177,6 +238,7 @@
                 unsub7();
                 unsub8();
                 unsub9();
+                unsubSlot();
             };
         }
     });
@@ -185,6 +247,7 @@
         if (!$settings || saving) return;
         saving = true;
         saveStatus.set("saving");
+        pristineSettings.set(JSON.stringify(deepClone($settings)));
         saveSettings($settings);
     }
 
@@ -356,14 +419,14 @@
     .content {
         flex: 1;
         overflow-y: auto;
-        padding: 10px var(--space-6);
+        padding: 12px var(--space-4);
     }
 
     .save-bar {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: var(--space-3) var(--space-6);
+        padding: var(--space-2) var(--space-4);
         background: var(--color-surface);
         border-top: 1px solid var(--color-divider);
         transform: translateY(100%);
@@ -382,7 +445,7 @@
     }
     .save-bar.auto-save {
         height: auto;
-        padding: var(--space-1) var(--space-6);
+        padding: var(--space-1) var(--space-4);
         border: none;
         justify-content: center;
     }
@@ -438,7 +501,7 @@
         padding: var(--space-2) var(--space-4);
         border: none;
         border-radius: var(--radius-md);
-        background: var(--color-accent, #3b82f6);
+        background: var(--color-primary, #3b82f6);
         color: #ffffff;
         font-size: var(--text-sm);
         font-weight: 500;
@@ -492,7 +555,7 @@
         font-weight: 500;
     }
     .nav-modal .btn-save {
-        background: var(--color-accent, #3b82f6);
+        background: var(--color-primary, #3b82f6);
         color: #ffffff;
         border: none;
     }

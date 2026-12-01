@@ -1,15 +1,31 @@
 <script>
-    import { settings } from "../../lib/store.ts";
+    import { settings, pristineSettings } from "../../lib/store.ts";
+    import { deepClone } from "../../lib/utils.ts";
     import Toggle from "../ui/Toggle.svelte";
     import Slider from "../ui/Slider.svelte";
     import SectionCard from "../ui/SectionCard.svelte";
 
-    function onMasterToggleChange(e) {
-        if (!$settings?.alerts) return;
-        const isChecked = e?.target
-            ? e.target.checked
-            : $settings.alerts.enabled;
-        if (!isChecked) return;
+    function onMasterToggleChange() {
+        if (!$settings?.alerts?.enabled) {
+            if ($pristineSettings) {
+                try {
+                    const p = JSON.parse($pristineSettings);
+                    if (p?.alerts && !p.alerts.enabled) {
+                        settings.update((s) => {
+                            if (!s) return s;
+                            return {
+                                ...s,
+                                alerts: deepClone(p.alerts),
+                            };
+                        });
+                        return;
+                    }
+                } catch (err) {
+                    console.debug("Failed parsing pristine settings during alert master toggle revert", err);
+                }
+            }
+            return;
+        }
 
         // If user is enabling alerts and no metric is selected, auto-enable sensible safety defaults
         const anyActive =
@@ -23,17 +39,23 @@
             $settings.alerts.alertGpuTemp ||
             $settings.alerts.alertGpuFreq ||
             $settings.alerts.alertGpuPower ||
+            $settings.alerts.alertDiskTemp ||
             $settings.alerts.alertNetDaily ||
             $settings.alerts.alertNetMonthly ||
             $settings.alerts.alertBatteryLow;
 
         if (!anyActive) {
-            $settings.alerts.alertCpuTemp = true;
-            $settings.alerts.cpuTempMaxC = 90;
-            $settings.alerts.alertRamUsage = true;
-            $settings.alerts.ramUsageMaxPct = 90;
-            $settings.alerts.alertGpuTemp = true;
-            $settings.alerts.gpuTempMaxC = 85;
+            settings.update((s) => {
+                if (!s?.alerts) return s;
+                return {
+                    ...s,
+                    alerts: {
+                        ...s.alerts,
+                        alertCpuTemp: true,
+                        cpuTempMaxC: 90,
+                    },
+                };
+            });
         }
     }
 
@@ -50,6 +72,7 @@
                     $settings.alerts.alertGpuTemp ||
                     $settings.alerts.alertGpuFreq ||
                     $settings.alerts.alertGpuPower ||
+                    $settings.alerts.alertDiskTemp ||
                     $settings.alerts.alertNetDaily ||
                     $settings.alerts.alertNetMonthly ||
                     $settings.alerts.alertBatteryLow),
@@ -61,7 +84,10 @@
     <div class="page">
         <h2>Alerts</h2>
 
-        <SectionCard title="Enable">
+        <SectionCard
+            title="Threshold Alerts"
+            description="Notify when hardware metrics breach safety or resource limits."
+        >
             <Toggle
                 bind:checked={$settings.alerts.enabled}
                 label="Enable Threshold Alerts"
@@ -206,6 +232,18 @@
                     />
                 </div>
 
+                <h3 class="section-subtitle">Storage</h3>
+                <div class="alert-row">
+                    <Toggle bind:checked={$settings.alerts.alertDiskTemp} />
+                    <Slider
+                        label="Disk Temp"
+                        bind:value={$settings.alerts.diskTempMaxC}
+                        min={45}
+                        max={90}
+                        unit="°C"
+                    />
+                </div>
+
                 <h3 class="section-subtitle">Network</h3>
                 <div class="alert-row">
                     <Toggle bind:checked={$settings.alerts.alertNetDaily} />
@@ -260,6 +298,14 @@
                     label="Flash Overlay Briefly"
                 />
                 <Slider
+                    label="Sustained breach duration"
+                    bind:value={$settings.alerts.sustainedSecs}
+                    min={1}
+                    max={10}
+                    step={1}
+                    unit="s"
+                />
+                <Slider
                     label="Cooldown between alerts"
                     bind:value={$settings.alerts.cooldownSecs}
                     min={5}
@@ -280,7 +326,7 @@
     .page {
         display: flex;
         flex-direction: column;
-        gap: var(--space-5);
+        gap: var(--space-3);
     }
     h2 {
         font-size: var(--text-lg);
@@ -292,7 +338,7 @@
         text-transform: uppercase;
         letter-spacing: 0.05em;
         color: var(--color-text-muted);
-        margin: var(--space-3) 0 var(--space-2) 0;
+        margin: var(--space-2) 0 var(--space-1) 0;
     }
     h3.section-subtitle:first-of-type {
         margin-top: 0;
@@ -301,7 +347,7 @@
     .alert-row {
         display: flex;
         align-items: flex-start;
-        gap: var(--space-3);
+        gap: var(--space-2);
     }
 
     .alert-row > :global(.slider-wrap) {

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Net.Http;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using FluentAssertions;
@@ -446,7 +445,7 @@ public class PawnIoDeviceTests
         try
         {
             var runInstaller = typeof(PawnIoDevice).GetMethod("RunInstaller", BindingFlags.NonPublic | BindingFlags.Static)!;
-            int code = (int)runInstaller.Invoke(null, [new System.Diagnostics.ProcessStartInfo("cmd.exe")])!;
+            int code = (int)runInstaller.Invoke(null, [new ProcessStartInfo("cmd.exe")])!;
             code.Should().Be(-1);
 
             bool started = PawnIoDevice.StartDriverService();
@@ -514,7 +513,7 @@ public class PawnIoDeviceTests
         }
 
         // 5. Execute with non-null input array
-        using var invalidHandle = new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(-1), false);
+        using var invalidHandle = new SafeFileHandle(new IntPtr(-1), false);
         var device = new PawnIoDevice(invalidHandle);
         var res = device.Execute("test_fn", [12345UL], 1);
         res.Should().BeEmpty();
@@ -526,7 +525,7 @@ public class PawnIoDeviceTests
         try
         {
             // 1. TryCreate with CreateFileOverride
-            PawnIoDevice.CreateFileOverride = _ => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(1234), false);
+            PawnIoDevice.CreateFileOverride = _ => new SafeFileHandle(new IntPtr(1234), false);
             var dev = PawnIoDevice.TryCreate();
             dev.Should().NotBeNull();
 
@@ -629,7 +628,7 @@ public class PawnIoDeviceTests
 
             var downloadMethod = typeof(PawnIoDevice).GetMethod("DownloadInstallerBytes", BindingFlags.NonPublic | BindingFlags.Static);
             var downloaded = (byte[])downloadMethod?.Invoke(null, null)!;
-            downloaded.Should().Equal([0x4D, 0x5A, 0x90, 0x00]);
+            downloaded.Should().Equal(0x4D, 0x5A, 0x90, 0x00);
 
             // Test RunInstaller using ProcessLauncher
             var runInstaller = typeof(PawnIoDevice).GetMethod("RunInstaller", BindingFlags.NonPublic | BindingFlags.Static);
@@ -645,6 +644,26 @@ public class PawnIoDeviceTests
             PawnIoDevice.InstallerDownloader = origDownloader;
             PawnIoDevice.HttpClientFactory = origHttpFactory;
         }
+    }
+
+    [Fact]
+    public void PawnIoDevice_DeletePawnIoTempFiles_RemovesMatchingTempFilesAndDirectories()
+    {
+        string tempDir = Path.GetTempPath();
+        string dummyFile = Path.Combine(tempDir, $"PawnIO_test_{Guid.NewGuid():N}.tmp");
+        string dummyDir = Path.Combine(tempDir, $"PawnIO_dir_{Guid.NewGuid():N}.tmp");
+
+        File.WriteAllText(dummyFile, "test");
+        Directory.CreateDirectory(dummyDir);
+        File.WriteAllText(Path.Combine(dummyDir, "test.sys"), "test");
+
+        File.Exists(dummyFile).Should().BeTrue();
+        Directory.Exists(dummyDir).Should().BeTrue();
+
+        PawnIoDevice.DeletePawnIoTempFiles();
+
+        File.Exists(dummyFile).Should().BeFalse();
+        Directory.Exists(dummyDir).Should().BeFalse();
     }
 
     private sealed class FakeHttpMessageHandler(HttpResponseMessage response) : HttpMessageHandler

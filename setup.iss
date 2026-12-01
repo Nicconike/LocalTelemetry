@@ -51,7 +51,7 @@ Name: desktopicon; Description: "Create a &Desktop shortcut"; GroupDescription: 
 Name: startup; Description: "Run LocalTelemetry at Windows &startup"; GroupDescription: "System options:"
 
 [Files]
-Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "Uninstall.bat,*.xml,*.pdb"
+Source: "publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "Uninstall.bat,*.xml,*.pdb,*.log,Microsoft.Windows.SDK.NET.dll,WinRT.Runtime.dll"
 
 [Icons]
 Name: "{group}\LocalTelemetry"; Filename: "{app}\LocalTelemetry.exe"; Tasks: startmenuicon
@@ -90,6 +90,19 @@ const
           '}' + #13#10 +
           '& sc.exe stop PawnIO *>&1 | Add-Content $log' + #13#10 +
           '& sc.exe delete PawnIO *>&1 | Add-Content $log' + #13#10 +
+          '''[PawnIO cleanup] cleaning temporary directories'' | Add-Content $log' + #13#10 +
+          '$winTemp = Join-Path $env:windir ''Temp''' + #13#10 +
+          'foreach ($entry in @(Get-ChildItem -Path $winTemp -Filter ''PawnIO_*'' -Force -ErrorAction SilentlyContinue)) {' + #13#10 +
+          '    if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {' + #13#10 +
+          '        ''[PawnIO cleanup] skipped reparse point: '' + $entry.FullName | Add-Content $log' + #13#10 +
+          '        continue' + #13#10 +
+          '    }' + #13#10 +
+          '    try {' + #13#10 +
+          '        Remove-Item -LiteralPath $entry.FullName -Recurse -Force -ErrorAction Stop' + #13#10 +
+          '    } catch {' + #13#10 +
+          '        ''[PawnIO cleanup] failed to delete '' + $entry.FullName + '': '' + $_.Exception.Message | Add-Content $log' + #13#10 +
+          '    }' + #13#10 +
+          '}' + #13#10 +
           'if ($rebootNeeded) { exit 3010 } else { exit 0 }';
 
 var
@@ -123,17 +136,18 @@ begin
         Action.Arguments := '--minimized';
         Action.WorkingDirectory := ExpandConstant('{app}');
         RootFolder.RegisterTaskDefinition(StartupTaskName, Task, 6, '', '', 3, '');
+        Log('CreateStartupTask succeeded: registered task ' + StartupTaskName);
         Result := True; finally Scheduler := Unassigned; RootFolder := Unassigned; Task := Unassigned; Trigger := Unassigned; Action := Unassigned; end; except
         Log('CreateStartupTask failed: ' + GetExceptionMessage);
     end;
 end;
 
-function IsDotNet10DesktopInstalled: Boolean;
+function IsDotNet11DesktopInstalled: Boolean;
 var
   FindRec: TFindRec;
 begin
   Result := False;
-  if FindFirst(ExpandConstant('{pf64}\dotnet\shared\Microsoft.WindowsDesktop.App\10.*'), FindRec) then
+  if FindFirst(ExpandConstant('{pf64}\dotnet\shared\Microsoft.WindowsDesktop.App\11.*'), FindRec) then
   begin
     try
       repeat
@@ -149,69 +163,76 @@ begin
   end;
 end;
 
+procedure DeleteTempPawnIoFiles(const TargetDir: string);
+var
+  FindRec: TFindRec;
+begin
+  if (TargetDir <> '') and DirExists(TargetDir) and FindFirst(TargetDir + '\PawnIO_*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+          DelTree(TargetDir + '\' + FindRec.Name, True, True, True)
+        else
+          DeleteFile(TargetDir + '\' + FindRec.Name);
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
 procedure InitializeWizard;
 begin
     RequiresReboot := False;
-    DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading .NET 10 Desktop Runtime...', nil);
+    DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), 'Downloading .NET 11 Desktop Runtime...', nil);
     DownloadPage.ShowBaseNameInsteadOfUrl := True;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): string;
 var
-  ResultCode: Integer;
-  Attempt: Integer;
-  DownloadUrl: string;
+    ResultCode: Integer;
+    DownloadUrl: string;
+    DownloadSha256: string;
 begin
-  Result := '';
-  DotNetDownloaded := False;
+    Result := '';
+    DotNetDownloaded := False;
 
-  if not IsDotNet10DesktopInstalled then
-  begin
-    for Attempt := 1 to 2 do
+    if not IsDotNet11DesktopInstalled then
     begin
-      // Attempt 1 uses aka.ms (evergreen redirect); Attempt 2 falls back directly to builds.dotnet.microsoft.com CDN
-      if Attempt = 1 then
-        DownloadUrl := 'https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe'
-      else
-        DownloadUrl := 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.11/windowsdesktop-runtime-10.0.11-win-x64.exe';
+        DownloadUrl := 'https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/11.0.0/windowsdesktop-runtime-11.0.0-win-x64.exe';
+        DownloadSha256 := '8c0eafd5eb480e4603aa63619aeffe378157e07b2f0f8dd3db9b5226ac890d4a';
 
-      DownloadPage.Clear;
-      DownloadPage.Add(DownloadUrl, 'dotnet_installer.exe', '');
-      DownloadPage.Show;
-      try
+        DownloadPage.Clear;
+        DownloadPage.Add(DownloadUrl, 'dotnet_installer.exe', DownloadSha256);
+        DownloadPage.Show;
         try
-          DownloadPage.Download;
-          DotNetDownloaded := True;
-          Log('.NET 10 Desktop Runtime downloaded successfully on attempt ' + IntToStr(Attempt) + '.');
-          Break;
-        except
-          Log('.NET 10 Desktop Runtime download failed on attempt ' + IntToStr(Attempt) + ': ' + GetExceptionMessage);
-          if DownloadPage.AbortedByUser then
-          begin
-            Result := 'Installation cancelled by user.';
-            Break;
-          end;
-          if Attempt = 2 then
-          begin
-            Result := 'Failed to download the required .NET 10 Desktop Runtime.' + #13#10 + #13#10 +
-                      'Error: ' + GetExceptionMessage + #13#10 + #13#10 +
-                      'Please ensure you have an active internet connection and run Setup again.';
-          end;
+            try
+                DownloadPage.Download;
+                DotNetDownloaded := True;
+                Log('.NET 11 Desktop Runtime downloaded successfully.');
+            except
+                Log('.NET 11 Desktop Runtime download failed: ' + GetExceptionMessage);
+                if DownloadPage.AbortedByUser then
+                    Result := 'Installation cancelled by user.'
+                else
+                    Result := 'Failed to download the required .NET 11 Desktop Runtime.' + #13#10 + #13#10 +
+                              'Error: ' + GetExceptionMessage + #13#10 + #13#10 +
+                              'Please ensure you have an active internet connection and run Setup again.';
+            end;
+        finally
+            DownloadPage.Hide;
         end;
-      finally
-        DownloadPage.Hide;
-      end;
-    end;
 
-    if DotNetDownloaded then
-    begin
-      WizardForm.StatusLabel.Caption := 'Installing .NET 10 Desktop Runtime...';
-      if not Exec(ExpandConstant('{tmp}\dotnet_installer.exe'), '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
-      begin
-        Result := 'Failed to install the .NET 10 Desktop Runtime. Setup cannot continue.';
-      end;
+        if DotNetDownloaded then
+        begin
+            WizardForm.StatusLabel.Caption := 'Installing .NET 11 Desktop Runtime...';
+            if not Exec(ExpandConstant('{tmp}\dotnet_installer.exe'), '/install /quiet /norestart', '', SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+            begin
+                Result := 'Failed to install the .NET 11 Desktop Runtime. Setup cannot continue.';
+            end;
+        end;
     end;
-  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -289,6 +310,10 @@ begin
                         Log('PawnIO installer returned unexpected exit code: ' + IntToStr(ResultCode));
                     end;
                 end;
+
+                // Clean up temporary extraction files left by PawnIO_setup.exe
+                DeleteTempPawnIoFiles(ExpandConstant('{win}\Temp'));
+                DeleteTempPawnIoFiles(ExpandConstant('{tmp}'));
 
                 // Step 3: Start the service immediately so the app can use it on first launch
                 if not RequiresReboot then
@@ -701,6 +726,70 @@ begin
     end;
 end;
 
+function BuildUserDataCleanupSummary(const DataDirs: TStringList; RemoveSettings, RemoveTraffic, RemoveLogs, AnySelected: Boolean): string;
+var
+    I: Integer;
+    PreservedCount: Integer;
+    PathsMsg, HeaderMsg, ItemsMsg: string;
+begin
+    PathsMsg := '';
+    for I := 0 to DataDirs.Count - 1 do
+    begin
+        if I > 0 then
+            PathsMsg := PathsMsg + #13#10;
+        PathsMsg := PathsMsg + DataDirs[I];
+    end;
+
+    if not AnySelected then
+    begin
+        Result := 'All application data and preferences have been preserved at:' + #13#10 + PathsMsg;
+        Exit;
+    end;
+
+    if RemoveSettings and RemoveTraffic and RemoveLogs then
+    begin
+        Result := 'All selected application data has been removed.';
+        Exit;
+    end;
+
+    PreservedCount := 0;
+    ItemsMsg := '';
+    if not RemoveSettings then
+    begin
+        PreservedCount := PreservedCount + 1;
+        ItemsMsg := ItemsMsg + ' - Application Settings & Preferences' + #13#10;
+    end;
+    if not RemoveTraffic then
+    begin
+        PreservedCount := PreservedCount + 1;
+        ItemsMsg := ItemsMsg + ' - Network Traffic History' + #13#10;
+    end;
+    if not RemoveLogs then
+    begin
+        PreservedCount := PreservedCount + 1;
+        ItemsMsg := ItemsMsg + ' - Cache & Diagnostic Logs' + #13#10;
+    end;
+
+    if PreservedCount = 1 then
+    begin
+        if not RemoveTraffic then
+            HeaderMsg := 'Your preserved network traffic history has been kept at:'
+        else if not RemoveSettings then
+            HeaderMsg := 'Your preserved application settings and preferences have been kept at:'
+        else
+            HeaderMsg := 'Your preserved cache and diagnostic logs have been kept at:';
+
+        Result := 'The selected application data has been removed.' + #13#10 + #13#10 +
+                  HeaderMsg + #13#10 + PathsMsg;
+    end
+    else
+    begin
+        Result := 'The selected application data has been removed.' + #13#10 + #13#10 +
+                  'The following preserved data has been kept at:' + #13#10 +
+                  ItemsMsg + #13#10 + PathsMsg;
+    end;
+end;
+
 var
     UninstallDriverNeedsReboot: Boolean;
 
@@ -752,6 +841,8 @@ begin
 
         RegDeleteKeyIncludingSubkeys(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO');
         RegDeleteKeyIncludingSubkeys(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO');
+        DeleteTempPawnIoFiles(ExpandConstant('{win}\Temp'));
+        DeleteTempPawnIoFiles(ExpandConstant('{tmp}'));
         if DirExists('C:\Program Files\PawnIO') then
             DelTree('C:\Program Files\PawnIO', True, True, True);
 
@@ -793,16 +884,11 @@ begin
                     end;
                 end;
 
-                if (not UninstallSilent) and (not (RemoveSettings and RemoveTraffic and RemoveLogs)) then
+                if not UninstallSilent then
                 begin
-                    PreservedMsg := 'Your preserved application data has been kept at:' + #13#10;
-                    for I := 0 to DataDirs.Count - 1 do
-                    begin
-                        if I > 0 then
-                            PreservedMsg := PreservedMsg + #13#10;
-                        PreservedMsg := PreservedMsg + DataDirs[I];
-                    end;
-                    MsgBox(PreservedMsg, mbInformation, MB_OK);
+                    PreservedMsg := BuildUserDataCleanupSummary(DataDirs, RemoveSettings, RemoveTraffic, RemoveLogs, AnySelected);
+                    if PreservedMsg <> '' then
+                        MsgBox(PreservedMsg, mbInformation, MB_OK);
                 end;
             end;
 
@@ -817,5 +903,3 @@ begin
         end;
     end;
 end;
-
-

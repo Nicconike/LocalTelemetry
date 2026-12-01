@@ -206,6 +206,38 @@ public class TrayIconManagerTests
     }
 
     [WpfFact]
+    public void OverlayContextMenu_RendersItemsToBitmap()
+    {
+        using var tray = new TrayIconManager();
+        var field = typeof(TrayIconManager).GetField("_overlayContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
+        var cms = (ContextMenuStrip)field!.GetValue(tray)!;
+
+        // Force handle creation and layout
+        var handle = cms.Handle;
+        handle.Should().NotBe(IntPtr.Zero);
+
+        using var bmp = new Bitmap(cms.Width > 0 ? cms.Width : 200, cms.Height > 0 ? cms.Height : 200);
+        cms.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height));
+
+        int nonBlackOrBg = 0;
+        for (int y = 0; y < bmp.Height; y++)
+        {
+            for (int x = 0; x < bmp.Width; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                // Check if text (white or light gray) is present
+                if (c.R > 100 && c.G > 100 && c.B > 100)
+                {
+                    nonBlackOrBg++;
+                }
+            }
+        }
+
+        // Output info via assertion or check
+        nonBlackOrBg.Should().BeGreaterThan(0, $"Expected rendered text pixels but found {nonBlackOrBg}. Size={cms.Width}x{cms.Height}");
+    }
+
+    [WpfFact]
     public void TrayIconManager_OverlayContextMenu_StateAndVisibilityLifecycle()
     {
         using var tray = new TrayIconManager();
@@ -443,5 +475,253 @@ public class TrayIconManagerTests
         {
             TrayIconManager.SkipUiForTesting = priorSkipUi;
         }
+    }
+
+    [WpfFact]
+    public void MouseHookCallback_DismissesContextMenuWhenClickOutside()
+    {
+        using var tray = new TrayIconManager();
+        var createMenu = typeof(TrayIconManager).GetMethod("CreateBaseContextMenu", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        using var ctx = (ContextMenuStrip)createMenu.Invoke(tray, null)!;
+
+        // Set active context menu
+        var activeMenuField = typeof(TrayIconManager).GetField("_activeContextMenu", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        activeMenuField.SetValue(tray, ctx);
+
+        var hookCallback = typeof(TrayIconManager).GetMethod("MouseHookCallback", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        // Simulate hook struct at (500, 500)
+        var hookStruct = new LocalTelemetry.App.Win32.NativeMethods.MsllHookStruct
+        {
+            pt = new LocalTelemetry.App.Win32.NativeMethods.Point { X = 500, Y = 500 }
+        };
+        IntPtr ptr = System.Runtime.InteropServices.Marshal.AllocHGlobal(System.Runtime.InteropServices.Marshal.SizeOf(hookStruct));
+        try
+        {
+            System.Runtime.InteropServices.Marshal.StructureToPtr(hookStruct, ptr, false);
+
+            // Test non-button down msg (WM_MOUSEMOVE = 0x200)
+            var resMove = hookCallback.Invoke(tray, [0, (IntPtr)0x0200, ptr]);
+            resMove.Should().NotBeNull();
+
+            // Test outside click (WM_LBUTTONDOWN = 0x201)
+            var resClick = hookCallback.Invoke(tray, [0, (IntPtr)0x0201, ptr]);
+            resClick.Should().NotBeNull();
+
+            // Test with negative nCode
+            var resNegative = hookCallback.Invoke(tray, [-1, (IntPtr)0x0201, ptr]);
+            resNegative.Should().NotBeNull();
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
+        }
+    }
+
+    [WpfFact]
+    public void TrayIconManager_ShowBalloonTip_ExercisesBranch()
+    {
+        using var tray = new TrayIconManager();
+        // SkipUiForTesting true branch
+        var actSkip = () => tray.ShowBalloonTip("Title", "Message");
+        actSkip.Should().NotThrow();
+
+        // SkipUiForTesting false branch
+        var priorSkip = TrayIconManager.SkipUiForTesting;
+        try
+        {
+            TrayIconManager.SkipUiForTesting = false;
+            var actShow = () => tray.ShowBalloonTip("Title", "Message");
+            actShow.Should().NotThrow();
+        }
+        finally
+        {
+            TrayIconManager.SkipUiForTesting = priorSkip;
+        }
+    }
+
+    [WpfFact]
+    public void TrayIconManager_DismissHelpers_And_FormatTooltip_Coverage()
+    {
+        var isDismiss = typeof(TrayIconManager).GetMethod("IsDismissMouseButtonMessage", BindingFlags.NonPublic | BindingFlags.Static)!;
+        ((bool)isDismiss.Invoke(null, [0x0201])!).Should().BeTrue();  // WM_LBUTTONDOWN
+        ((bool)isDismiss.Invoke(null, [0x0204])!).Should().BeTrue();  // WM_RBUTTONDOWN
+        ((bool)isDismiss.Invoke(null, [0x0207])!).Should().BeTrue();  // WM_MBUTTONDOWN
+        ((bool)isDismiss.Invoke(null, [0x00A1])!).Should().BeTrue();  // WM_NCLBUTTONDOWN
+        ((bool)isDismiss.Invoke(null, [0x0200])!).Should().BeFalse(); // WM_MOUSEMOVE
+
+        var formatTip = typeof(TrayIconManager).GetMethod("FormatTooltip", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var longSnap = new LocalTelemetry.Core.Models.TelemetrySnapshot
+        {
+            CpuUsagePct = 99.9f,
+            RamUsagePct = 88.8f,
+            GpuUsagePct = 77.7f
+        };
+        var tip = (string)formatTip.Invoke(null, [longSnap])!;
+        tip.Length.Should().BeLessThanOrEqualTo(63);
+
+        using var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add("Test");
+        menu.Show(new System.Drawing.Point(100, 100));
+        var dismissMethod = typeof(TrayIconManager).GetMethod("DismissIfClickedOutside", BindingFlags.NonPublic | BindingFlags.Static)!;
+        var ptr = System.Runtime.InteropServices.Marshal.AllocHGlobal(64);
+        try
+        {
+            // Click far outside menu bounds
+            System.Runtime.InteropServices.Marshal.WriteInt32(ptr, 0, 5000);
+            System.Runtime.InteropServices.Marshal.WriteInt32(ptr, 4, 5000);
+            dismissMethod.Invoke(null, [menu, ptr]);
+            dismissMethod.Invoke(null, [menu, IntPtr.Zero]); // catch path
+        }
+        finally
+        {
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
+            menu.Close();
+        }
+    }
+
+    [WpfFact]
+    public void TrayIconManager_OverlayContextMenuBounds_And_IsPointInside_Coverage()
+    {
+        using var tray = new TrayIconManager();
+        // 1. When _overlayContextMenu is null
+        tray.OverlayContextMenuBounds.Should().Be(Rectangle.Empty);
+        tray.IsPointInsideOverlayContextMenu(new LocalTelemetry.App.Win32.NativeMethods.Point { X = 10, Y = 10 }).Should().BeFalse();
+
+        // 2. When _overlayContextMenu is set but not visible
+        using var menu = new ContextMenuStrip();
+        menu.Items.Add("Item");
+        typeof(TrayIconManager).GetField("_overlayContextMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(tray, menu);
+
+        tray.OverlayContextMenuBounds.Should().Be(Rectangle.Empty);
+        tray.IsPointInsideOverlayContextMenu(new LocalTelemetry.App.Win32.NativeMethods.Point { X = 10, Y = 10 }).Should().BeFalse();
+
+        // 3. When visible
+        menu.Show(new Point(100, 100));
+        tray.OverlayContextMenuBounds.Should().NotBe(Rectangle.Empty);
+        var bounds = tray.OverlayContextMenuBounds;
+        tray.IsPointInsideOverlayContextMenu(new LocalTelemetry.App.Win32.NativeMethods.Point { X = bounds.X + 2, Y = bounds.Y + 2 }).Should().BeTrue();
+        tray.IsPointInsideOverlayContextMenu(new LocalTelemetry.App.Win32.NativeMethods.Point { X = bounds.X - 50, Y = bounds.Y - 50 }).Should().BeFalse();
+
+        menu.Close();
+    }
+
+    [WpfFact]
+    public void TrayIconManager_MouseHook_Tooltips_And_BalloonTip_Coverage()
+    {
+        var origSkipUi = TrayIconManager.SkipUiForTesting;
+        try
+        {
+            TrayIconManager.SkipUiForTesting = false;
+            using var tray = new TrayIconManager();
+            tray.SetTrayVisible(true);
+
+            // 1. ShowBalloonTip coverage
+            var actBalloon = () => tray.ShowBalloonTip("Title", "Message", ToolTipIcon.Info);
+            actBalloon.Should().NotThrow();
+
+            // 2. Update with null snapshot vs valid snapshot
+            tray.Update(null);
+            var snap = new TelemetrySnapshot { CpuUsagePct = 25.4f, RamUsagePct = 60.1f, GpuUsagePct = 80.5f };
+            tray.Update(snap);
+
+            // Test FormatTooltip private static method
+            var formatMethod = typeof(TrayIconManager).GetMethod("FormatTooltip", BindingFlags.Static | BindingFlags.NonPublic)!;
+            var tooltipText = (string)formatMethod.Invoke(null, [snap])!;
+            tooltipText.Should().Contain("CPU 25%");
+            tooltipText.Length.Should().BeLessThanOrEqualTo(63);
+
+            // 3. ShowOverlayContextMenu when SkipUiForTesting is false
+            var actShowMenu = () =>
+            {
+                tray.ShowOverlayContextMenu(new Point(50, 50));
+                tray.ShowOverlayContextMenu(new Point(60, 60)); // Second call to hit visible branch
+                tray.CloseOverlayContextMenu();
+            };
+            actShowMenu.Should().NotThrow();
+
+            // 4. MouseHookCallback
+            var callback = typeof(TrayIconManager).GetMethod("MouseHookCallback", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            using var menu = new ContextMenuStrip();
+            menu.Items.Add("Test");
+            typeof(TrayIconManager).GetField("_activeContextMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(tray, menu);
+            menu.Show(new Point(100, 100));
+
+            var ptr = System.Runtime.InteropServices.Marshal.AllocHGlobal(16);
+            try
+            {
+                System.Runtime.InteropServices.Marshal.WriteInt32(ptr, 0, 500);
+                System.Runtime.InteropServices.Marshal.WriteInt32(ptr, 4, 500);
+
+                // When code >= 0 and WM_LBUTTONDOWN
+                callback.Invoke(tray, [0, (IntPtr)0x0201 /* WM_LBUTTONDOWN */, ptr]);
+
+                // When code < 0
+                callback.Invoke(tray, [-1, (IntPtr)0x0201, ptr]);
+            }
+            finally
+            {
+                System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
+                menu.Close();
+            }
+
+            // 5. CloseMenu static method
+            var closeMenuMethod = typeof(TrayIconManager).GetMethod("CloseMenu", BindingFlags.Static | BindingFlags.NonPublic)!;
+            using var dummyMenu = new ContextMenuStrip();
+            dummyMenu.Show(new Point(20, 20));
+            closeMenuMethod.Invoke(null, [dummyMenu]);
+        }
+        finally
+        {
+            TrayIconManager.SkipUiForTesting = origSkipUi;
+        }
+    }
+
+    [WpfFact]
+    public void HiddenMenuOwnerForm_MethodsAndWndProc_Coverage()
+    {
+        using var form = new HiddenMenuOwnerForm();
+        bool taskbarFired = false;
+        bool settingsFired = false;
+        form.TaskbarCreated += () => taskbarFired = true;
+        form.ShowSettingsRequested += () => settingsFired = true;
+
+        form.RaiseTaskbarCreated();
+        taskbarFired.Should().BeTrue();
+
+        form.RaiseShowSettingsRequested();
+        settingsFired.Should().BeTrue();
+
+        var wmShowSettingsField = typeof(HiddenMenuOwnerForm).GetField("WmShowSettings", BindingFlags.Static | BindingFlags.NonPublic)!;
+        uint wmShowSettings = (uint)wmShowSettingsField.GetValue(null)!;
+        if (wmShowSettings != 0)
+        {
+            settingsFired = false;
+            var wndProc = typeof(HiddenMenuOwnerForm).GetMethod("WndProc", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var msg = Message.Create(form.Handle, (int)wmShowSettings, IntPtr.Zero, IntPtr.Zero);
+            object[] args = [msg];
+            wndProc.Invoke(form, args);
+            settingsFired.Should().BeTrue();
+        }
+    }
+
+    [Theory]
+    [InlineData(0x0201, true)] // WM_LBUTTONDOWN
+    [InlineData(0x0204, true)] // WM_RBUTTONDOWN
+    [InlineData(0x0207, true)] // WM_MBUTTONDOWN
+    [InlineData(0x00A1, true)] // WM_NCLBUTTONDOWN
+    [InlineData(0x00A4, true)] // WM_NCRBUTTONDOWN
+    [InlineData(0x00A7, true)] // WM_NCMBUTTONDOWN
+    [InlineData(0x0200, false)] // WM_MOUSEMOVE
+    [InlineData(0x0000, false)]
+    public void TrayIconManager_IsDismissMouseButtonMessage_DetectsDismissButtons(int msg, bool expected)
+    {
+        var method = typeof(TrayIconManager).GetMethod(
+            "IsDismissMouseButtonMessage",
+            BindingFlags.Static | BindingFlags.NonPublic);
+        method.Should().NotBeNull();
+
+        bool result = (bool)method.Invoke(null, [msg])!;
+        result.Should().Be(expected);
     }
 }

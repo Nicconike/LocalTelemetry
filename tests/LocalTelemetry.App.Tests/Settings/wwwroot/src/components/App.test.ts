@@ -48,6 +48,7 @@ function makePayload(): SettingsDto {
             groupColors: {},
             defaultMetricColors: {},
             followWindowsTheme: true,
+            columns: [],
             row1: [],
             userCustomizedMetricColors: [],
             userCustomizedGroupColors: [],
@@ -65,6 +66,7 @@ function makePayload(): SettingsDto {
             alertCpuPower: false,
             alertGpuFreq: false,
             alertGpuPower: false,
+            alertDiskTemp: false,
             alertNetDaily: false,
             alertNetMonthly: false,
             cpuUsageMaxPct: 90,
@@ -73,6 +75,7 @@ function makePayload(): SettingsDto {
             gpuVramMaxMb: 8192,
             cpuTempMaxC: 90,
             gpuTempMaxC: 90,
+            diskTempMaxC: 70,
             batteryLowPct: 20,
             cpuFreqMinMhz: 400,
             cpuPowerMaxW: 100,
@@ -82,6 +85,7 @@ function makePayload(): SettingsDto {
             netMonthlyMaxGb: 1000,
             showToastNotif: true,
             flashOverlay: true,
+            sustainedSecs: 3,
             cooldownSecs: 30,
             fireOncePerSession: false,
         },
@@ -104,6 +108,7 @@ describe('App.svelte', () => {
         document.body.innerHTML = '';
         settings.set(null);
         pristineSettings.set('');
+        saveStatus.set('idle');
         activePage.set('alerts');
     });
 
@@ -218,6 +223,36 @@ describe('App.svelte', () => {
         toggle.dispatchEvent(new Event('change'));
         await tick();
         expect(bar!.classList.contains('visible')).toBe(false);
+    });
+
+    it('discard button in save bar reverts changes and hides save bar', async () => {
+        const payload = makePayload();
+        payload.alerts.enabled = true;
+        settings.set(payload);
+        pristineSettings.set(JSON.stringify(payload));
+
+        component = mount(App, { target: document.body });
+        await tick();
+
+        const bar = document.querySelector('.save-bar');
+        expect(bar!.classList.contains('visible')).toBe(false);
+
+        const toggle = document.querySelector(
+            'input[aria-label="Enable Threshold Alerts"]',
+        ) as HTMLInputElement;
+        toggle.checked = false;
+        toggle.dispatchEvent(new Event('change'));
+        await tick();
+
+        expect(bar!.classList.contains('visible')).toBe(true);
+
+        const discardBtn = document.querySelector('.save-bar .btn-discard') as HTMLButtonElement;
+        expect(discardBtn).not.toBeNull();
+        discardBtn.click();
+        await tick();
+
+        expect(bar!.classList.contains('visible')).toBe(false);
+        expect(get(settings)?.alerts.enabled).toBe(true);
     });
 
     it('initializes bridge messages and handles incoming webview events', async () => {
@@ -363,6 +398,10 @@ describe('App.svelte', () => {
     });
 
     it('handles modal Escape key, discard button, and invalid pristine settings', async () => {
+        const wv = new EventTarget() as any;
+        wv.postMessage = vi.fn();
+        (globalThis as any).window.chrome = { webview: wv };
+
         const payload = makePayload();
         settings.set(structuredClone(payload));
         pristineSettings.set(JSON.stringify(payload));
@@ -419,6 +458,10 @@ describe('App.svelte', () => {
         await tick();
         expect(document.querySelector('.nav-modal')).toBeNull();
 
+        // Simulate saved event from bridge so saving state resets
+        wv.dispatchEvent(new MessageEvent('message', { data: { type: 'saved' } }));
+        await tick();
+
         // Navigate while dirty again and test discard & move
         settings.update(s => {
             if (s) s.monitoring.intervalMs = 7777;
@@ -433,6 +476,8 @@ describe('App.svelte', () => {
         expect(get(activePage)).toBe('overlay');
 
         // Test bottom bar discard with invalid JSON
+        const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => { });
+        const consoleDebugSpy = vi.spyOn(console, 'debug').mockImplementation(() => { });
         pristineSettings.set('invalid json');
         settings.update(s => {
             if (s) s.monitoring.intervalMs = 9999;
@@ -440,10 +485,13 @@ describe('App.svelte', () => {
         });
         await tick();
         const barDiscardBtn = document.querySelector('.btn-discard') as HTMLButtonElement;
-        if (barDiscardBtn) {
-            barDiscardBtn.click();
-            await tick();
-        }
+        expect(barDiscardBtn).not.toBeNull();
+        barDiscardBtn.click();
+        await tick();
+        consoleDebugSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+
+        delete (globalThis as any).window.chrome;
     });
 
     it('receives IPC events with null payloads gracefully', async () => {
@@ -466,6 +514,30 @@ describe('App.svelte', () => {
         wv.dispatchEvent(new MessageEvent('message', { data: { type: 'trafficToday', payload: {} } }));
         wv.dispatchEvent(new MessageEvent('message', { data: { type: 'importDatResult', payload: null } }));
         wv.dispatchEvent(new MessageEvent('message', { data: { type: 'windowsUsageImportResult', payload: null } }));
+        wv.dispatchEvent(new MessageEvent('message', { data: { type: 'taskbarSlotChanged', payload: null } }));
+        wv.dispatchEvent(new MessageEvent('message', { data: { type: 'taskbarSlotChanged', payload: 'string-payload' } }));
+        wv.dispatchEvent(new MessageEvent('message', {
+            data: {
+                type: 'taskbarSlotChanged',
+                payload: { taskbarSpaceConstrained: true, availableSlotWidth: 260 }
+            }
+        }));
+        await tick();
+        expect(get(settings)?.overlay.taskbarSpaceConstrained).toBe(true);
+        expect(get(settings)?.overlay.availableSlotWidth).toBe(260);
+        const saveBar = document.querySelector('.save-bar');
+        expect(saveBar?.classList.contains('visible')).toBe(false);
+
+        // When settings is null
+        settings.set(null as any);
+        wv.dispatchEvent(new MessageEvent('message', {
+            data: {
+                type: 'taskbarSlotChanged',
+                payload: { taskbarSpaceConstrained: false }
+            }
+        }));
+        await tick();
+        settings.set(structuredClone(payload));
         await tick();
 
         // Dispatch trafficToday when multiple records exist for today
@@ -508,7 +580,7 @@ describe('App.svelte', () => {
         activePage.set('unknown_page');
         saveStatus.set('idle');
         await tick();
-        expect(document.querySelector('.content')?.children.length).toBe(0);
+        expect(document.querySelector('.content')?.children).toHaveLength(0);
 
         // Set saveStatus to saved when clean to cover auto-save class
         saveStatus.set('saved');

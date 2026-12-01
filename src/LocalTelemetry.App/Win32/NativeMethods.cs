@@ -6,7 +6,7 @@ namespace LocalTelemetry.App.Win32;
 /// Win32 P/Invoke declarations and constants used by the taskbar embedder,
 /// GDI+ overlay renderer and AppBar/shell queries.
 /// </summary>
-internal static class NativeMethods
+internal static partial class NativeMethods
 {
     // Window Style Flags
     public const int GWL_STYLE = -16;
@@ -15,6 +15,11 @@ internal static class NativeMethods
     public const int CS_DBLCLKS = 0x0008;
     public const int WS_POPUP = unchecked((int)0x80000000);
     public const int WS_CHILD = 0x40000000;
+    public const int WS_CAPTION = 0x00C00000;
+    public const int WS_SYSMENU = 0x00080000;
+    public const int WS_THICKFRAME = 0x00040000;
+    public const int WS_MINIMIZEBOX = 0x00020000;
+    public const int WS_MAXIMIZEBOX = 0x00010000;
     public const int WS_EX_LAYERED = 0x00080000;
     public const int WS_EX_TOOLWINDOW = 0x00000080;
     public const int WS_EX_NOACTIVATE = 0x08000000;
@@ -34,6 +39,7 @@ internal static class NativeMethods
     // ShowWindow Commands
     public const int SW_HIDE = 0;
     public const int SW_SHOWNOACTIVATE = 4;
+    public const int SW_RESTORE = 9;
 
     // Special HWND Handles
     public static readonly IntPtr HWND_TOPMOST = new(-1);
@@ -46,6 +52,7 @@ internal static class NativeMethods
     public const int WM_ERASEBKGND = 0x0014;
     public const int WM_NCDESTROY = 0x0082;
     public const int WM_LBUTTONDOWN = 0x0201;
+    public const int WM_LBUTTONUP = 0x0202;
     public const int WM_LBUTTONDBLCLK = 0x0203;
     public const int WM_RBUTTONDOWN = 0x0204;
     public const int WM_RBUTTONUP = 0x0205;
@@ -85,40 +92,45 @@ internal static class NativeMethods
     public const uint GA_ROOTOWNER = 3;
 
     // Structs
-#pragma warning disable S101 // Win32 SDK P/Invoke struct naming convention matches Windows API definitions
     /// <summary>Contains information about a display monitor.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    public struct MONITORINFO
+    public struct MonitorInfo
     {
         public uint cbSize;
-        public RECT rcMonitor;
-        public RECT rcWork;
+        public Rect rcMonitor;
+        public Rect rcWork;
         public uint dwFlags;
+    }
+
+    /// <summary>Fixed 32-byte reserved buffer for <see cref="PaintStruct"/>.</summary>
+    [System.Runtime.CompilerServices.InlineArray(32)]
+    public struct PaintReservedBytes
+    {
+        public byte Element0;
     }
 
     /// <summary>Contains painting information for a window client area.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    public struct PAINTSTRUCT
+    public struct PaintStruct
     {
         public IntPtr hdc;
         public int fErase;
-        public RECT rcPaint;
+        public Rect rcPaint;
         public int fRestore, fIncUpdate;
-        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 32)]
-        public byte[] rgbReserved;
+        public PaintReservedBytes rgbReserved;
     }
 
     /// <summary>Defines the x- and y-coordinates of a point.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    public struct POINT { public int X, Y; }
+    public struct Point { public int X, Y; }
 
     /// <summary>Defines the width and height of a rectangle.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    public struct SIZE { public int cx, cy; }
+    public struct Size { public int cx, cy; }
 
     /// <summary>Defines the coordinates of a rectangle.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    public struct RECT
+    public struct Rect
     {
         public int Left, Top, Right, Bottom;
         public int Width => Right - Left;
@@ -127,15 +139,14 @@ internal static class NativeMethods
 
     /// <summary>Contains taskbar AppBar message information.</summary>
     [StructLayout(LayoutKind.Sequential)]
-    public struct APPBARDATA
+    public struct AppBarData
     {
         public uint cbSize;
         public IntPtr hWnd;
         public uint uCallbackMessage, uEdge;
-        public RECT rc;
+        public Rect rc;
         public IntPtr lParam;
     }
-#pragma warning restore S101
 
     // P/Invoke Method Declarations
 
@@ -148,22 +159,22 @@ internal static class NativeMethods
     public static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint dwFlags);
 
     /// <summary>Retrieves information about a display monitor.</summary>
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+    public static partial bool GetMonitorInfo(IntPtr hMonitor, ref MonitorInfo lpmi);
 
     /// <summary>Retrieves a system metric value.</summary>
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int nIndex);
 
     /// <summary>Begins painting in the specified window.</summary>
-    [DllImport("user32.dll")]
-    public static extern IntPtr BeginPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr BeginPaint(IntPtr hWnd, ref PaintStruct lpPaint);
 
     /// <summary>Ends painting in the specified window.</summary>
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool EndPaint(IntPtr hWnd, ref PAINTSTRUCT lpPaint);
+    public static partial bool EndPaint(IntPtr hWnd, ref PaintStruct lpPaint);
 
     /// <summary>Registers a new window message guaranteed to be unique throughout the system.</summary>
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -177,13 +188,19 @@ internal static class NativeMethods
     [DllImport("user32.dll", SetLastError = true)]
     public static extern IntPtr SetParent(IntPtr child, IntPtr parent);
 
+    /// <summary>Retrieves a handle to the specified window's parent or owner.</summary>
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr GetParent(IntPtr hWnd);
+
     /// <summary>Retrieves the bounding rectangle of a window.</summary>
-    [DllImport("user32.dll")]
-    public static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetWindowRect(IntPtr hWnd, out Rect r);
 
     /// <summary>Retrieves the client-area rectangle of a window.</summary>
-    [DllImport("user32.dll")]
-    public static extern bool GetClientRect(IntPtr hWnd, out RECT r);
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetClientRect(IntPtr hWnd, out Rect r);
 
     /// <summary>Retrieves a window style long value.</summary>
     [DllImport("user32.dll")]
@@ -211,6 +228,10 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern bool IsWindow(IntPtr hWnd);
 
+    /// <summary>Retrieves a handle to the window that contains the specified point.</summary>
+    [LibraryImport("user32.dll")]
+    public static partial IntPtr WindowFromPoint(Point point);
+
     /// <summary>Retrieves the handle to the ancestor of the specified window.</summary>
     [DllImport("user32.dll")]
     public static extern IntPtr GetAncestor(IntPtr hWnd, uint gaFlags);
@@ -221,8 +242,12 @@ internal static class NativeMethods
     public static extern bool IsWindowVisible(IntPtr hWnd);
 
     /// <summary>Retrieves the class name of the specified window.</summary>
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetClassName(IntPtr hWnd, char[] lpClassName, int nMaxCount);
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int GetClassName(IntPtr hWnd, [Out] char[] lpClassName, int nMaxCount);
+
+    /// <summary>Copies the text of the specified window's title bar into a buffer.</summary>
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int GetWindowText(IntPtr hWnd, [Out] char[] lpString, int nMaxCount);
 
     /// <summary>Changes window position, size and Z-order.</summary>
     [DllImport("user32.dll", SetLastError = true)]
@@ -233,18 +258,25 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
+    public const uint ASFW_ANY = unchecked((uint)-1);
+
+    /// <summary>Enables the specified process to set the foreground window using SetForegroundWindow.</summary>
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool AllowSetForegroundWindow(uint dwProcessId);
+
     /// <summary>Sends an AppBar message to Windows Explorer.</summary>
-    [DllImport("shell32.dll")]
-    public static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
+    [LibraryImport("shell32.dll")]
+    public static partial IntPtr SHAppBarMessage(uint msg, ref AppBarData data);
 
     /// <summary>Retrieves thread and process ID for a window.</summary>
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
 
     /// <summary>Converts screen coordinates to client coordinates.</summary>
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool ScreenToClient(IntPtr hWnd, ref POINT lpPoint);
+    public static partial bool ScreenToClient(IntPtr hWnd, ref Point lpPoint);
 
     /// <summary>Retrieves the DPI value for a window.</summary>
     [DllImport("user32.dll")]
@@ -268,6 +300,9 @@ internal static class NativeMethods
     /// <summary>Retrieves double-click time in milliseconds.</summary>
     [DllImport("user32.dll")]
     public static extern uint GetDoubleClickTime();
+
+    /// <summary>Special HWND value to broadcast a message to all top-level windows.</summary>
+    public static readonly IntPtr HWND_BROADCAST = new(0xffff);
 
     /// <summary>Posts a message to the window's message queue.</summary>
     [DllImport("user32.dll")]
@@ -300,21 +335,29 @@ internal static class NativeMethods
     public static extern bool RemoveWindowSubclass(IntPtr hWnd, SUBCLASSPROC pfnSubclass, UIntPtr uIdSubclass);
 
     // Mouse Hook & Cursor Constants & Declarations
+    public const int WH_MOUSE_LL = 14;
     public const int WM_SETCURSOR = 0x0020;
     public const int WM_MOUSEMOVE = 0x0200;
     public const int IDC_ARROW = 32512;
 
-#pragma warning disable S101 // Win32 SDK P/Invoke struct naming convention matches Windows API definitions
+    public delegate IntPtr LowLevelMouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowsHookExW", SetLastError = true)]
+    public static partial IntPtr SetWindowsHookEx(int idHook, LowLevelMouseHookCallback lpfn, IntPtr hMod, uint dwThreadId);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnhookWindowsHookEx(IntPtr hhk);
+
     [StructLayout(LayoutKind.Sequential)]
-    public struct MSLLHOOKSTRUCT
+    public struct MsllHookStruct
     {
-        public POINT pt;
+        public Point pt;
         public uint mouseData;
         public uint flags;
         public uint time;
         public IntPtr dwExtraInfo;
     }
-#pragma warning restore S101
 
     [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     public static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
@@ -325,9 +368,9 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     public static extern IntPtr LoadCursor(IntPtr hInstance, int lpCursorName);
 
-    [DllImport("user32.dll")]
+    [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
-    public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+    public static partial bool ClientToScreen(IntPtr hWnd, ref Point lpPoint);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
     public static extern IntPtr GetModuleHandle(string? lpModuleName);
@@ -388,6 +431,54 @@ internal static class NativeMethods
 
     // Desktop Window Manager (DWM) Attributes
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+
+    [LibraryImport("psapi.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool EmptyWorkingSet(IntPtr hProcess);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ProcessMemoryCountersEx2
+    {
+        public uint cb;
+        public uint PageFaultCount;
+        public UIntPtr PeakWorkingSetSize;
+        public UIntPtr WorkingSetSize;
+        public UIntPtr QuotaPeakPagedPoolUsage;
+        public UIntPtr QuotaPagedPoolUsage;
+        public UIntPtr QuotaPeakNonPagedPoolUsage;
+        public UIntPtr QuotaNonPagedPoolUsage;
+        public UIntPtr PagefileUsage;
+        public UIntPtr PeakPagefileUsage;
+        public UIntPtr PrivateUsage;
+        public UIntPtr PrivateWorkingSetSize;
+        public ulong SharedCommitUsage;
+    }
+
+    [LibraryImport("psapi.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetProcessMemoryInfo(
+        IntPtr hProcess,
+        ref ProcessMemoryCountersEx2 counters,
+        uint size);
+
+    public static long GetPrivateWorkingSetBytes(IntPtr hProcess)
+    {
+        if (hProcess == IntPtr.Zero) return 0;
+        try
+        {
+            var counters = new ProcessMemoryCountersEx2();
+            counters.cb = (uint)Marshal.SizeOf<ProcessMemoryCountersEx2>();
+            if (GetProcessMemoryInfo(hProcess, ref counters, counters.cb) && counters.PrivateWorkingSetSize != UIntPtr.Zero)
+            {
+                return (long)counters.PrivateWorkingSetSize.ToUInt64();
+            }
+        }
+        catch (Exception ex)
+        {
+            Core.Diagnostics.Log.Debug(ex, "Failed to read ProcessMemoryCountersEx2");
+        }
+        return 0;
+    }
 
     [DllImport("dwmapi.dll", PreserveSig = true)]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int dwAttribute, ref int pvAttribute, int cbAttribute);

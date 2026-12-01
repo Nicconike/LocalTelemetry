@@ -1,149 +1,148 @@
 # :git-branch: Contributing & Coding Standards
 
-Contributions to **LocalTelemetry** are welcome! As an independently developed open-source project, community input is appreciated. Whether you are fixing bugs, improving documentation, or implementing new hardware sensors, please adhere to these coding standards.
+Contributions to **LocalTelemetry** are welcome. Follow these coding standards, development workflows, and pull request requirements when contributing.
 
-## :file-text: Coding Standards & Guidelines
+---
 
-### :file-code: C# Backend Guidelines (.NET 10 / C# 13)
+## :monitor-pc: Development Prerequisites & Setup
 
-- **Class Sealing**: Use `sealed` by default on all concrete C# classes unless the class is explicitly designed for inheritance
-- **Type Inference**: Avoid excessive `var` usage. Only use `var` when the right-hand side type is explicitly obvious
-- **Exception Handling**: **Never swallow exceptions**. Every `catch` block must log via `Log.Error(...)`, handle the error visibly, or rethrow
-- **XML Documentation**: Provide XML documentation comments (`/// <summary>`) on all public classes, methods, and properties
-- **Formatting**: Run Microsoft official `dotnet format --verify-no-changes` before opening a pull request
+Ensure the following tools are installed before contributing:
 
-```csharp
-/// <summary>Reads CPU core temperature via PawnIO MSR registers.</summary>
-public sealed class CpuTemperatureReader
-{
-    public double GetTemperatureCelsius()
-    {
-        try
-        {
-            // Hardware query logic
-        }
-        catch (Exception ex)
-        {
-            Log.Error(ex, "Failed to query CPU temperature register");
-            return 0;
-        }
-    }
-}
+- **Operating System**: Windows 10 or Windows 11 (64-bit x64).
+- **Runtime & SDK**: [.NET 11 SDK](https://dotnet.microsoft.com/download) (latest release).
+- **Frontend Runtime**: [Bun](https://bun.sh/) (exclusive package manager for Svelte assets).
+- **IDE**: Visual Studio 2022+ (with desktop workload) or VS Code (with C# Dev Kit).
+
+### Initial Environment Setup
+
+```powershell
+# 1. Install frontend dependencies and build UI bundle
+cd src/LocalTelemetry.App/Settings/wwwroot
+bun install
+bun run build
+cd ../../../..
+
+# 2. Build the full .NET 11 solution
+dotnet build --configuration Debug
+
+# 3. Verify tests pass
+dotnet test --configuration Debug
 ```
 
-### :code-xml: Svelte 5 Frontend Guidelines
+---
 
-- **Bun Only**: Always use **Bun** for managing JavaScript/TypeScript dependencies. Never run `npm install` or `yarn install`
-- **Svelte 5 Runes**: Use `$state()`, `$derived()`, `$effect()`. Do NOT use legacy `$:` reactive statements or `export let`
+## :file-text: Coding Standards
 
-```svelte
-<script lang="ts">
-  let count = $state(0);
-  let double = $derived(count * 2);
+### :file-code: C# Backend Standards (.NET 11 / C# 13)
 
-  $effect(() => {
-    console.log(`Count changed to ${count}`);
-  });
-</script>
+- **File-Scoped Namespaces**: Use file-scoped namespaces for all C# files (`namespace LocalTelemetry.Core;`).
+- **Class Sealing**: Mark all internal and concrete classes as `sealed` unless designing explicitly for inheritance.
+- **Primary Constructors**: Use primary constructors where appropriate for DI service injection.
+- **Structured Logging**: Use `ILogger<T>` for structured diagnostic output. Never write bare console messages.
+- **Configuration Pattern**: Use `IOptions<T>` models for reading application configuration.
+- **Exception Handling**: Never swallow exceptions silently. Log via `Log.Error(...)`, handle the failure, or rethrow.
+- **XML Documentation**: Provide XML comments (`/// <summary>`) on all public types, methods, and properties.
+- **Zero Suppressions Policy**: Never use `<NoWarn>`, `#pragma warning disable`, or `[SuppressMessage]`. Fix the underlying code directly.
+- **Code Formatting**: Verify formatting before pushing changes:
+
+```powershell
+dotnet format --verify-no-changes
 ```
+
+### :test-tube-diagonal: Hardware Mocking & Test Infrastructure
+
+Physical hardware sensors (MSRs, SMU mailboxes, discrete GPUs, batteries) cannot run inside continuous integration runners. `LocalTelemetry.Core` provides `internal static` test seams to simulate hardware states deterministically:
+
+- **Timer Control**: Set `HardwareMonitor.SuppressTimerForTesting = true` to prevent automatic polling in unit tests.
+- **Hardware Fault Injection**:
+  - `ThrowInReadGpuPctForTesting = true`: Simulates driver timeouts or GPU TDR resets.
+  - `ThrowInReadBatteryForTesting = true`: Simulates missing or failed battery telemetry.
+  - `ThrowInNetworkChangeForTesting = true`: Simulates network interface disconnects.
+- **Synthetic Sensor Readings**:
+  - `MockBatteryRatesForTesting = (chargeRate, dischargeRate)`: Supplies mock charge and discharge values in Watts.
+- **Cleanup**: Always reset test flags in an `IDisposable` fixture or `finally` block to prevent test pollution across suites.
+
+### :squares-subtract: Svelte 5 Frontend Standards
+
+- **Bun Package Manager**: Always use **Bun** (`bun install`, `bun run build`, `bun run test`). Never use npm, yarn, or pnpm.
+- **Svelte 5 Runes**: Build state using runes (`$state`, `$derived`, `$effect`, `$props`). Never use legacy reactive syntax (`$:`) or `export let`.
+- **TypeScript Strict Mode**: Enforce complete type annotations. Avoid `any` types.
+- **Frontend Testing**: Write unit tests using Vitest in `tests/LocalTelemetry.App.Tests/Settings/wwwroot/`.
+
+### :book-open: Documentation Standards
+
+- Keep sentences short, direct, and unambiguous (maximum 20-25 words per sentence).
+- Use active voice and consistent technical terms. One instruction per sentence.
+
+---
+
+## :git-pull-request: Branching & Pull Request Lifecycle
+
+### Branch Naming Conventions
+
+Prefix branch names with the category of change:
+
+- `feature/<description>`: New capabilities or hardware drivers.
+- `fix/<description>`: Defect repairs in production code.
+- `refactor/<description>`: Code structure updates without behavior changes.
+- `docs/<description>`: Documentation additions and corrections.
+- `test/<description>`: Test suite additions and coverage improvements.
+
+### Pull Request Checklist
+
+Before submitting a pull request:
+
+1. Verify that `dotnet build` succeeds without compiler warnings.
+2. Run `dotnet format --verify-no-changes` to confirm code style compliance.
+3. Run all unit tests with `dotnet test` and ensure all test cases pass.
+4. Run Svelte tests with `bun run test` in the test directory.
+5. Provide a descriptive title and fill out the pull request template completely.
+
+---
 
 ## :palette: Contributing Hardware Brand Colors
 
-LocalTelemetry automatically detects installed hardware components (CPUs, GPUs, RAM, Disks, Network Adapters, Batteries, and OEMs) and styles their metrics using official vendor brand colors defined in `BrandColorDefaults.cs`.
+LocalTelemetry detects installed hardware components and applies official vendor brand colors in [BrandColorDefaults.cs](file:///f:/Software/Codebase/LocalTelemetry/src/LocalTelemetry.Core/Models/BrandColorDefaults.cs).
 
-If your hardware component uses a generic fallback color because its manufacturer is not yet in the database, community pull requests are welcome!
+If your hardware uses a generic fallback color, you can contribute official vendor colors:
 
-### :shield-check: Contribution Guardrails & Standards
+1. **Authoritative Source**: The hex code must originate from an official brand portal, press kit, or official SVG asset. Provide a verification link in your pull request.
+2. **Contrast & Legibility**: Avoid near-black tones or low-contrast pastels that become invisible on default Windows taskbars.
+3. **Implementation (`BrandColorDefaults.cs`)**:
+   - Add the canonical vendor name and 6-character hex code to `_brand`.
+   - Add the vendor key into the appropriate hardware category array (`cpu`, `gpu`, `ram`, `disk`, `nic`, `oem`, or `battery`).
+   - If Windows WMI returns abbreviations (e.g. `WD` for `Western Digital`), map the alias in `_alias`.
+4. **Verification**: Run `dotnet test tests/LocalTelemetry.Core.Tests` to verify that `BrandColorDefaultsTests` passes.
 
-To maintain high data accuracy and visual quality, all brand color additions must adhere to the following guardrails:
+---
 
-1. :shield-check: **Authoritative Source Required**:
-   - The hex code must originate from an official brand portal, press kit, SVG logo asset, or brand guidelines (e.g. brand style guides, official vector files).
-   - In your Pull Request description, **provide a direct citation link** or reference verifying the color code.
-2. :sun-medium: **Contrast & Taskbar Legibility**:
-   - The overlay renders against dark and light taskbar themes.
-   - Avoid near-black tones (e.g. `#000000` or `#0a0a0a`) or low-contrast muted pastels that become invisible on default taskbars.
-3. :file-code: **Codebase Implementation (`BrandColorDefaults.cs`)**:
-   - **`_brand` Dictionary**: Register the canonical manufacturer name and upper-case 6-character hex code (`["BrandName"] = "#RRGGBB"`).
-   - **`_category` Lists**: Add the brand key into the appropriate hardware category array (`cpu`, `gpu`, `ram`, `disk`, `nic`, `oem`, or `battery`).
-   - **`_alias` Map (If Applicable)**: If Windows WMI or vendor query APIs return common abbreviations (e.g. `WD` or `WDC` for `Western Digital`, `SKHYNIX` for `SK Hynix`), map the alias to the canonical name.
+## :git-commit-horizontal: Commit Message Conventions
 
-```csharp
-// Example: Adding a new storage manufacturer in BrandColorDefaults.cs
-private static readonly Dictionary<string, string> _brand = new(StringComparer.OrdinalIgnoreCase)
-{
-    ["Solidigm"] = "#7F35B2", // Official Solidigm Violet
-};
+This repository strictly enforces the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) specification:
 
-private static readonly Dictionary<string, string[]> _category = new(StringComparer.OrdinalIgnoreCase)
-{
-    ["disk"] = ["Solidigm", ...],
-};
-```
-
-1. :test-tube: **Verification & Testing**:
-   - Run the unit test suite before opening your PR:
-
-     ```powershell
-     dotnet test tests/LocalTelemetry.Core.Tests
-     ```
-
-   - Verify that `BrandColorDefaultsTests` passes cleanly.
-
-## :git-commit-horizontal: Commit Message Convention
-
-This repository enforces the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) standard:
-
-```bash
+```text
 <type>(<scope>): <summary>
 ```
 
-### :list-tree: Commit Types
+### Commit Types
 
-- `feat`: New feature
-- `fix`: Bug fix
-- `docs`: Documentation updates
-- `style`: Formatting, missing semicolons, UI layout tweaks
-- `refactor`: Refactoring code without changing behavior
-- `perf`: Performance optimizations
-- `test`: Adding or updating tests
-- `ci`: CI/CD pipeline changes
-- `build`: Build system or dependency changes
-- `chore`: Maintenance
+- `feat`: New features or capabilities in production code.
+- `fix`: Runtime defect repairs in production code only.
+- `test`: Adding, updating, or expanding tests.
+- `refactor`: Production code changes that do not fix defects or add features.
+- `build` / `chore`: Dependency updates, build configurations, or tooling changes.
+- `docs`: Documentation updates only.
+- `style`: Formatting, whitespace, or lint styling without logic changes.
 
-### :crosshair: Scopes
+### Order of Importance
 
-`core`, `app`, `overlay`, `monitor`, `config`, `ci`, `docs`
+When drafting combined commit messages, changelogs, or summaries, order changes strictly by importance in descending order:
 
-### :code: Commit Message Examples
-
-```powershell
-feat(overlay): add GPU VRAM usage indicator
-fix(core): handle missing PawnIo driver initialization failure gracefully
-build(deps): bump NuGet packages
-```
-
-## :git-pull-request: Pull Request Process
-
-1. Fork the repository and create a feature branch (`feature/my-cool-sensor`).
-2. Verify frontend builds and tests:
-
-   ```powershell
-   cd src/LocalTelemetry.App/Settings/wwwroot
-   bun install
-   bun run build
-   cd ../../../../tests/LocalTelemetry.App.Tests/Settings/wwwroot
-   bun install
-   bun run test
-   cd ../../../..
-   ```
-
-3. Verify backend builds and tests:
-
-   ```powershell
-   dotnet format --verify-no-changes
-   dotnet build LocalTelemetry.sln
-   dotnet test LocalTelemetry.sln
-   ```
-
-4. Open a Pull Request on GitHub. Keep PRs focused on one logical change.
+1. Breaking Changes
+2. Features (`feat`)
+3. Bug Fixes (`fix`)
+4. Architecture & Code Refactoring (`refactor`)
+5. Build System & Dependencies (`build`)
+6. Continuous Integration & Workflows (`ci`)
+7. Code Quality, Lints, & Tests (`test`)
+8. Documentation & Housekeeping (`docs`, `style`, `chore`)

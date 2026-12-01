@@ -60,27 +60,37 @@ public static class Metrics
         new(BatteryRate, "BAT", "Charge Rate", "W",    "battery"),
     ];
 
-    /// <summary>Lookup dictionary by metric ID for fast O(1) access in render hot paths.</summary>
-#pragma warning disable S2386, S3887 // AllMetricsById is mutated dynamically by RegisterDisk when physical disks are discovered
-    public static readonly Dictionary<string, MetricDescriptor> AllMetricsById = AllMetrics.ToDictionary(m => m.Id);
-#pragma warning restore S2386, S3887
+    private static readonly Dictionary<string, MetricDescriptor> _allMetricsById = AllMetrics.ToDictionary(m => m.Id);
 
-    /// <summary>Registers per-disk metric descriptors for a given disk index.</summary>
+    /// <summary>Lookup dictionary by metric ID for fast O(1) access in render hot paths.</summary>
+    public static IReadOnlyDictionary<string, MetricDescriptor> AllMetricsById => _allMetricsById;
+
+    /// <summary>Registers or updates per-disk metric descriptors for a given disk index.</summary>
     /// <param name="id">Disk identifier (e.g. "disk0").</param>
-    /// <param name="label">Display label (e.g. "DISK0").</param>
+    /// <param name="label">Display label (e.g. "NVMe 1" or "DISK0").</param>
     public static void RegisterDisk(string id, string label)
     {
-        string key = $"disk_{id}_read";
-        if (AllMetricsById.ContainsKey(key)) return;
         var list = new MetricDescriptor[]
         {
             new($"disk_{id}_read", label, $"{label} Read", "MB/s", "disk"),
             new($"disk_{id}_write", label, $"{label} Write", "MB/s", "disk"),
+            new($"disk_{id}_temp", label, $"{label} Temp", "°C", "disk"),
         };
         foreach (var m in list)
         {
-            AllMetrics.Add(m);
-            AllMetricsById[m.Id] = m;
+            if (_allMetricsById.TryGetValue(m.Id, out var existing))
+            {
+                int idx = AllMetrics.IndexOf(existing);
+                if (idx >= 0)
+                {
+                    AllMetrics[idx] = m;
+                }
+            }
+            else
+            {
+                AllMetrics.Add(m);
+            }
+            _allMetricsById[m.Id] = m;
         }
     }
 
@@ -115,7 +125,7 @@ public static class Metrics
             NetTotal => FormatTotalBytes(s.NetTotalBytes),
             BatteryPct => s.BatteryPct > 0 ? $"{s.BatteryPct:F0}%" : "--",
             BatteryRate => FormatBatteryRate(s.BatteryPct, s.BatteryChargeRateW),
-            _ => DiskValue(id, s),
+            _ => DiskValue(id, s, useFahrenheit),
         };
 
     private static string FormatBatteryRate(float pct, float rateW)
@@ -153,7 +163,7 @@ public static class Metrics
         };
     }
 
-    private static string DiskValue(string id, TelemetrySnapshot s)
+    private static string DiskValue(string id, TelemetrySnapshot s, bool useFahrenheit)
     {
         int last = id.LastIndexOf('_');
         if (last < 0 || last < 5) return "--";
@@ -165,6 +175,10 @@ public static class Metrics
             if (s.Disks[i].Id == rawId) { disk = s.Disks[i]; break; }
         }
         if (disk is null) return "--";
+        if (aspect == "temp")
+        {
+            return disk.TemperatureC.HasValue ? Temp(disk.TemperatureC.Value, useFahrenheit) : "--";
+        }
         float mbps = aspect switch
         {
             "read" => disk.ReadMBps,
@@ -206,6 +220,7 @@ public static class Metrics
         NetDown or NetUp => useBits ? "9999.9Gb/s" : "999.9GB/s",
         NetTotal => "999.99TB",
         BatteryRate => "+999.9W",
+        _ when id.StartsWith("disk_", StringComparison.Ordinal) && id.EndsWith("_temp", StringComparison.Ordinal) => useFahrenheit ? "212°F" : "100°C",
         _ when id.StartsWith("disk_", StringComparison.Ordinal) => "999.9GB/s",
         _ => "9999",
     };

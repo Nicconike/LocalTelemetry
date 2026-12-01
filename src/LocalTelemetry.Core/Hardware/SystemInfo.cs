@@ -36,7 +36,10 @@ public static class SystemInfo
     // Vendor and label constants
     private const string IntelVendor = "Intel";
     private const string NvidiaVendor = "NVIDIA";
+    private const string AmdVendor = "AMD";
     private const string UnknownLabel = "Unknown";
+    private const string ManufacturerProperty = "Manufacturer";
+    private const string LgEnergyBrand = "LG Energy";
     private const string SkipSmbiosSpeedForTestingMessage = "Skip SMBIOS speed for testing";
 
     // Caches (populated on first call, never re-read)
@@ -68,11 +71,14 @@ public static class SystemInfo
             using var results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
-                object? val = mo[property];
-                if (val is not null)
+                using (mo)
                 {
-                    string s = val.ToString()?.Trim() ?? "";
-                    if (s.Length > 0) return s;
+                    object? val = mo[property];
+                    if (val is not null)
+                    {
+                        string s = val.ToString()?.Trim() ?? "";
+                        if (s.Length > 0) return s;
+                    }
                 }
             }
         }
@@ -93,11 +99,14 @@ public static class SystemInfo
             using var results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
-                object? val = mo[property];
-                if (val is not null)
+                using (mo)
                 {
-                    string s = val.ToString()?.Trim() ?? "";
-                    if (s.Length > 0 && int.TryParse(s, out int n)) return n;
+                    object? val = mo[property];
+                    if (val is not null)
+                    {
+                        string s = val.ToString()?.Trim() ?? "";
+                        if (s.Length > 0 && int.TryParse(s, out int n)) return n;
+                    }
                 }
             }
         }
@@ -922,11 +931,38 @@ public static class SystemInfo
     public static (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)[] GetGpus()
     {
         if (_gpusCache is not null) return _gpusCache;
-        var results = new List<(string, string, bool, long?, string?)>();
+        var results = new List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)>();
         var displayGuid = NativeMethods.GUID_DISPLAY;
-        IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero,
-            IntPtr.Zero, NativeMethods.DIGCF_PRESENT);
-        if (devInfoSet.ToInt64() == -1) return [];
+
+        if (!EnumerateGpusFromDeviceSet(displayGuid, NativeMethods.DIGCF_PRESENT, results, dedicatedOnly: false))
+        {
+            return [];
+        }
+
+        // If no dedicated GPU was found among active devices, query all installed display adapters (including sleeping D3cold devices)
+        if (!results.Any(g => g.IsDedicated))
+        {
+            EnumerateGpusFromDeviceSet(displayGuid, 0, results, dedicatedOnly: true);
+        }
+
+        // If still no dedicated GPU detected, check cached hardware state from previous runs
+        if (!results.Any(g => g.IsDedicated))
+        {
+            AppendDedicatedGpusFromPreviousState(results);
+        }
+
+        _gpusCache = results.ToArray();
+        return _gpusCache;
+    }
+
+    private static bool EnumerateGpusFromDeviceSet(
+        Guid displayGuid,
+        uint flags,
+        List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)> results,
+        bool dedicatedOnly)
+    {
+        IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero, IntPtr.Zero, flags);
+        if (devInfoSet.ToInt64() == -1) return false;
 
         try
         {
@@ -936,22 +972,64 @@ public static class SystemInfo
 
             while (NativeMethods.SetupDiEnumDeviceInfo(devInfoSet, i++, ref devInfo))
             {
-                string name = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_DEVICEDESC);
-                if (string.IsNullOrEmpty(name)) continue;
-
-                string hwId = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_HARDWAREID);
-                string vendor = ParseVendor(hwId, name);
-                if (string.IsNullOrEmpty(vendor)) continue;
-
-                bool dedicated = vendor == NvidiaVendor || IsDiscreteGpu(name, vendor, devInfoSet, devInfo);
-                (long? vram, string? driver) = GetGpuRegistryData(name);
-                results.Add((name, vendor, dedicated, vram, driver));
+                TryAddGpuFromDeviceInfo(devInfoSet, devInfo, results, dedicatedOnly);
             }
         }
-        finally { NativeMethods.SetupDiDestroyDeviceInfoList(devInfoSet); }
+        finally
+        {
+            NativeMethods.SetupDiDestroyDeviceInfoList(devInfoSet);
+        }
 
-        _gpusCache = results.ToArray();
-        return _gpusCache;
+        return true;
+    }
+
+    private static void TryAddGpuFromDeviceInfo(
+        IntPtr devInfoSet,
+        NativeMethods.SpDevinfoData devInfo,
+        List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)> results,
+        bool dedicatedOnly)
+    {
+        string name = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_DEVICEDESC);
+        if (string.IsNullOrEmpty(name)) return;
+
+        string hwId = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_HARDWAREID);
+        string vendor = ParseVendor(hwId, name);
+        if (string.IsNullOrEmpty(vendor)) return;
+
+        bool dedicated = vendor == NvidiaVendor || IsDiscreteGpu(name, vendor, devInfoSet, devInfo);
+        if (dedicatedOnly && (!dedicated || results.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))))
+        {
+            return;
+        }
+
+        (long? vram, string? driver) = GetGpuRegistryData(name);
+        results.Add((name, vendor, dedicated, vram, driver));
+    }
+
+    private static void AppendDedicatedGpusFromPreviousState(
+        List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)> results)
+    {
+        var prevState = HardwareInventory.ReadPreviousState();
+        if (prevState?.Graphics is not { Count: > 0 }) return;
+
+        foreach (var prevGpu in prevState.Graphics.Where(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase)))
+        {
+            string vendor = ResolveGpuVendorFromLabel(prevGpu, IntelVendor);
+            int parenIdx = prevGpu.IndexOf(" (Dedicated", StringComparison.OrdinalIgnoreCase);
+            string name = parenIdx > 0 ? prevGpu[..parenIdx] : prevGpu;
+            if (!results.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            {
+                (long? vram, string? driver) = GetGpuRegistryData(name);
+                results.Add((name, vendor, true, vram, driver));
+            }
+        }
+    }
+
+    private static string ResolveGpuVendorFromLabel(string label, string fallbackVendor)
+    {
+        if (label.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase)) return NvidiaVendor;
+        if (label.Contains(AmdVendor, StringComparison.OrdinalIgnoreCase)) return AmdVendor;
+        return fallbackVendor;
     }
 
     private static (long? VramBytes, string? DriverVersion) GetGpuRegistryData(string deviceDesc)
@@ -1074,7 +1152,7 @@ public static class SystemInfo
     {
         string reg = GetBiosRegValue("BaseBoardManufacturer");
         if (reg.Length > 0) return reg;
-        return QueryWmiFirst("SELECT Manufacturer FROM Win32_BaseBoard", "Manufacturer");
+        return QueryWmiFirst("SELECT Manufacturer FROM Win32_BaseBoard", ManufacturerProperty);
     }
 
     /// <summary>Gets the motherboard product name, from registry then WMI fallback.</summary>
@@ -1135,7 +1213,7 @@ public static class SystemInfo
     /// <returns>e.g. <c>Dell Inc.</c>, <c>ASUS</c> or empty if unavailable.</returns>
     public static string GetSystemManufacturer()
     {
-        string wmi = QueryWmiFirst("SELECT Manufacturer FROM Win32_ComputerSystem", "Manufacturer");
+        string wmi = QueryWmiFirst("SELECT Manufacturer FROM Win32_ComputerSystem", ManufacturerProperty);
         if (wmi.Length > 0 && !FallbackToSmbiosSystemInfoForTesting) return wmi;
         try
         {
@@ -1197,40 +1275,44 @@ public static class SystemInfo
         try
         {
             using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_PhysicalMemory");
-            foreach (ManagementBaseObject mo in searcher.Get())
+            using var coll = searcher.Get();
+            foreach (ManagementBaseObject mo in coll)
             {
-                ulong capacity = Convert.ToUInt64(mo["Capacity"] ?? 0UL);
-                if (capacity == 0) continue;
-
-                string mfr = moduleIdx < smbiosMfrs.Count ? smbiosMfrs[moduleIdx] : "";
-                if (string.IsNullOrEmpty(mfr))
-                    mfr = (mo["Manufacturer"] as string ?? "").Trim();
-                moduleIdx++;
-
-                string partNumber = (mo["PartNumber"] as string ?? "").Trim();
-                string serial = (mo["SerialNumber"] as string ?? "").Trim();
-                uint configuredSpeed = Convert.ToUInt32(mo["ConfiguredClockSpeed"] ?? 0U);
-                uint ratedSpeed = Convert.ToUInt32(mo["Speed"] ?? 0U);
-                string speedDisplay = FormatRamModuleSpeed(configuredSpeed, ratedSpeed);
-
-                ushort ff = Convert.ToUInt16(mo["FormFactor"] ?? (ushort)0);
-                ushort mt = Convert.ToUInt16(mo["MemoryType"] ?? (ushort)0);
-                if (mt == 0)
-                    mt = Convert.ToUInt16(mo["SMBIOSMemoryType"] ?? (ushort)0);
-
-                results.Add(new()
+                using (mo)
                 {
-                    ["manufacturer"] = mfr,
-                    ["partNumber"] = partNumber,
-                    ["serial"] = serial,
-                    ["sizeGb"] = capacity / (1024.0 * 1024.0 * 1024.0),
-                    ["speed"] = speedDisplay,
-                    ["configuredSpeed"] = configuredSpeed,
-                    ["ratedSpeed"] = ratedSpeed,
-                    ["ecc"] = false,
-                    ["formFactor"] = FormFactorLabel(ff),
-                    ["type"] = MemoryTypeLabel(mt),
-                });
+                    ulong capacity = Convert.ToUInt64(mo["Capacity"] ?? 0UL);
+                    if (capacity == 0) continue;
+
+                    string mfr = moduleIdx < smbiosMfrs.Count ? smbiosMfrs[moduleIdx] : "";
+                    if (string.IsNullOrEmpty(mfr))
+                        mfr = (mo[ManufacturerProperty] as string ?? "").Trim();
+                    moduleIdx++;
+
+                    string partNumber = (mo["PartNumber"] as string ?? "").Trim();
+                    string serial = (mo["SerialNumber"] as string ?? "").Trim();
+                    uint configuredSpeed = Convert.ToUInt32(mo["ConfiguredClockSpeed"] ?? 0U);
+                    uint ratedSpeed = Convert.ToUInt32(mo["Speed"] ?? 0U);
+                    string speedDisplay = FormatRamModuleSpeed(configuredSpeed, ratedSpeed);
+
+                    ushort ff = Convert.ToUInt16(mo["FormFactor"] ?? (ushort)0);
+                    ushort mt = Convert.ToUInt16(mo["MemoryType"] ?? (ushort)0);
+                    if (mt == 0)
+                        mt = Convert.ToUInt16(mo["SMBIOSMemoryType"] ?? (ushort)0);
+
+                    results.Add(new()
+                    {
+                        ["manufacturer"] = mfr,
+                        ["partNumber"] = partNumber,
+                        ["serial"] = serial,
+                        ["sizeGb"] = capacity / (1024.0 * 1024.0 * 1024.0),
+                        ["speed"] = speedDisplay,
+                        ["configuredSpeed"] = configuredSpeed,
+                        ["ratedSpeed"] = ratedSpeed,
+                        ["ecc"] = false,
+                        ["formFactor"] = FormFactorLabel(ff),
+                        ["type"] = MemoryTypeLabel(mt),
+                    });
+                }
             }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query physical memory modules via system management"); }
@@ -1347,10 +1429,13 @@ public static class SystemInfo
             using var results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
-                ushort mt = Convert.ToUInt16(mo["MemoryType"] ?? (ushort)0);
-                if (mt == 0)
-                    mt = Convert.ToUInt16(mo["SMBIOSMemoryType"] ?? (ushort)0);
-                if (mt != 0) return MemoryTypeLabel(mt);
+                using (mo)
+                {
+                    ushort mt = Convert.ToUInt16(mo["MemoryType"] ?? (ushort)0);
+                    if (mt == 0)
+                        mt = Convert.ToUInt16(mo["SMBIOSMemoryType"] ?? (ushort)0);
+                    if (mt != 0) return MemoryTypeLabel(mt);
+                }
             }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to detect memory type via system management"); }
@@ -1539,8 +1624,11 @@ public static class SystemInfo
             using var results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
-                string val = (mo[property] as string ?? "").Trim();
-                if (val.Length > 0) return val;
+                using (mo)
+                {
+                    string val = (mo[property] as string ?? "").Trim();
+                    if (val.Length > 0) return val;
+                }
             }
         }
         catch (ManagementException ex)
@@ -1570,7 +1658,7 @@ public static class SystemInfo
             scope.Connect();
             using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT {property} FROM {className}"));
             using var results = searcher.Get();
-            var mo = results.Cast<ManagementBaseObject>().FirstOrDefault();
+            using var mo = results.Cast<ManagementBaseObject>().FirstOrDefault();
             if (mo is not null)
                 return TryParseWmiInt(mo[property]);
         }
@@ -1613,12 +1701,71 @@ public static class SystemInfo
             using var results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
-                string name = (mo["Name"] as string ?? "").Trim();
-                if (name.Length > 0) return name;
+                using (mo)
+                {
+                    string name = (mo["Name"] as string ?? "").Trim();
+                    if (name.Length > 0) return name;
+                }
             }
         }
         catch (ManagementException ex) { Diagnostics.Log.Debug($"Failed to query battery device name from system management: {ex.Message}"); }
         catch (Exception ex) { Diagnostics.Log.Debug(ex, "Failed to query battery device name from system management"); }
+        return "";
+    }
+
+    private static readonly (string Pattern, string Brand)[] KnownBatteryVendors =
+    [
+        ("Sunwoda", "Sunwoda"),
+        ("Simplo", "Simplo"),
+        ("Celxpert", "Celxpert"),
+        (LgEnergyBrand, LgEnergyBrand),
+        ("LG Chem", LgEnergyBrand),
+        ("Dynapack", "Dynapack"),
+        ("Panasonic", "Panasonic"),
+        ("Coslight", "Coslight"),
+        ("Samsung", "Samsung"),
+        ("Murata", "Murata"),
+        ("Sony", "Murata"),
+    ];
+
+    private static readonly (string Code, string Brand)[] KnownBatteryCodes =
+    [
+        ("BYD", "BYD"),
+        ("SMP", "Simplo"),
+        ("CEL", "Celxpert"),
+        ("LGC", LgEnergyBrand),
+        ("SWD", "Sunwoda"),
+        ("SEC", "Samsung"),
+        ("DP", "Dynapack"),
+        ("Pana", "Panasonic"),
+    ];
+
+    internal static string ResolveBatteryVendorToken(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+
+        foreach (var (pattern, brand) in KnownBatteryVendors)
+        {
+            if (text.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+                return brand;
+        }
+
+        foreach (var (code, brand) in KnownBatteryCodes)
+        {
+            if (text.Equals(code, StringComparison.OrdinalIgnoreCase))
+                return brand;
+
+            int idx = text.IndexOf(code, StringComparison.OrdinalIgnoreCase);
+            if (idx >= 0)
+            {
+                bool leftBoundary = idx == 0 || !char.IsLetter(text[idx - 1]);
+                int rightIdx = idx + code.Length;
+                bool rightBoundary = rightIdx >= text.Length || !char.IsLower(text[rightIdx]);
+                if (leftBoundary && rightBoundary)
+                    return brand;
+            }
+        }
+
         return "";
     }
 
@@ -1630,17 +1777,15 @@ public static class SystemInfo
                 throw new ManagementException("Simulated Win32_Battery devid failure");
             if (ThrowInWin32BatteryGenericExceptionForTesting)
                 throw new InvalidOperationException("Simulated Win32_Battery generic devid failure");
-            using var searcher = new ManagementObjectSearcher("SELECT DeviceID FROM Win32_Battery");
+            using var searcher = new ManagementObjectSearcher("SELECT DeviceID, Manufacturer, Name FROM Win32_Battery");
             using var results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
-                string devId = (mo["DeviceID"] as string ?? "").Trim();
-                if (devId.Length == 0) continue;
-
-                var matchedBrand = BrandColorDefaults.BatteryColors.Keys
-                    .FirstOrDefault(brand => devId.Contains(brand, StringComparison.OrdinalIgnoreCase));
-                if (matchedBrand != null)
-                    return matchedBrand;
+                using (mo)
+                {
+                    string mfr = ResolveManufacturerFromBatteryObject(mo);
+                    if (mfr.Length > 0) return mfr;
+                }
             }
         }
         catch (ManagementException ex) { Diagnostics.Log.Debug($"Failed to query battery manufacturer from Win32_Battery: {ex.Message}"); }
@@ -1648,8 +1793,25 @@ public static class SystemInfo
         return "";
     }
 
+    private static string ResolveManufacturerFromBatteryObject(ManagementBaseObject mo)
+    {
+        string mfrProp = (mo[ManufacturerProperty] as string ?? "").Trim();
+        if (IsValidBatteryString(mfrProp))
+        {
+            string resolved = ResolveBatteryVendorToken(mfrProp);
+            return resolved.Length > 0 ? resolved : mfrProp;
+        }
+
+        string devId = (mo["DeviceID"] as string ?? "").Trim();
+        string devResolved = ResolveBatteryVendorToken(devId);
+        if (devResolved.Length > 0) return devResolved;
+
+        string name = (mo["Name"] as string ?? "").Trim();
+        return ResolveBatteryVendorToken(name);
+    }
+
     /// <summary>Gets the battery manufacturer name from WMI or SMBIOS.</summary>
-    /// <returns>e.g. <c>Sunwoda</c>, <c>LGC</c> or empty if no battery present.</returns>
+    /// <returns>e.g. <c>Sunwoda</c>, <c>BYD</c>, <c>Simplo</c> or empty if no battery present.</returns>
     public static string GetBatteryManufacturer()
     {
         if (!HasBattery()) return "";
@@ -1657,15 +1819,36 @@ public static class SystemInfo
 
         // 1. Live ACPI battery static data from root\wmi (queried from battery BMS)
         string wmi = QueryRootWmiString("BatteryStaticData", "ManufactureName");
-        if (IsValidBatteryString(wmi)) return _batteryManufacturerCache = wmi;
+        if (IsValidBatteryString(wmi))
+        {
+            foreach (var (code, brand) in KnownBatteryCodes)
+            {
+                if (wmi.Equals(code, StringComparison.OrdinalIgnoreCase))
+                    return _batteryManufacturerCache = brand;
+            }
+            return _batteryManufacturerCache = wmi;
+        }
 
         // 2. SMBIOS Type 22 (Portable Battery) if valid and not a virtual/dummy placeholder
         string smbios = GetSmbiosBatteryString(0x05);
-        if (IsValidBatteryString(smbios)) return _batteryManufacturerCache = smbios;
+        if (IsValidBatteryString(smbios))
+        {
+            foreach (var (code, brand) in KnownBatteryCodes)
+            {
+                if (smbios.Equals(code, StringComparison.OrdinalIgnoreCase))
+                    return _batteryManufacturerCache = brand;
+            }
+            return _batteryManufacturerCache = smbios;
+        }
 
         // 3. Fallback: Parse manufacturer from Win32_Battery DeviceID (e.g. "818SunwodaL24D4PC0")
         string win32Mfr = QueryWin32BatteryManufacturer();
         if (IsValidBatteryString(win32Mfr)) return _batteryManufacturerCache = win32Mfr;
+
+        // 4. Fallback: System OEM
+        string oem = GetSystemManufacturer();
+        if (IsValidBatteryString(oem) && !oem.Equals("System manufacturer", StringComparison.OrdinalIgnoreCase))
+            return _batteryManufacturerCache = oem;
 
         return _batteryManufacturerCache = "";
     }
@@ -1998,6 +2181,10 @@ public static class SystemInfo
         if (!string.IsNullOrEmpty(ded.Vendor))
             return BrandColorDefaults.GpuColors.TryGetValue(ded.Vendor, out var c) ? c : "";
 
+        string prevVendor = ResolveDedicatedGpuVendorFromPreviousState();
+        if (!string.IsNullOrEmpty(prevVendor) && BrandColorDefaults.GpuColors.TryGetValue(prevVendor, out var pc))
+            return pc;
+
         foreach (var g in gpus)
             if (BrandColorDefaults.GpuColors.TryGetValue(g.Vendor, out var c))
                 return c;
@@ -2010,7 +2197,22 @@ public static class SystemInfo
         var gpus = GetGpus();
         var ded = gpus.FirstOrDefault(g => g.IsDedicated);
         if (!string.IsNullOrEmpty(ded.Vendor)) return ded.Vendor;
+
+        string prevVendor = ResolveDedicatedGpuVendorFromPreviousState();
+        if (!string.IsNullOrEmpty(prevVendor)) return prevVendor;
+
         return gpus.Length > 0 ? gpus[0].Vendor : UnknownLabel;
+    }
+
+    private static string ResolveDedicatedGpuVendorFromPreviousState()
+    {
+        var prevState = HardwareInventory.ReadPreviousState();
+        if (prevState?.Graphics is not { Count: > 0 }) return string.Empty;
+
+        var prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
+        return string.IsNullOrEmpty(prevDed)
+            ? string.Empty
+            : ResolveGpuVendorFromLabel(prevDed, string.Empty);
     }
 
     /// <summary>Gets the brand color hex for the primary disk manufacturer.</summary>
@@ -2067,6 +2269,9 @@ public static class SystemInfo
 
     private static bool IsDiscreteGpu(string name, string vendor, IntPtr devInfoSet, NativeMethods.SpDevinfoData devInfo)
     {
+        if (HardwareMonitor.IsKnownIntegratedGpu(name, vendor))
+            return false;
+
         if (vendor == IntelVendor && name.Contains("Arc", StringComparison.OrdinalIgnoreCase)) return true;
         if (vendor == "AMD" && (name.Contains("RX", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("PRO", StringComparison.OrdinalIgnoreCase)

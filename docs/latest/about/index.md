@@ -1,72 +1,68 @@
-# :heart: Why I Built LocalTelemetry
+# :heart: Why LocalTelemetry Exists
 
-I built **LocalTelemetry** because I wanted a lightweight, reliable hardware and network monitor that lives strictly on the Windows taskbar.
+**LocalTelemetry** was created out of personal necessity. Other monitoring tools only offered basic stats, lacked native Windows 11 taskbar integration, and suffered from driver false positives.
 
----
-
-## :goal: The Initial Goal: Essentials on the Taskbar
-
-When I started, I did not want floating widgets, desktop gadgets, or heavy overlays that obstruct the screen.
-
-I only wanted to see my essential performance vitals in one glance:
-
-- **CPU and GPU usage**
-- **Hardware temperatures**
-- **Live network download and upload speeds**
-
-The Windows taskbar is always accessible. Placing these metrics directly on the taskbar lets me check my hardware at any moment without switching windows or interrupting my work or games.
+LocalTelemetry was built to solve these problems: a **lightweight, privacy-first hardware and network monitor** docked natively into the Windows taskbar.
 
 ---
 
-## :shield-alert: The Antivirus False Alarm Problem
+## :goal: Limitations of Other Tools
 
-The biggest frustration with existing free monitoring tools was **constant antivirus false positives**.
+Many existing taskbar monitoring utilities offered only limited data:
 
-Almost every time my system booted, Windows Defender flagged my monitoring utilities:
+- CPU and GPU load percentages
+- Basic core temperatures
+- Simple network upload and download speeds
 
-> *"Threat detected: Trojan / Vulnerable Driver Blocked"*
+When **Windows 11** removed support for legacy deskbands, existing tools broke. Some tools required third-party shell injectors. Others relied on floating desktop gadgets that obstructed games, editors, and full-screen work.
 
-These alerts caused constant panic and doubt. Every reboot brought scary warnings about malware. I had to inspect logs, check file hashes, and verify that my computer was safe.
-
-The root cause comes down to driver signing economics:
-
-1. Reading low-level processor registers requires a kernel-mode driver.
-2. Official Extended Validation (EV) code-signing certificates cost **$250 to $400 every year**. An independent open-source project cannot afford this annual fee.
-3. Because of this barrier, older free tools bundled unmaintained drivers like `WinRing0`. Microsoft Defender flags these legacy drivers as vulnerable and treats tools loading them as threats.
+The taskbar is the ideal location for system telemetry. It remains accessible without obstructing your workspace.
 
 ---
 
-## :sparkles: The Solution: PawnIO
+## :shield-alert: Antivirus False Positives at Login
 
-I wanted a clean architecture that permanently eliminates false virus alarms.
+By late 2025, another frustrating issue appeared. Every day at Windows login, antivirus software triggered security warnings:
 
-That is why I chose **[PawnIO](https://github.com/namazso/PawnIO)**.
+> *"Threat detected: Malware in Temp folder"*
 
-PawnIO is a modern, secure, and officially signed Windows kernel driver. Major open-source projects, including **LibreHardwareMonitor (LHM)**, use and trust PawnIO.
+Investigating the flagged files revealed the cause: the monitor running at startup repeatedly dropped driver files into the `%TEMP%` folder. This triggered security heuristics on every login.
 
-With PawnIO, LocalTelemetry gets direct kernel access for temperature and power monitoring with **zero Defender false alarms**, full Secure Boot support, and clean scans on Antivirus softwares.
-
----
-
-## :rocket: How LocalTelemetry Evolved
-
-Once the core taskbar monitor was solid, I kept improving it.
-
-What started as a simple monitor for temperatures, usage, and network speeds grew into a comprehensive utility. I added unique capabilities you will not find in other taskbar monitors:
-
-- **Real-Time Disk Activity**: Live read and write throughput directly beside CPU and GPU metrics.
-- **Laptop Battery Metrics**: Live charge and discharge rates in Watts.
-- **Gapless Network History**: Imports historical data from the Windows System Resource Usage Monitor (**SRUM**) database so your bandwidth history never has gaps.
-- **Per-Metric Customization**: Custom colors, custom metric order, and authentic manufacturer brand palettes.
-- **Focus-Safe Toast Alerts**: Alerts sent through an out-of-process helper over Named Pipes so notifications never minimize full-screen games or steal keyboard focus.
+In **April 2026**, tired of daily false positives, I decided to build a clean solution from scratch.
 
 ---
 
-## :heart-pulse: Support LocalTelemetry
+## :sparkles: Kernel Drivers & Choosing PawnIO
 
-LocalTelemetry is 100% free and open source under the **GPL-3.0 license**. If LocalTelemetry improves your daily desktop experience, you can support the project:
+Building LocalTelemetry required direct kernel access:
 
-- :star: **Star on GitHub**: Star [**LocalTelemetry on GitHub**](https://github.com/Nicconike/LocalTelemetry) to help more people discover the project.
-- :heart: **Like on AlternativeTo**: Upvote and review [**LocalTelemetry on AlternativeTo**](https://alternativeto.net/software/localtelemetry/about/?utm_source=badge&utm_medium=referral) to help users find a lightweight alternative.
-- :message-square: **Join the Discord**: Chat with the community and share your setup on [**Discord Server**](https://discord.gg/M2QevSgW3S).
-- :bug: **Report Bugs & Suggest Features**: Open an issue on [**GitHub Issue Tracker**](https://github.com/Nicconike/LocalTelemetry/issues).
+1. **Kernel Access Is Required**: Reading CPU Model-Specific Registers (**MSR**) and AMD **SMU** vitals requires a kernel-mode driver.
+2. **Code-Signing Certificates**: Microsoft requires kernel drivers to be signed with an Extended Validation (EV) certificate. These certificates cost hundreds of dollars every year. Free independent utilities often cut corners by dropping unmaintained drivers into temp folders.
+3. **The Clean Solution**: While researching sustainable architectures, I adopted **[PawnIO](https://github.com/namazso/PawnIO)**. PawnIO is a modern, officially signed kernel driver trusted by established projects like LibreHardwareMonitor.
+
+PawnIO installs as a verified system driver. It gives LocalTelemetry direct kernel access with **zero temporary file drops**, **zero antivirus false positives**, and **full Secure Boot and HVCI compliance**.
+
+---
+
+## :rocket: Complete Hardware Monitoring
+
+LocalTelemetry implements a complete set of practical capabilities:
+
+- **True Wattage**: Measures package power draw in **Watts** for CPU and GPU directly from hardware registers.
+- **Disk Activity**: Live read and write throughput directly beside CPU and GPU metrics.
+- **Battery Health**: Real-time charge and discharge rates in **Watts**, wear levels, and cycle counts on laptops.
+- **Gapless Network History**: Imports past daily records from the Windows System Resource Usage Monitor (**SRUM**) database into local **JSON Lines** files.
+- **Flexible Appearance**: Dock on either side of the taskbar, with automatic vendor brand colors (**Intel, AMD, NVIDIA, Corsair, Samsung**) and drag-and-drop layout ordering.
+- **Game-Safe Alerts**: Notifications run through an isolated helper process over **Named Pipes** so toasts never minimize full-screen games.
+- **Offline Privacy**: Zero analytics, zero tracking, and zero cloud calls. All data stays strictly on your computer.
+
+---
+
+## :heart-pulse: Support the Project
+
+LocalTelemetry is free and open-source under the **GNU GPLv3 license**. If LocalTelemetry improves your daily workflow:
+
+- :star: **Star on GitHub**: Star [**LocalTelemetry on GitHub**](https://github.com/Nicconike/LocalTelemetry).
+- :heart: **Review on AlternativeTo**: Upvote and review [**LocalTelemetry on AlternativeTo**](https://alternativeto.net/software/localtelemetry/about/?utm_source=badge&utm_medium=referral).
+- :message-square: **Join Discord**: Chat live with the developer on the [**Discord Server**](https://discord.gg/M2QevSgW3S).
+- :bug: **Suggest Features**: Open an issue or suggestion on our [**GitHub Issue Tracker**](https://github.com/Nicconike/LocalTelemetry/issues).

@@ -1,12 +1,13 @@
 using System.Reflection;
 using System.Text;
 using FluentAssertions;
+using LocalTelemetry.Core.Config;
 using LocalTelemetry.Core.Hardware;
 using LocalTelemetry.Core.Hardware.PawnIo;
 using NSubstitute;
 using Xunit;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+[assembly: Xunit.v3.Parallelization(Mode = Xunit.Sdk.ParallelMode.None)]
 
 namespace LocalTelemetry.Core.Tests.Hardware;
 
@@ -690,12 +691,16 @@ public class SystemInfoTests
             var batNameField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static);
             var batCapField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
             var batFccField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
+            var batCapMwhField = typeof(SystemInfo).GetField("_batteryDesignCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
+            var batFccMwhField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
 
             object? origHasBat = hasBatField!.GetValue(null);
             object? origMfr = batMfrField!.GetValue(null);
             object? origName = batNameField!.GetValue(null);
             object? origCap = batCapField!.GetValue(null);
             object? origFcc = batFccField!.GetValue(null);
+            object? origCapMwh = batCapMwhField!.GetValue(null);
+            object? origFccMwh = batFccMwhField!.GetValue(null);
 
             try
             {
@@ -704,6 +709,8 @@ public class SystemInfoTests
                 batNameField.SetValue(null, null);
                 batCapField.SetValue(null, null);
                 batFccField.SetValue(null, null);
+                batCapMwhField.SetValue(null, null);
+                batFccMwhField.SetValue(null, null);
 
                 SystemInfo.GetBatteryManufacturer().Should().NotBeNullOrEmpty();
                 SystemInfo.GetBatteryDeviceName().Should().NotBeNullOrEmpty();
@@ -721,6 +728,8 @@ public class SystemInfoTests
                 batNameField.SetValue(null, origName);
                 batCapField.SetValue(null, origCap);
                 batFccField.SetValue(null, origFcc);
+                batCapMwhField.SetValue(null, origCapMwh);
+                batFccMwhField.SetValue(null, origFccMwh);
             }
         });
     }
@@ -2596,7 +2605,7 @@ public class SystemInfoTests
             if (isDiscreteMethod is not null)
             {
                 // Intel Arc
-                var devInfo = new LocalTelemetry.Core.Hardware.NativeMethods.SpDevinfoData();
+                var devInfo = new NativeMethods.SpDevinfoData();
                 ((bool)isDiscreteMethod.Invoke(null, ["Intel(R) Arc(TM) A770", "Intel", IntPtr.Zero, devInfo])!).Should().BeTrue();
                 // AMD RX
                 ((bool)isDiscreteMethod.Invoke(null, ["AMD Radeon RX 6700 XT", "AMD", IntPtr.Zero, devInfo])!).Should().BeTrue();
@@ -2795,6 +2804,79 @@ public class SystemInfoTests
             SystemInfo.ThrowInNtPowerQueryForTesting = false;
             SystemInfo.ThrowInRegistrySpeedForTesting = false;
             SystemInfo.ResetCaches();
+        }
+    }
+
+    [Fact]
+    public void SystemInfo_ResolveBatteryVendorToken_HandlesPatternsCodesAndBoundaries()
+    {
+        SystemInfo.ResolveBatteryVendorToken("").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("   ").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("Sunwoda Electronics").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("SWD").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("123-SWD-456").Should().Be("Sunwoda");
+        SystemInfo.ResolveBatteryVendorToken("XSWDX").Should().BeEmpty();
+        SystemInfo.ResolveBatteryVendorToken("UnknownBrandXYZ").Should().BeEmpty();
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions CamelCaseJsonOpts = new()
+    {
+        PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+    };
+
+    [Fact]
+    public void SystemInfo_GetGpuBrandColorAndVendor_FallbackToPreviousState()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), "SysInfoPrevState_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            AppSettings.InitPaths(tempDir);
+            var state = new HardwareState
+            {
+                Graphics = ["NVIDIA GeForce RTX 4080 (Dedicated)"]
+            };
+            string json = System.Text.Json.JsonSerializer.Serialize(state, CamelCaseJsonOpts);
+            File.WriteAllText(AppSettings.HardwareStatePath, json);
+
+            // Set _gpusCache via reflection to only integrated or empty
+            var cacheField = typeof(SystemInfo).GetField("_gpusCache", BindingFlags.NonPublic | BindingFlags.Static);
+            cacheField?.SetValue(null, Array.Empty<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)>());
+
+            string color = SystemInfo.GetGpuColor();
+            color.Should().Be("#76B900"); // NVIDIA Brand color
+
+            string vendor = SystemInfo.GetGpuVendor();
+            vendor.Should().Be("NVIDIA");
+
+            // Repeat with AMD
+            state.Graphics = ["AMD Radeon RX 7900 XTX (Dedicated)"];
+            File.WriteAllText(AppSettings.HardwareStatePath, System.Text.Json.JsonSerializer.Serialize(state, CamelCaseJsonOpts));
+            cacheField?.SetValue(null, Array.Empty<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)>());
+
+            SystemInfo.GetGpuColor().Should().Be("#ED1C24"); // AMD Brand color
+            SystemInfo.GetGpuVendor().Should().Be("AMD");
+        }
+        finally
+        {
+            SystemInfo.ResetCaches();
+            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
+    }
+
+    [Fact]
+    public void SystemInfo_ThrowInWin32BatteryGenericException_CatchesGracefully()
+    {
+        try
+        {
+            SystemInfo.ThrowInWin32BatteryGenericExceptionForTesting = true;
+            string mfr = SystemInfo.GetBatteryManufacturer();
+            mfr.Should().NotBeNull();
+        }
+        finally
+        {
+            SystemInfo.ThrowInWin32BatteryGenericExceptionForTesting = false;
         }
     }
 
