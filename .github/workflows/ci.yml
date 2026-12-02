@@ -51,6 +51,8 @@ jobs:
               run: |
                   if [ "${{ github.event_name }}" = "pull_request" ]; then
                       ./node_modules/.bin/commitlint --from "${{ github.event.pull_request.base.sha }}" --to "${{ github.event.pull_request.head.sha }}" --config commitlint.config.mjs --verbose
+                  elif [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ] || [ -z "${{ github.event.before }}" ]; then
+                      git log -1 --pretty=%B "${{ github.sha }}" | ./node_modules/.bin/commitlint --config commitlint.config.mjs --verbose
                   else
                       ./node_modules/.bin/commitlint --from "${{ github.event.before }}" --to "${{ github.sha }}" --config commitlint.config.mjs --verbose
                   fi
