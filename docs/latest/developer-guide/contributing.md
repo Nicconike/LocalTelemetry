@@ -33,7 +33,7 @@ dotnet test --configuration Debug
 
 ## :file-text: Coding Standards
 
-### :file-code: C# Backend Standards (.NET 11 / C# 13)
+### :file-code: C# Backend Standards (.NET 11 / C# 15)
 
 - **File-Scoped Namespaces**: Use file-scoped namespaces for all C# files (`namespace LocalTelemetry.Core;`).
 - **Class Sealing**: Mark all internal and concrete classes as `sealed` unless designing explicitly for inheritance.

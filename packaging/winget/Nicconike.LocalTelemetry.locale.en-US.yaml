@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.12.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: Nicconike.LocalTelemetry
 PackageVersion: 1.3.0
 PackageLocale: en-US
@@ -32,4 +32,4 @@ Tags:
   - sensor-monitor
 ReleaseNotesUrl: https://github.com/Nicconike/LocalTelemetry/releases
 ManifestType: defaultLocale
-ManifestVersion: 1.12.0
+ManifestVersion: 1.28.0

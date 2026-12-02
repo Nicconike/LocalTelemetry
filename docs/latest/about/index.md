@@ -20,7 +20,7 @@ The taskbar is the ideal location for system telemetry. It remains accessible wi
 
 ---
 
-## :shield-alert: Antivirus False Positives at Login
+## :shield-exclamation-point: Antivirus False Positives at Login
 
 By late 2025, another frustrating issue appeared. Every day at Windows login, antivirus software triggered security warnings:
 

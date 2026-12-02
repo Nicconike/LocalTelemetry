@@ -131,10 +131,9 @@ flowchart LR
 - **Supply-Chain Verification**: Executes OpenSSF Scorecard to evaluate repository security hygiene, including 40-character commit SHA action pinning, branch protection rules, and dependency security policies.
 - **Provenance**: Publishes signed results to the OpenSSF public REST API.
 
-### 7. Branch Auto-Sync & Dependabot Rebase (`sync.yml`)
-- **Triggers**: Pushes to `master`/`develop`, pull request lifecycle events, and completed upstream CI workflows.
-- **Automation**: Synchronizes open pull request branches against latest base branch commits using fast-forward merges or automated rebase operations.
-- **Dependabot**: Automatically rebases Dependabot dependency upgrade PRs when conflicts occur.
+### 7. Branch Auto-Sync & Approval Merge (`sync.yml`)
+- **Triggers**: Pushes to `master`/`develop`, pull request lifecycle events, pull request review approvals, and completed `CI` workflows.
+- **Automation**: Normalizes Dependabot PR titles, rebases stale PR branches onto their base branch via `update-branch`, and enables squash auto-merge only after code owner approval (skipping `develop -> master` release PRs).
 
 ### 8. GitHub Projects v2 Triage Automation (`project.yml`)
 - **Triggers**: Issues and pull requests opened, closed, reopened, or converted.
