@@ -13,6 +13,8 @@ on:
             - "setup.iss"
     pull_request_target:
         types: [opened, synchronize, reopened]
+    pull_request_review:
+        types: [submitted]
     workflow_run:
         workflows: ["CI"]
         types: [completed]
@@ -32,8 +34,11 @@ jobs:
             github.event_name == 'push' ||
             github.event_name == 'workflow_dispatch' ||
             github.event_name == 'pull_request_target' ||
+            (github.event_name == 'pull_request_review' &&
+             github.event.review.state == 'approved') ||
             (github.event_name == 'workflow_run' &&
              github.event.workflow_run.event == 'pull_request' &&
+             github.event.workflow_run.conclusion == 'success' &&
              github.event.workflow_run.pull_requests[0] != null)
         steps:
             - name: Generate App Token
@@ -43,138 +48,135 @@ jobs:
                   client-id: ${{ secrets.APP_CLIENT_ID }}
                   private-key: ${{ secrets.APP_PRIVATE_KEY }}
 
-            - name: Sync Open PRs on Push
-              if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+            - name: Sync, Normalize & Merge PRs
               env:
                   GH_TOKEN: ${{ steps.app_token.outputs.token }}
                   REPO: ${{ github.repository }}
+                  EVENT_NAME: ${{ github.event_name }}
+                  REF_NAME: ${{ github.ref_name }}
+                  PR_EVENT_NUM: ${{ github.event.pull_request.number }}
+                  WORKFLOW_PR_NUM: ${{ github.event.workflow_run.pull_requests[0].number }}
               run: |
-                  base_branch="${{ github.ref_name }}"
-                  if [ -z "$base_branch" ] || [ "$base_branch" = "HEAD" ]; then
-                      base_branch="develop"
-                  fi
-
-                  echo "Checking for open pull requests targeting $base_branch..."
-                  prs=$(gh pr list --repo "$REPO" --base "$base_branch" --state open --json number,headRefName,author,title --jq '.[]')
-                  if [ -z "$prs" ]; then
-                      echo "No open pull requests found."
-                      exit 0
-                  fi
-
-                  echo "$prs" | jq -c '.' | while read -r pr; do
-                      pr_num=$(echo "$pr" | jq -r '.number')
-                      pr_author=$(echo "$pr" | jq -r '.author.login')
-                      pr_branch=$(echo "$pr" | jq -r '.headRefName')
-                      pr_title=$(echo "$pr" | jq -r '.title')
-
-                      echo "Processing PR #$pr_num (branch: $pr_branch, author: $pr_author)..."
-                      echo "Updating branch for PR #$pr_num with latest $base_branch..."
-                      gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" --silent || true
-
-                      clean_title="$pr_title"
-                      if [[ "$clean_title" =~ ^([a-zA-Z0-9_()-]+:\ )([Bb]ump the ([a-zA-Z0-9_-]+)-deps group.*)$ ]]; then
-                          clean_title="${BASH_REMATCH[1]}bump ${BASH_REMATCH[3]} dependencies"
+                  clean_pr_title() {
+                      local title="$1"
+                      if [[ "$title" =~ ^([a-zA-Z0-9_()-]+:\ )([Bb]ump the ([a-zA-Z0-9_-]+)-deps group.*)$ ]]; then
+                          echo "${BASH_REMATCH[1]}bump ${BASH_REMATCH[3]} dependencies"
                       else
-                          clean_title=$(echo "$clean_title" | sed -E 's/ in \/[^ ]+//g')
-                          clean_title=$(echo "$clean_title" | sed -E 's/ in the [^ ]+ group//g')
-                          clean_title=$(echo "$clean_title" | sed -E 's/ across [0-9]+ (directories|directory)//g')
-                          clean_title=$(echo "$clean_title" | sed -E 's/ with [0-9]+ updates?//g')
+                          echo "$title" | sed -E \
+                              -e 's/ in \/[^ ]+//g' \
+                              -e 's/ in the [^ ]+ group//g' \
+                              -e 's/ across [0-9]+ (directories|directory)//g' \
+                              -e 's/ with [0-9]+ updates?//g'
+                      fi
+                  }
+
+                  normalize_title() {
+                      local pr_num="$1"
+                      local current_title="$2"
+                      local cleaned
+                      cleaned=$(clean_pr_title "$current_title")
+                      if [ "$cleaned" != "$current_title" ]; then
+                          echo "Updating PR #$pr_num title to '$cleaned'..." >&2
+                          gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f title="$cleaned" || true
+                      fi
+                      echo "$cleaned"
+                  }
+
+                  update_pr_branch() {
+                      local pr_num="$1"
+                      local author="$2"
+                      if [ "$author" = "app/dependabot" ] || [ "$author" = "dependabot" ] || [ "$author" = "dependabot[bot]" ]; then
+                          echo "Requesting Dependabot rebase for PR #$pr_num..."
+                          gh pr comment "$pr_num" --repo "$REPO" --body "@dependabot rebase" || true
+                      else
+                          echo "Rebasing PR #$pr_num onto base branch..."
+                          gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" -f update_method=rebase --silent || \
+                              gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" --silent || true
+                      fi
+                  }
+
+                  if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+                      base_branch="$REF_NAME"
+                      if [ -z "$base_branch" ] || [ "$base_branch" = "HEAD" ]; then
+                          base_branch="develop"
                       fi
 
-                      if [ "$clean_title" != "$pr_title" ]; then
-                          echo "Updating PR #$pr_num title to '$clean_title'..."
-                          gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f title="$clean_title" || true
-                      fi
-                  done
-
-            - name: Configure PR on Event
-              if: github.event_name == 'pull_request_target'
-              env:
-                  GH_TOKEN: ${{ steps.app_token.outputs.token }}
-                  REPO: ${{ github.repository }}
-                  PR_NUMBER: ${{ github.event.pull_request.number }}
-                  PR_TITLE: ${{ github.event.pull_request.title }}
-              run: |
-                  echo "Configuring PR #$PR_NUMBER..."
-                  clean_title="$PR_TITLE"
-                  if [[ "$clean_title" =~ ^([a-zA-Z0-9_()-]+:\ )([Bb]ump the ([a-zA-Z0-9_-]+)-deps group.*)$ ]]; then
-                      clean_title="${BASH_REMATCH[1]}bump ${BASH_REMATCH[3]} dependencies"
-                  else
-                      clean_title=$(echo "$clean_title" | sed -E 's/ in \/[^ ]+//g')
-                      clean_title=$(echo "$clean_title" | sed -E 's/ in the [^ ]+ group//g')
-                      clean_title=$(echo "$clean_title" | sed -E 's/ across [0-9]+ (directories|directory)//g')
-                      clean_title=$(echo "$clean_title" | sed -E 's/ with [0-9]+ updates?//g')
-                  fi
-
-                  if [ "$clean_title" != "$PR_TITLE" ]; then
-                      echo "Updating PR #$PR_NUMBER title to '$clean_title'..."
-                      gh api --method PATCH "repos/$REPO/pulls/$PR_NUMBER" -f title="$clean_title" || true
-                  fi
-
-            - name: Verify and Merge Passing PR on Workflow Completion
-              if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
-              env:
-                  GH_TOKEN: ${{ steps.app_token.outputs.token }}
-                  REPO: ${{ github.repository }}
-              run: |
-                  pr_number="${{ github.event.workflow_run.pull_requests[0].number }}"
-                  if [ -z "$pr_number" ] || [ "$pr_number" = "null" ]; then
-                      echo "No associated pull request found for this workflow run."
-                      exit 0
-                  fi
-
-                  echo "Workflow completed successfully for PR #$pr_number."
-
-                  pr_state=$(gh pr view "$pr_number" --repo "$REPO" --json state --jq '.state')
-                  if [ "$pr_state" != "OPEN" ]; then
-                      echo "PR #$pr_number is not open (state: $pr_state). Skipping."
-                      exit 0
-                  fi
-
-                  merge_state=$(gh pr view "$pr_number" --repo "$REPO" --json mergeStateStatus --jq '.mergeStateStatus')
-                  if [ "$merge_state" = "BEHIND" ]; then
-                      echo "PR #$pr_number is behind base branch. Updating branch..."
-                      gh api --method PUT "repos/$REPO/pulls/$pr_number/update-branch" --silent || true
-                      exit 0
-                  fi
-
-                  echo "Checking required status checks for PR #$pr_number..."
-                  if ! gh pr checks "$pr_number" --repo "$REPO" --required; then
-                      echo "Required status checks for PR #$pr_number are still pending or failed. Will not merge."
-                      exit 0
-                  fi
-
-                  echo "All required checks passed for PR #$pr_number!"
-                  pr_title=$(gh pr view "$pr_number" --repo "$REPO" --json title --jq '.title')
-                  clean_title="$pr_title"
-                  if [[ "$clean_title" =~ ^([a-zA-Z0-9_()-]+:\ )([Bb]ump the ([a-zA-Z0-9_-]+)-deps group.*)$ ]]; then
-                      clean_title="${BASH_REMATCH[1]}bump ${BASH_REMATCH[3]} dependencies"
-                  else
-                      clean_title=$(echo "$clean_title" | sed -E 's/ in \/[^ ]+//g')
-                      clean_title=$(echo "$clean_title" | sed -E 's/ in the [^ ]+ group//g')
-                      clean_title=$(echo "$clean_title" | sed -E 's/ across [0-9]+ (directories|directory)//g')
-                      clean_title=$(echo "$clean_title" | sed -E 's/ with [0-9]+ updates?//g')
-                  fi
-
-                  if [ "$clean_title" != "$pr_title" ]; then
-                      echo "Updating PR #$pr_number title to '$clean_title'..."
-                      gh api --method PATCH "repos/$REPO/pulls/$pr_number" -f title="$clean_title" || true
-                  fi
-
-                  pr_author=$(gh pr view "$pr_number" --repo "$REPO" --json author --jq '.author.login')
-                  echo "PR #$pr_number author: $pr_author"
-
-                  if [ "$pr_author" = "app/dependabot" ] || [ "$pr_author" = "dependabot" ] || [ "$pr_author" = "dependabot[bot]" ]; then
-                      echo "Dependabot PR verified. Auto-approving..."
-                      gh pr review "$pr_number" --repo "$REPO" --approve --body "Dependabot checks verified successfully." || true
-                  else
-                      echo "Checking if PR #$pr_number has required code owner approval..."
-                      review_decision=$(gh pr view "$pr_number" --repo "$REPO" --json reviewDecision --jq '.reviewDecision')
-                      if [ "$review_decision" != "APPROVED" ]; then
-                          echo "PR #$pr_number is not approved yet (reviewDecision: $review_decision). Waiting for code owner review."
+                      echo "Checking open PRs targeting $base_branch..."
+                      prs=$(gh pr list --repo "$REPO" --base "$base_branch" --state open --json number,author,title,mergeStateStatus --jq '.[]')
+                      if [ -z "$prs" ]; then
+                          echo "No open pull requests found."
                           exit 0
                       fi
+
+                      echo "$prs" | jq -c '.' | while read -r pr; do
+                          pr_num=$(echo "$pr" | jq -r '.number')
+                          pr_author=$(echo "$pr" | jq -r '.author.login')
+                          pr_title=$(echo "$pr" | jq -r '.title')
+                          merge_state=$(echo "$pr" | jq -r '.mergeStateStatus')
+
+                          normalize_title "$pr_num" "$pr_title" > /dev/null
+                          if [ "$merge_state" = "BEHIND" ] || [ "$merge_state" = "DIRTY" ]; then
+                              update_pr_branch "$pr_num" "$pr_author"
+                          fi
+                      done
+                      exit 0
                   fi
 
-                  echo "Merging approved and verified PR #$pr_number..."
-                  gh pr merge "$pr_number" --repo "$REPO" --squash --subject "$clean_title" --body "" || true
+                  pr_num="$PR_EVENT_NUM"
+                  if [ "$EVENT_NAME" = "workflow_run" ]; then
+                      pr_num="$WORKFLOW_PR_NUM"
+                  fi
+                  if [ -z "$pr_num" ] || [ "$pr_num" = "null" ]; then
+                      echo "No associated pull request found."
+                      exit 0
+                  fi
+
+                  pr_json=$(gh pr view "$pr_num" --repo "$REPO" --json state,title,author,baseRefName,headRefName,mergeStateStatus,reviewDecision)
+                  pr_state=$(echo "$pr_json" | jq -r '.state')
+                  if [ "$pr_state" != "OPEN" ]; then
+                      echo "PR #$pr_num is not open (state: $pr_state). Skipping."
+                      exit 0
+                  fi
+
+                  pr_title=$(echo "$pr_json" | jq -r '.title')
+                  pr_author=$(echo "$pr_json" | jq -r '.author.login')
+                  base_ref=$(echo "$pr_json" | jq -r '.baseRefName')
+                  head_ref=$(echo "$pr_json" | jq -r '.headRefName')
+                  merge_state=$(echo "$pr_json" | jq -r '.mergeStateStatus')
+                  review_decision=$(echo "$pr_json" | jq -r '.reviewDecision')
+
+                  clean_title=$(normalize_title "$pr_num" "$pr_title" | tail -n 1)
+
+                  if [ "$EVENT_NAME" = "pull_request_target" ]; then
+                      exit 0
+                  fi
+
+                  if [ "$head_ref" = "develop" ] && [ "$base_ref" = "master" ]; then
+                      echo "Skipping auto-merge for release PR #$pr_num ($head_ref -> $base_ref)."
+                      exit 0
+                  fi
+
+                  if [ "$review_decision" != "APPROVED" ]; then
+                      echo "PR #$pr_num is not approved by a code owner yet (reviewDecision: $review_decision)."
+                      exit 0
+                  fi
+
+                  if [ "$EVENT_NAME" = "pull_request_review" ]; then
+                      echo "Code owner approved PR #$pr_num. Enabling auto-merge (squash)..."
+                      gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
+                          gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || true
+                      exit 0
+                  fi
+
+                  if [ "$merge_state" = "BEHIND" ]; then
+                      update_pr_branch "$pr_num" "$pr_author"
+                      exit 0
+                  fi
+
+                  if ! gh pr checks "$pr_num" --repo "$REPO" --required; then
+                      echo "Required status checks for PR #$pr_num are still pending or failed."
+                      exit 0
+                  fi
+
+                  echo "Merging approved and verified PR #$pr_num..."
+                  gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || true
