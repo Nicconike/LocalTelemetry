@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres to [Semantic Versioning](https://semver.org) & [Conventional Commits](https://conventionalcommits.org).
 
+## [1.3.0](https://github.com/Nicconike/LocalTelemetry/compare/v1.2.0...v1.3.0) (02-12-2026)
+
+### Features
+
+* **overlay:** multi-monitor overlays, layout presets, and .NET 11 upgrade ([#31](https://github.com/Nicconike/LocalTelemetry/issues/31)) ([7d98f26](https://github.com/Nicconike/LocalTelemetry/commit/7d98f26cd8ab78a61ea19194695f709d1cc48852))
+
+### Code Refactoring
+
+* **quality:** decompose complex methods and resolve Sonar code smells ([9f1a58e](https://github.com/Nicconike/LocalTelemetry/commit/9f1a58e83d523b8d6d1c069c12673b1edff47492))
+
+### Continuous Integration
+
+* **release:** upgrade release-notes-generator, override vulnerable transitive deps and guard zero-SHA commitlint ([1225fc7](https://github.com/Nicconike/LocalTelemetry/commit/1225fc7df75eecbd166551d205a0c8adb752d86e))
+
+### Tests
+
+* **taskbar:** assert simulated automation exception in button coverage test ([0064ecd](https://github.com/Nicconike/LocalTelemetry/commit/0064ecd5a9cfd7268e456343f8290fbb31f20685))
+* **hardware:** isolate pawnio installer seams and disable test parallelization ([31a6487](https://github.com/Nicconike/LocalTelemetry/commit/31a6487104f10edbdd1abddb46d62da575eb65a5))
+
 ## [1.3.0-beta.9](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0-beta.8...v1.3.0-beta.9) (27-11-2026)
 
 ### Features
