@@ -84,15 +84,9 @@ jobs:
 
                   update_pr_branch() {
                       local pr_num="$1"
-                      local author="$2"
-                      if [ "$author" = "app/dependabot" ] || [ "$author" = "dependabot" ] || [ "$author" = "dependabot[bot]" ]; then
-                          echo "Requesting Dependabot rebase for PR #$pr_num..."
-                          gh pr comment "$pr_num" --repo "$REPO" --body "@dependabot rebase" || true
-                      else
-                          echo "Rebasing PR #$pr_num onto base branch..."
-                          gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" -f update_method=rebase --silent || \
-                              gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" --silent || true
-                      fi
+                      echo "Updating PR #$pr_num onto base branch..."
+                      gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" -f update_method=rebase --silent || \
+                          gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" --silent || true
                   }
 
                   if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -116,7 +110,7 @@ jobs:
 
                           normalize_title "$pr_num" "$pr_title" > /dev/null
                           if [ "$merge_state" = "BEHIND" ] || [ "$merge_state" = "DIRTY" ]; then
-                              update_pr_branch "$pr_num" "$pr_author"
+                              update_pr_branch "$pr_num"
                           fi
                       done
                       exit 0
@@ -169,7 +163,7 @@ jobs:
                   fi
 
                   if [ "$merge_state" = "BEHIND" ]; then
-                      update_pr_branch "$pr_num" "$pr_author"
+                      update_pr_branch "$pr_num"
                       exit 0
                   fi
 
