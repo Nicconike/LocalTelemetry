@@ -89,6 +89,62 @@ jobs:
                           gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" --silent || true
                   }
 
+                  sanitize_dependabot_body() {
+                      local pr_num="$1"
+                      local author="$2"
+                      local title="$3"
+                      if [ "$author" != "dependabot[bot]" ] && [ "$author" != "app/dependabot" ]; then
+                          return 0
+                      fi
+
+                      local current_body clean_body
+                      current_body=$(gh pr view "$pr_num" --repo "$REPO" --json body --jq '.body')
+                      clean_body=$(CURRENT_BODY="$current_body" CLEAN_TITLE="$title" node -e '
+                          const body = process.env.CURRENT_BODY || "";
+                          const title = process.env.CLEAN_TITLE || "";
+
+                          const updateRe = /(?:Updates|Updated|Bumps)\s+(?:\[([^\]]+)\]\([^)]+\)|`([^`]+)`|(\S+))\s+from\s+`?([^\s`]+)`?\s+to\s+`?([^\s`]+)`?/g;
+                          const pinRe = /Pinned\s+(?:\[([^\]]+)\]\([^)]+\)|`([^`]+)`|(\S+))\s+at\s+`?([^\s`]+)`?/g;
+
+                          const lines = [];
+                          const seen = new Set();
+
+                          for (const m of body.matchAll(updateRe)) {
+                              const pkg = m[1] || m[2] || m[3];
+                              const oldVer = m[4].replace(/\.+$/, "");
+                              const newVer = m[5].replace(/\.+$/, "");
+                              const key = `update:${pkg}:${oldVer}:${newVer}`;
+                              if (!seen.has(key)) {
+                                  seen.add(key);
+                                  lines.push(`Updates \`${pkg}\` from \`${oldVer}\` to \`${newVer}\`.`);
+                              }
+                          }
+
+                          for (const m of body.matchAll(pinRe)) {
+                              const pkg = m[1] || m[2] || m[3];
+                              const ver = m[4].replace(/\.+$/, "");
+                              const key = `pin:${pkg}:${ver}`;
+                              if (!seen.has(key)) {
+                                  seen.add(key);
+                                  lines.push(`Pins \`${pkg}\` at \`${ver}\`.`);
+                              }
+                          }
+
+                          if (lines.length === 1) {
+                              console.log(lines[0]);
+                          } else if (lines.length > 1) {
+                              console.log(lines.map(l => `- ${l}`).join("\n"));
+                          } else {
+                              console.log(`Updates dependencies (${title}).`);
+                          }
+                      ')
+
+                      if [ -n "$clean_body" ] && [ "$clean_body" != "$current_body" ]; then
+                          echo "Simplifying Dependabot PR #$pr_num description..." >&2
+                          gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f body="$clean_body" || true
+                      fi
+                  }
+
                   if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
                       base_branch="$REF_NAME"
                       if [ -z "$base_branch" ] || [ "$base_branch" = "HEAD" ]; then
@@ -108,7 +164,8 @@ jobs:
                           pr_title=$(echo "$pr" | jq -r '.title')
                           merge_state=$(echo "$pr" | jq -r '.mergeStateStatus')
 
-                          normalize_title "$pr_num" "$pr_title" > /dev/null
+                          clean_title=$(normalize_title "$pr_num" "$pr_title" | tail -n 1)
+                          sanitize_dependabot_body "$pr_num" "$pr_author" "$clean_title"
                           if [ "$merge_state" = "BEHIND" ] || [ "$merge_state" = "DIRTY" ]; then
                               update_pr_branch "$pr_num"
                           fi
@@ -140,6 +197,7 @@ jobs:
                   review_decision=$(echo "$pr_json" | jq -r '.reviewDecision')
 
                   clean_title=$(normalize_title "$pr_num" "$pr_title" | tail -n 1)
+                  sanitize_dependabot_body "$pr_num" "$pr_author" "$clean_title"
 
                   if [ "$EVENT_NAME" = "pull_request_target" ]; then
                       exit 0
@@ -155,10 +213,22 @@ jobs:
                       exit 0
                   fi
 
+                  echo "PR #$pr_num is approved (mergeStateStatus: $merge_state)."
+
                   if [ "$EVENT_NAME" = "pull_request_review" ]; then
-                      echo "Code owner approved PR #$pr_num. Enabling auto-merge (squash)..."
-                      gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
-                          gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || true
+                      if [ "$merge_state" = "BEHIND" ]; then
+                          update_pr_branch "$pr_num"
+                          gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
+                              echo "Auto-merge enable deferred for PR #$pr_num after branch update."
+                      elif [ "$merge_state" = "CLEAN" ] || { [ "$merge_state" != "DIRTY" ] && [ "$merge_state" != "BLOCKED" ] && gh pr checks "$pr_num" --repo "$REPO" --required; }; then
+                          echo "PR #$pr_num approved and required checks passed. Merging now (squash)..."
+                          gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || \
+                              echo "Direct merge failed for PR #$pr_num; check branch protection rules."
+                      else
+                          echo "PR #$pr_num approved (state: $merge_state). Enabling auto-merge (squash)..."
+                          gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
+                              echo "Could not enable auto-merge for PR #$pr_num."
+                      fi
                       exit 0
                   fi
 
@@ -172,5 +242,6 @@ jobs:
                       exit 0
                   fi
 
-                  echo "Merging approved and verified PR #$pr_num..."
-                  gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || true
+                  echo "PR #$pr_num approved and verified. Merging now (squash)..."
+                  gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || \
+                      echo "Direct merge failed for PR #$pr_num; check branch protection rules."
