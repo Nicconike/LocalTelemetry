@@ -20,14 +20,30 @@ const headConfigs: HeadConfig[] = [
 ];
 
 if (umamiWebsiteId && umamiWebsiteId !== 'UMAMI_WEBSITE_ID') {
-    headConfigs.push([
-        'script',
-        {
-            defer: '',
-            src: 'https://cloud.umami.is/script.js',
-            'data-website-id': umamiWebsiteId
-        }
-    ]);
+    headConfigs.push(
+        [
+            'script',
+            {},
+            `window.umamiBeforeSend = function(type, payload) {
+                if (typeof navigator !== 'undefined' && (navigator.webdriver || /HeadlessChrome|PhantomJS|Playwright|Puppeteer|bot|crawl|spider|slurp/i.test(navigator.userAgent))) {
+                    return false;
+                }
+                if (type === 'event' && payload && !payload.name && typeof document !== 'undefined' && (document.title.includes('404') || document.title.toLowerCase().includes('page not found'))) {
+                    return false;
+                }
+                return payload;
+            };`
+        ],
+        [
+            'script',
+            {
+                defer: '',
+                src: 'https://cloud.umami.is/script.js',
+                'data-website-id': umamiWebsiteId,
+                'data-before-send': 'umamiBeforeSend'
+            }
+        ]
+    );
 }
 
 // Sidebar definitions with page links relative to each guide root
