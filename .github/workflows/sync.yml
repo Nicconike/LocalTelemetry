@@ -93,7 +93,7 @@ jobs:
                       local pr_num="$1"
                       local author="$2"
                       local title="$3"
-                      if [ "$author" != "dependabot[bot]" ] && [ "$author" != "app/dependabot" ]; then
+                      if [ "$author" != "dependabot" ] && [ "$author" != "dependabot[bot]" ] && [ "$author" != "app/dependabot" ]; then
                           return 0
                       fi
 
@@ -145,6 +145,44 @@ jobs:
                       fi
                   }
 
+                  try_merge_approved_pr() {
+                      local pr_num="$1"
+                      local clean_title="$2"
+                      local merge_state="$3"
+                      local head_ref="$4"
+                      local base_ref="$5"
+                      local review_decision="$6"
+
+                      if [ "$head_ref" = "develop" ] && [ "$base_ref" = "master" ]; then
+                          echo "Skipping auto-merge for release PR #$pr_num ($head_ref -> $base_ref)."
+                          return 0
+                      fi
+
+                      if [ "$review_decision" != "APPROVED" ]; then
+                          echo "PR #$pr_num is not approved by a code owner yet (reviewDecision: $review_decision)."
+                          return 0
+                      fi
+
+                      echo "PR #$pr_num is approved (mergeStateStatus: $merge_state)."
+
+                      if [ "$merge_state" = "BEHIND" ]; then
+                          update_pr_branch "$pr_num"
+                          gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
+                              echo "Auto-merge enable deferred for PR #$pr_num after branch update."
+                          return 0
+                      fi
+
+                      if [ "$merge_state" = "CLEAN" ] || { [ "$merge_state" != "DIRTY" ] && [ "$merge_state" != "BLOCKED" ] && gh pr checks "$pr_num" --repo "$REPO" --required; }; then
+                          echo "PR #$pr_num approved and required checks passed. Merging now (squash)..."
+                          gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || \
+                              echo "Direct merge failed for PR #$pr_num; check branch protection rules."
+                      else
+                          echo "PR #$pr_num approved (state: $merge_state). Enabling auto-merge (squash)..."
+                          gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
+                              echo "Could not enable auto-merge for PR #$pr_num."
+                      fi
+                  }
+
                   if [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
                       base_branch="$REF_NAME"
                       if [ -z "$base_branch" ] || [ "$base_branch" = "HEAD" ]; then
@@ -152,7 +190,7 @@ jobs:
                       fi
 
                       echo "Checking open PRs targeting $base_branch..."
-                      prs=$(gh pr list --repo "$REPO" --base "$base_branch" --state open --json number,author,title,mergeStateStatus --jq '.[]')
+                      prs=$(gh pr list --repo "$REPO" --base "$base_branch" --state open --json number,author,title,baseRefName,headRefName,mergeStateStatus,reviewDecision --jq '.[]')
                       if [ -z "$prs" ]; then
                           echo "No open pull requests found."
                           exit 0
@@ -162,12 +200,17 @@ jobs:
                           pr_num=$(echo "$pr" | jq -r '.number')
                           pr_author=$(echo "$pr" | jq -r '.author.login')
                           pr_title=$(echo "$pr" | jq -r '.title')
+                          base_ref=$(echo "$pr" | jq -r '.baseRefName')
+                          head_ref=$(echo "$pr" | jq -r '.headRefName')
                           merge_state=$(echo "$pr" | jq -r '.mergeStateStatus')
+                          review_decision=$(echo "$pr" | jq -r '.reviewDecision')
 
                           clean_title=$(normalize_title "$pr_num" "$pr_title" | tail -n 1)
                           sanitize_dependabot_body "$pr_num" "$pr_author" "$clean_title"
                           if [ "$merge_state" = "BEHIND" ] || [ "$merge_state" = "DIRTY" ]; then
                               update_pr_branch "$pr_num"
+                          else
+                              try_merge_approved_pr "$pr_num" "$clean_title" "$merge_state" "$head_ref" "$base_ref" "$review_decision"
                           fi
                       done
                       exit 0
@@ -203,45 +246,4 @@ jobs:
                       exit 0
                   fi
 
-                  if [ "$head_ref" = "develop" ] && [ "$base_ref" = "master" ]; then
-                      echo "Skipping auto-merge for release PR #$pr_num ($head_ref -> $base_ref)."
-                      exit 0
-                  fi
-
-                  if [ "$review_decision" != "APPROVED" ]; then
-                      echo "PR #$pr_num is not approved by a code owner yet (reviewDecision: $review_decision)."
-                      exit 0
-                  fi
-
-                  echo "PR #$pr_num is approved (mergeStateStatus: $merge_state)."
-
-                  if [ "$EVENT_NAME" = "pull_request_review" ]; then
-                      if [ "$merge_state" = "BEHIND" ]; then
-                          update_pr_branch "$pr_num"
-                          gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
-                              echo "Auto-merge enable deferred for PR #$pr_num after branch update."
-                      elif [ "$merge_state" = "CLEAN" ] || { [ "$merge_state" != "DIRTY" ] && [ "$merge_state" != "BLOCKED" ] && gh pr checks "$pr_num" --repo "$REPO" --required; }; then
-                          echo "PR #$pr_num approved and required checks passed. Merging now (squash)..."
-                          gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || \
-                              echo "Direct merge failed for PR #$pr_num; check branch protection rules."
-                      else
-                          echo "PR #$pr_num approved (state: $merge_state). Enabling auto-merge (squash)..."
-                          gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
-                              echo "Could not enable auto-merge for PR #$pr_num."
-                      fi
-                      exit 0
-                  fi
-
-                  if [ "$merge_state" = "BEHIND" ]; then
-                      update_pr_branch "$pr_num"
-                      exit 0
-                  fi
-
-                  if ! gh pr checks "$pr_num" --repo "$REPO" --required; then
-                      echo "Required status checks for PR #$pr_num are still pending or failed."
-                      exit 0
-                  fi
-
-                  echo "PR #$pr_num approved and verified. Merging now (squash)..."
-                  gh pr merge "$pr_num" --repo "$REPO" --squash --subject "$clean_title" --body "" || \
-                      echo "Direct merge failed for PR #$pr_num; check branch protection rules."
+                  try_merge_approved_pr "$pr_num" "$clean_title" "$merge_state" "$head_ref" "$base_ref" "$review_decision"
