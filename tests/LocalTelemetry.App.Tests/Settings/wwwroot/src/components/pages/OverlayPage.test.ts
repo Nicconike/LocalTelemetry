@@ -264,7 +264,8 @@ describe('OverlayPage.svelte', () => {
         component = mount(OverlayPage, { target: document.body });
         await tick();
 
-        expect(document.body.textContent).toContain('Secondary Display Only');
-        expect(document.body.textContent).toContain('No secondary display detected. The overlay will show on the primary display until another monitor is connected.');
+        const text = document.body.textContent?.replace(/\s+/g, ' ') ?? '';
+        expect(text).toContain('Secondary Display Only');
+        expect(text).toContain('No secondary display detected. The overlay will show on the primary display until another monitor is connected.');
     });
 });

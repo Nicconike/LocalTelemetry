@@ -3,3 +3,6 @@ docs/v*/ linguist-generated
 
 # Ensure consistent line endings for markdown and changelog
 *.md text eol=lf
+*.cs text eol=crlf
+*.svelte text eol=lf
+*.ts text eol=lf

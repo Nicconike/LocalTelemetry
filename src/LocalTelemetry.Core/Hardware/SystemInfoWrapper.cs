@@ -255,4 +255,3 @@ public sealed class SystemInfoWrapper : ISystemInfo
         return SystemInfo.GetSystemOemColor();
     }
 }
-

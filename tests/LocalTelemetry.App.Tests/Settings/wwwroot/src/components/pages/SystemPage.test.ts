@@ -364,15 +364,16 @@ describe('SystemPage.svelte', () => {
         component = mount(SystemPage, { target: document.body });
         await tick();
 
-        expect(document.body.textContent).toContain('NVMe Test Drive Alpha 1TB');
-        expect(document.body.textContent).toContain('Healthy');
-        expect(document.body.textContent).toContain('99% life');
-        expect(document.body.textContent).toContain('Total Writes: 16.5 TBW');
-        expect(document.body.textContent).toContain('Total Reads: 14.6 TBR');
+        const text = document.body.textContent?.replace(/\s+/g, ' ') ?? '';
+        expect(text).toContain('NVMe Test Drive Alpha 1TB');
+        expect(text).toContain('Healthy');
+        expect(text).toContain('99% life');
+        expect(text).toContain('Total Writes: 16.5 TBW');
+        expect(text).toContain('Total Reads: 14.6 TBR');
 
-        expect(document.body.textContent).toContain('Warning');
-        expect(document.body.textContent).toContain('91% life');
-        expect(document.body.textContent).toContain('Total Writes: 60.1 TBW');
-        expect(document.body.textContent).toContain('Total Reads: 71.6 TBR');
+        expect(text).toContain('Warning');
+        expect(text).toContain('91% life');
+        expect(text).toContain('Total Writes: 60.1 TBW');
+        expect(text).toContain('Total Reads: 71.6 TBR');
     });
 });

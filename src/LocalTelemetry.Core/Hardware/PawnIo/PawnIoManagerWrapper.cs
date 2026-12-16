@@ -30,4 +30,3 @@ public sealed class PawnIoManagerWrapper : IPawnIoManager
         return device is PawnIoDevice pawnIoDevice && pawnIoDevice.LoadModule(blob);
     }
 }
-

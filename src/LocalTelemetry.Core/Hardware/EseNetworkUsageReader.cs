@@ -415,4 +415,3 @@ public static class EseNetworkUsageReader
         }
     }
 }
-
