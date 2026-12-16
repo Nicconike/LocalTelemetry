@@ -17,9 +17,6 @@ csharp_style_var_for_built_in_types = false:warning
 csharp_style_var_when_type_is_apparent = false:warning
 csharp_style_var_elsewhere = false:warning
 
-# Block-bodied methods and modern C# preferences
+# Block-bodied methods and modern collection initializers
 csharp_style_expression_bodied_methods = false:suggestion
 dotnet_style_collection_initializer = true:suggestion
-csharp_prefer_braces = true:warning
-dotnet_style_prefer_conditional_expression_over_assignment = true:warning
-dotnet_style_prefer_conditional_expression_over_return = true:warning
