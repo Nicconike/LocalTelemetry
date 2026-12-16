@@ -11,12 +11,18 @@ public static class JsonlTrafficImporter
     /// <returns>Number of distinct days successfully imported or updated.</returns>
     public static int Import(string content)
     {
-        if (string.IsNullOrWhiteSpace(content)) return 0;
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return 0;
+        }
 
         string trimmed = content.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
-        if (string.IsNullOrWhiteSpace(trimmed)) return 0;
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return 0;
+        }
 
-        var uniqueDays = new HashSet<(int year, int month, int day)>();
+        HashSet<(int year, int month, int day)> uniqueDays = [];
 
         if (trimmed.StartsWith('['))
         {
@@ -34,12 +40,15 @@ public static class JsonlTrafficImporter
     {
         try
         {
-            using var doc = JsonDocument.Parse(content);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array) return;
-
-            foreach (var element in doc.RootElement.EnumerateArray())
+            using JsonDocument doc = JsonDocument.Parse(content);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
             {
-                if (element.ValueKind == JsonValueKind.Object && TryParseElement(element, out var record))
+                return;
+            }
+
+            foreach (JsonElement element in doc.RootElement.EnumerateArray())
+            {
+                if (element.ValueKind == JsonValueKind.Object && TryParseElement(element, out DailyRecord record))
                 {
                     ApplyRecord(record, uniqueDays);
                 }
@@ -54,13 +63,16 @@ public static class JsonlTrafficImporter
 
     private static void ImportJsonLines(string content, HashSet<(int year, int month, int day)> uniqueDays)
     {
-        using var reader = new StringReader(content);
+        using StringReader reader = new(content);
         string? line;
         while ((line = reader.ReadLine()) is not null)
         {
-            if (string.IsNullOrWhiteSpace(line)) continue;
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                continue;
+            }
 
-            if (TryParseRecord(line, out var record))
+            if (TryParseRecord(line, out DailyRecord record))
             {
                 ApplyRecord(record, uniqueDays);
             }
@@ -87,11 +99,9 @@ public static class JsonlTrafficImporter
 
         try
         {
-            using var doc = JsonDocument.Parse(line);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return false;
-
-            return TryParseElement(root, out record);
+            using JsonDocument doc = JsonDocument.Parse(line);
+            JsonElement root = doc.RootElement;
+            return root.ValueKind == JsonValueKind.Object && TryParseElement(root, out record);
         }
         catch (JsonException ex)
         {
@@ -104,8 +114,11 @@ public static class JsonlTrafficImporter
     {
         record = default;
 
-        string? dateStr = root.TryGetProperty("date", out var d) ? d.GetString() : null;
-        if (string.IsNullOrWhiteSpace(dateStr)) return false;
+        string? dateStr = root.TryGetProperty("date", out JsonElement d) ? d.GetString() : null;
+        if (string.IsNullOrWhiteSpace(dateStr))
+        {
+            return false;
+        }
 
         dateStr = dateStr.Trim();
         int tIdx = dateStr.IndexOfAny(['T', 't', ' ']);
@@ -114,14 +127,23 @@ public static class JsonlTrafficImporter
             dateStr = dateStr[..tIdx];
         }
 
-        if (dateStr.Length < 10) return false;
+        if (dateStr.Length < 10)
+        {
+            return false;
+        }
 
-        if (!TryParseDate(dateStr, out int year, out int month, out int day)) return false;
+        if (!TryParseDate(dateStr, out int year, out int month, out int day))
+        {
+            return false;
+        }
 
-        if (!TryParseByteCounts(root, out long downBytes, out long upBytes)) return false;
+        if (!TryParseByteCounts(root, out long downBytes, out long upBytes))
+        {
+            return false;
+        }
 
-        string iface = SanitizeString(root.TryGetProperty("interface", out var i) ? i.GetString() : null, 64, "Backup");
-        string source = SanitizeString(root.TryGetProperty("source", out var s) ? s.GetString() : null, 64, "JsonlImport");
+        string iface = SanitizeString(root.TryGetProperty("interface", out JsonElement i) ? i.GetString() : null, 64, "Backup");
+        string source = SanitizeString(root.TryGetProperty("source", out JsonElement s) ? s.GetString() : null, 64, "JsonlImport");
 
         record = new DailyRecord(year, month, day, downBytes, upBytes, iface, source);
         return true;
@@ -129,9 +151,17 @@ public static class JsonlTrafficImporter
 
     private static string SanitizeString(string? raw, int maxLength, string fallback)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return fallback;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return fallback;
+        }
+
         string cleaned = raw.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        if (cleaned.Length > maxLength) cleaned = cleaned[..maxLength].Trim();
+        if (cleaned.Length > maxLength)
+        {
+            cleaned = cleaned[..maxLength].Trim();
+        }
+
         return string.IsNullOrEmpty(cleaned) ? fallback : cleaned;
     }
 
@@ -141,7 +171,7 @@ public static class JsonlTrafficImporter
         if (s.Length >= 10 && (s[2] == '-' || s[2] == '/'))
         {
             char sep = s[2];
-            var p = s.Split(sep);
+            string[] p = s.Split(sep);
             if (p.Length == 3 && int.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out year)
                 && int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out month)
                 && int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out day))
@@ -152,7 +182,7 @@ public static class JsonlTrafficImporter
         else if (s.Length >= 10 && (s[4] == '-' || s[4] == '/'))
         {
             char sep = s[4];
-            var p = s.Split(sep);
+            string[] p = s.Split(sep);
             if (p.Length == 3 && int.TryParse(p[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out year)
                 && int.TryParse(p[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out month)
                 && int.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out day))
@@ -175,28 +205,20 @@ public static class JsonlTrafficImporter
                 && TryReadByteCount(root, "upload_bytes", out upBytes);
         }
 
-        if (root.TryGetProperty("down", out _) || root.TryGetProperty("up", out _))
+        ReadOnlySpan<(string DownKey, string UpKey)> pairs =
+        [
+            ("down", "up"),
+            ("down_bytes", "up_bytes"),
+            ("rx_bytes", "tx_bytes"),
+            ("bytes_in", "bytes_out"),
+        ];
+        foreach ((string downKey, string upKey) in pairs)
         {
-            return TryReadByteCount(root, "down", out downBytes)
-                && TryReadByteCount(root, "up", out upBytes);
-        }
-
-        if (root.TryGetProperty("down_bytes", out _) || root.TryGetProperty("up_bytes", out _))
-        {
-            return TryReadByteCount(root, "down_bytes", out downBytes)
-                && TryReadByteCount(root, "up_bytes", out upBytes);
-        }
-
-        if (root.TryGetProperty("rx_bytes", out _) || root.TryGetProperty("tx_bytes", out _))
-        {
-            return TryReadByteCount(root, "rx_bytes", out downBytes)
-                && TryReadByteCount(root, "tx_bytes", out upBytes);
-        }
-
-        if (root.TryGetProperty("bytes_in", out _) || root.TryGetProperty("bytes_out", out _))
-        {
-            return TryReadByteCount(root, "bytes_in", out downBytes)
-                && TryReadByteCount(root, "bytes_out", out upBytes);
+            if (root.TryGetProperty(downKey, out _) || root.TryGetProperty(upKey, out _))
+            {
+                return TryReadByteCount(root, downKey, out downBytes)
+                    && TryReadByteCount(root, upKey, out upBytes);
+            }
         }
 
         return true;
@@ -205,7 +227,7 @@ public static class JsonlTrafficImporter
     private static bool TryReadByteCount(JsonElement root, string propName, out long bytes)
     {
         bytes = 0;
-        if (!root.TryGetProperty(propName, out var el))
+        if (!root.TryGetProperty(propName, out JsonElement el))
         {
             return true;
         }

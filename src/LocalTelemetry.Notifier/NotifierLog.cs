@@ -24,7 +24,9 @@ internal static class NotifierLog
             {
                 string? dir = Path.GetDirectoryName(logPath);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
                     Directory.CreateDirectory(dir);
+                }
 
                 _writer = new StreamWriter(logPath, append: true) { AutoFlush = true };
                 LastError = null;
@@ -65,28 +67,42 @@ internal static class NotifierLog
 
     internal static string ModuleName(string? callerPath)
     {
-        if (callerPath is null) return "?";
+        if (callerPath is null)
+        {
+            return "?";
+        }
+
         int idx = callerPath.LastIndexOf("Notifier", StringComparison.Ordinal);
         if (idx < 0)
+        {
             return Path.GetFileNameWithoutExtension(callerPath);
+        }
+
         string relative = callerPath[idx..];
         relative = relative.Replace('\\', '.').Replace('/', '.');
         if (relative.EndsWith(".cs", StringComparison.Ordinal))
+        {
             relative = relative[..^3];
+        }
+
         return relative;
     }
 
     private static void Write(string levelStr, string message, string? callerPath, Exception? ex)
     {
         string module = ModuleName(callerPath);
-        string timestamp = DateTime.Now.ToString("dd-MM-yyyy hh:mm:ss.fff tt");
+        string timestamp = DateTime.Now.ToString("dd-MM-yyyy hh:mm:ss.fff tt", System.Globalization.CultureInfo.InvariantCulture);
         string cleanMessage = message.TrimEnd('\r', '\n');
         string line = ex is null
             ? $"{timestamp} [{levelStr}] {module}: {cleanMessage}"
             : $"{timestamp} [{levelStr}] {module}: {cleanMessage} | {ex.GetType().Name}: {ex.Message.TrimEnd('\r', '\n')}\n{ex.StackTrace}";
         lock (_lock)
         {
-            if (_writer is null) return;
+            if (_writer is null)
+            {
+                return;
+            }
+
             try
             {
                 _writer.WriteLine(line);

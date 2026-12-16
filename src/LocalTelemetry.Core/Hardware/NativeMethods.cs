@@ -131,7 +131,7 @@ internal static class NativeMethods
         uint firmwareTableProviderSignature, uint firmwareTableID,
         IntPtr firmwareTableBuffer, uint bufferSize);
 
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     internal static extern SafeFileHandle CreateFile(
         string lpFileName, uint dwDesiredAccess, uint dwShareMode,
         IntPtr lpSecurityAttributes, uint dwCreationDisposition,
@@ -189,7 +189,7 @@ internal static class NativeMethods
     internal static extern bool OpenProcessToken(
         IntPtr processHandle, uint desiredAccess, out SafeFileHandle tokenHandle);
 
-    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool LookupPrivilegeValue(
         string? lpSystemName, string lpName, out Luid lpLuid);

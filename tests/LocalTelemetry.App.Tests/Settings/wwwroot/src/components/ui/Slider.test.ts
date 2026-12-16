@@ -26,6 +26,7 @@ describe('Slider.svelte', () => {
                 max: 100,
                 step: 1,
                 unit: '%',
+                onchange: undefined
             },
         });
         await tick();
@@ -43,6 +44,7 @@ describe('Slider.svelte', () => {
                 label: 'NoUnit',
                 value: 10,
                 unit: '',
+                onchange: undefined
             },
         });
         await tick();
@@ -55,6 +57,7 @@ describe('Slider.svelte', () => {
                 label: 'NullValues',
                 value: null as any,
                 unit: null as any,
+                onchange: undefined
             },
         });
         await tick();
@@ -87,7 +90,12 @@ describe('Slider.svelte', () => {
         expect(changedVal).toBe('75');
 
         unmount(component);
-        component = mount(Slider, { target: document.body, props: { label: 'DefaultProps' } });
+        component = mount(Slider, {
+            target: document.body, props: {
+                label: 'DefaultProps',
+                onchange: undefined
+            }
+        });
         await tick();
         expect(document.body.textContent).toContain('50');
     });

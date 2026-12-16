@@ -45,7 +45,7 @@ public sealed class AlertService(
         {
             if (_activeAlerts.Count > 0)
             {
-                foreach (var id in _activeAlerts)
+                foreach (string id in _activeAlerts)
                 {
                     _overlay.SetAlertActive(id, false);
                 }
@@ -58,7 +58,10 @@ public sealed class AlertService(
 
         DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
         // Skip alerts for first 10 seconds to let the notification process start
-        if ((now - _startupTime).TotalSeconds < 10) return;
+        if ((now - _startupTime).TotalSeconds < 10)
+        {
+            return;
+        }
 
         bool f = _cfg.Monitoring.UseFahrenheit;
 
@@ -73,10 +76,13 @@ public sealed class AlertService(
 
     private void CleanupInactiveAlerts()
     {
-        if (_activeAlerts.Count == 0) return;
+        if (_activeAlerts.Count == 0)
+        {
+            return;
+        }
 
-        var toRemove = _activeAlerts.Where(metricId => !IsMetricAlertEnabled(metricId)).ToList();
-        foreach (var metricId in toRemove)
+        List<string> toRemove = [.. _activeAlerts.Where(metricId => !IsMetricAlertEnabled(metricId))];
+        foreach (string metricId in toRemove)
         {
             _activeAlerts.Remove(metricId);
             _lastAlertedValue.Remove(metricId);
@@ -85,28 +91,32 @@ public sealed class AlertService(
         }
     }
 
-    private bool IsMetricAlertEnabled(string metricId) => metricId switch
+    private bool IsMetricAlertEnabled(string metricId)
     {
-        Metrics.CpuTemp => _cfg.Alerts.AlertCpuTemp,
-        Metrics.CpuPct => _cfg.Alerts.AlertCpuUsage,
-        Metrics.CpuFreq => _cfg.Alerts.AlertCpuFreq,
-        Metrics.CpuPower => _cfg.Alerts.AlertCpuPower,
-        Metrics.GpuTemp => _cfg.Alerts.AlertGpuTemp,
-        Metrics.GpuPct => _cfg.Alerts.AlertGpuUsage,
-        Metrics.GpuVram => _cfg.Alerts.AlertGpuVram,
-        Metrics.GpuFreq => _cfg.Alerts.AlertGpuFreq,
-        Metrics.GpuPower => _cfg.Alerts.AlertGpuPower,
-        Metrics.RamPct => _cfg.Alerts.AlertRamUsage,
-        Metrics.BatteryPct => _cfg.Alerts.AlertBatteryLow,
-        "net_daily" => _cfg.Alerts.AlertNetDaily,
-        "net_monthly" => _cfg.Alerts.AlertNetMonthly,
-        _ when metricId.StartsWith("disk_", StringComparison.OrdinalIgnoreCase) && metricId.EndsWith("_temp", StringComparison.OrdinalIgnoreCase) => _cfg.Alerts.AlertDiskTemp,
-        _ => false
-    };
+        return metricId switch
+        {
+            Metrics.CpuTemp => _cfg.Alerts.AlertCpuTemp,
+            Metrics.CpuPct => _cfg.Alerts.AlertCpuUsage,
+            Metrics.CpuFreq => _cfg.Alerts.AlertCpuFreq,
+            Metrics.CpuPower => _cfg.Alerts.AlertCpuPower,
+            Metrics.GpuTemp => _cfg.Alerts.AlertGpuTemp,
+            Metrics.GpuPct => _cfg.Alerts.AlertGpuUsage,
+            Metrics.GpuVram => _cfg.Alerts.AlertGpuVram,
+            Metrics.GpuFreq => _cfg.Alerts.AlertGpuFreq,
+            Metrics.GpuPower => _cfg.Alerts.AlertGpuPower,
+            Metrics.RamPct => _cfg.Alerts.AlertRamUsage,
+            Metrics.BatteryPct => _cfg.Alerts.AlertBatteryLow,
+            "net_daily" => _cfg.Alerts.AlertNetDaily,
+            "net_monthly" => _cfg.Alerts.AlertNetMonthly,
+            _ when metricId.StartsWith("disk_", StringComparison.OrdinalIgnoreCase) && metricId.EndsWith("_temp", StringComparison.OrdinalIgnoreCase) => _cfg.Alerts.AlertDiskTemp,
+            _ => false
+        };
+    }
 
     private void EvaluateCpuAlerts(TelemetrySnapshot snap, bool useFahrenheit)
     {
         if (_cfg.Alerts.AlertCpuTemp)
+        {
             EvaluateThreshold(new(Metrics.CpuTemp, "CPU Temperature", snap.CpuTempPackageC, _cfg.Alerts.CpuTempMaxC,
                 unit: useFahrenheit ? "°F" : "°C",
                 displayValue: Metrics.TempString(snap.CpuTempPackageC, useFahrenheit),
@@ -115,8 +125,10 @@ public sealed class AlertService(
                 Hysteresis = 10f,
                 EscalationDelta = 5f
             });
+        }
 
         if (_cfg.Alerts.AlertCpuUsage)
+        {
             EvaluateThreshold(new(Metrics.CpuPct, "CPU Usage", snap.CpuUsagePct, _cfg.Alerts.CpuUsageMaxPct,
                 unit: "%",
                 displayValue: $"{snap.CpuUsagePct:F0}%",
@@ -125,8 +137,10 @@ public sealed class AlertService(
                 Hysteresis = 8f,
                 EscalationDelta = 5f
             });
+        }
 
         if (_cfg.Alerts.AlertCpuFreq)
+        {
             EvaluateThreshold(new(Metrics.CpuFreq, "CPU Frequency", snap.CpuFreqGhz * 1000f, _cfg.Alerts.CpuFreqMinMhz,
                 unit: "MHz",
                 displayValue: $"{snap.CpuFreqGhz:F2} GHz",
@@ -135,8 +149,10 @@ public sealed class AlertService(
                 LowAlert = true,
                 Hysteresis = 200f
             });
+        }
 
         if (_cfg.Alerts.AlertCpuPower)
+        {
             EvaluateThreshold(new(Metrics.CpuPower, "CPU Package Power", snap.CpuPackagePowerW, _cfg.Alerts.CpuPowerMaxW,
                 unit: "W",
                 displayValue: $"{snap.CpuPackagePowerW:F0} W",
@@ -145,11 +161,13 @@ public sealed class AlertService(
                 Hysteresis = 10f,
                 EscalationDelta = 15f
             });
+        }
     }
 
     private void EvaluateGpuAlerts(TelemetrySnapshot snap, bool useFahrenheit)
     {
         if (_cfg.Alerts.AlertGpuTemp)
+        {
             EvaluateThreshold(new(Metrics.GpuTemp, "GPU Temperature", snap.GpuTempC, _cfg.Alerts.GpuTempMaxC,
                 unit: useFahrenheit ? "°F" : "°C",
                 displayValue: Metrics.TempString(snap.GpuTempC, useFahrenheit),
@@ -158,8 +176,10 @@ public sealed class AlertService(
                 Hysteresis = 10f,
                 EscalationDelta = 5f
             });
+        }
 
         if (_cfg.Alerts.AlertGpuUsage)
+        {
             EvaluateThreshold(new(Metrics.GpuPct, "GPU Usage", snap.GpuUsagePct, _cfg.Alerts.GpuUsageMaxPct,
                 unit: "%",
                 displayValue: $"{snap.GpuUsagePct:F0}%",
@@ -168,8 +188,10 @@ public sealed class AlertService(
                 Hysteresis = 8f,
                 EscalationDelta = 5f
             });
+        }
 
         if (_cfg.Alerts.AlertGpuVram)
+        {
             EvaluateThreshold(new(Metrics.GpuVram, "GPU VRAM", snap.GpuVramUsedMb, _cfg.Alerts.GpuVramMaxMb,
                 unit: "MB",
                 displayValue: $"{snap.GpuVramUsedMb:F0} MB",
@@ -178,8 +200,10 @@ public sealed class AlertService(
                 Hysteresis = 512f,
                 EscalationDelta = 512f
             });
+        }
 
         if (_cfg.Alerts.AlertGpuFreq)
+        {
             EvaluateThreshold(new(Metrics.GpuFreq, "GPU Frequency", snap.GpuFreqMHz, _cfg.Alerts.GpuFreqMinMhz,
                 unit: "MHz",
                 displayValue: $"{snap.GpuFreqMHz:F0} MHz",
@@ -188,8 +212,10 @@ public sealed class AlertService(
                 LowAlert = true,
                 Hysteresis = 150f
             });
+        }
 
         if (_cfg.Alerts.AlertGpuPower)
+        {
             EvaluateThreshold(new(Metrics.GpuPower, "GPU Power", snap.GpuPowerW, _cfg.Alerts.GpuPowerMaxW,
                 unit: "W",
                 displayValue: $"{snap.GpuPowerW:F0} W",
@@ -198,11 +224,13 @@ public sealed class AlertService(
                 Hysteresis = 15f,
                 EscalationDelta = 20f
             });
+        }
     }
 
     private void EvaluateRamAndMiscAlerts(TelemetrySnapshot snap)
     {
         if (_cfg.Alerts.AlertRamUsage)
+        {
             EvaluateThreshold(new(Metrics.RamPct, "RAM Usage", snap.RamUsagePct, _cfg.Alerts.RamUsageMaxPct,
                 unit: "%",
                 displayValue: $"{snap.RamUsagePct:F0}%",
@@ -211,6 +239,7 @@ public sealed class AlertService(
                 Hysteresis = 5f,
                 EscalationDelta = 4f
             });
+        }
 
         if (_cfg.Alerts.AlertBatteryLow && snap.BatteryPct > 0 && !snap.BatteryIsCharging)
         {
@@ -227,12 +256,18 @@ public sealed class AlertService(
 
     private void EvaluateDiskAlerts(TelemetrySnapshot snap, bool useFahrenheit)
     {
-        if (!_cfg.Alerts.AlertDiskTemp) return;
+        if (!_cfg.Alerts.AlertDiskTemp)
+        {
+            return;
+        }
 
         for (int i = 0; i < snap.Disks.Count; i++)
         {
-            var disk = snap.Disks[i];
-            if (!disk.TemperatureC.HasValue) continue;
+            DiskSnapshot disk = snap.Disks[i];
+            if (!disk.TemperatureC.HasValue)
+            {
+                continue;
+            }
 
             string metricId = $"disk_{disk.Id}_temp";
             string label = $"{disk.Label} Temperature";
@@ -251,7 +286,10 @@ public sealed class AlertService(
 
     private void EvaluateNetAlerts()
     {
-        if (_netLogger is null) return;
+        if (_netLogger is null)
+        {
+            return;
+        }
 
         if (_cfg.Alerts.AlertNetDaily)
         {
@@ -324,7 +362,7 @@ public sealed class AlertService(
             if (!wasActive && _cfg.Alerts.SustainedSecs > 0)
             {
                 DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
-                if (!_breachStartTimes.TryGetValue(ctx.MetricId, out var startTime))
+                if (!_breachStartTimes.TryGetValue(ctx.MetricId, out DateTime startTime))
                 {
                     _breachStartTimes[ctx.MetricId] = now;
                     return;
@@ -357,7 +395,10 @@ public sealed class AlertService(
             _lastAlertedValue[ctx.MetricId] = ctx.Value;
             _overlay.SetAlertActive(ctx.MetricId, true);
 
-            if (!CanFireAlert(ctx.MetricId)) return;
+            if (!CanFireAlert(ctx.MetricId))
+            {
+                return;
+            }
 
             string title = GetAlertTitle(ctx.MetricId, ctx.MetricName, ctx.LowAlert);
             string direction = ctx.LowAlert ? "low" : "high";
@@ -377,7 +418,9 @@ public sealed class AlertService(
     private void HandleEscalation(in ThresholdEvaluationContext ctx)
     {
         if (ctx.EscalationDelta <= 0f || !_lastAlertedValue.TryGetValue(ctx.MetricId, out float lastVal))
+        {
             return;
+        }
 
         bool isEscalated = ctx.LowAlert
             ? (lastVal - ctx.Value) >= ctx.EscalationDelta
@@ -410,35 +453,42 @@ public sealed class AlertService(
 
     private static string GetAlertTitle(string metricId, string metricName, bool lowAlert)
     {
-        if (lowAlert)
+        return lowAlert switch
         {
-            return metricId switch
-            {
-                Metrics.CpuFreq => "CPU Throttling",
-                Metrics.BatteryPct => "Low Battery",
-                _ => $"{metricName} Low"
-            };
-        }
-
-        return metricId.StartsWith("net_", StringComparison.Ordinal)
-            ? "Network Limit Reached"
-            : $"{metricName} High";
+            true when metricId == Metrics.CpuFreq => "CPU Throttling",
+            true when metricId == Metrics.BatteryPct => "Low Battery",
+            true => $"{metricName} Low",
+            false when metricId.StartsWith("net_", StringComparison.Ordinal) => "Network Limit Reached",
+            false => $"{metricName} High",
+        };
     }
 
     private void DispatchAlert(string title, string body, string logSummary)
     {
-        var actions = new List<string>();
-        if (_cfg.Alerts.ShowToastNotif) actions.Add("Toast");
-        if (_cfg.Alerts.FlashOverlay) actions.Add("Overlay Flash");
+        List<string> actions = [];
+        if (_cfg.Alerts.ShowToastNotif)
+        {
+            actions.Add("Toast");
+        }
+
+        if (_cfg.Alerts.FlashOverlay)
+        {
+            actions.Add("Overlay Flash");
+        }
+
         string actionStr = actions.Count > 0 ? string.Join(", ", actions) : "None (Muted)";
 
         Log.Warn($"{logSummary} [Actions: {actionStr}]");
 
         if (_cfg.Alerts.FlashOverlay)
+        {
             _overlay.Flash(TimeSpan.FromMilliseconds(800));
+        }
 
         if (_cfg.Alerts.ShowToastNotif)
+        {
             ShowToast(title, body);
+        }
     }
 
     private bool CanFireAlert(string metricId)
@@ -446,11 +496,15 @@ public sealed class AlertService(
         DateTime now = _timeProvider.GetUtcNow().UtcDateTime;
 
         if (_cfg.Alerts.FireOncePerSession)
+        {
             return _firedOnce.Add(metricId);
+        }
 
         if (_cooldowns.TryGetValue(metricId, out DateTime last)
             && (now - last).TotalSeconds < _cfg.Alerts.CooldownSecs)
+        {
             return false;
+        }
 
         _cooldowns[metricId] = now;
         return true;
@@ -462,7 +516,9 @@ public sealed class AlertService(
         _notifClient.SendToastAsync(title, text).ContinueWith(t =>
         {
             if (t.Exception is not null)
+            {
                 Log.Error(t.Exception, "Failed to send toast notification");
+            }
         }, TaskContinuationOptions.OnlyOnFaulted);
     }
 }

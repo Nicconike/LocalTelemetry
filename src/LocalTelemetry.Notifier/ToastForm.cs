@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Media;
 using System.Runtime.Versioning;
 
@@ -19,7 +20,11 @@ internal sealed class ToastForm : Form
 
     public new void Show()
     {
-        if (SkipShowForTesting) return;
+        if (SkipShowForTesting)
+        {
+            return;
+        }
+
         base.Show();
     }
 
@@ -46,10 +51,10 @@ internal sealed class ToastForm : Form
         Size = new Size(FormWidth, FormHeight);
         StartPosition = FormStartPosition.Manual;
 
-        var screen = Screen.PrimaryScreen!.WorkingArea;
+        Rectangle screen = Screen.PrimaryScreen!.WorkingArea;
         Location = new Point(screen.Right - FormWidth - FormPadding, screen.Bottom + FormHeight);
 
-        using var path = new System.Drawing.Drawing2D.GraphicsPath();
+        using GraphicsPath path = new();
         path.AddArc(0, 0, CornerRadius * 2, CornerRadius * 2, 180, 90);
         path.AddArc(FormWidth - CornerRadius * 2, 0, CornerRadius * 2, CornerRadius * 2, 270, 90);
         path.AddArc(FormWidth - CornerRadius * 2, FormHeight - CornerRadius * 2, CornerRadius * 2, CornerRadius * 2, 0, 90);
@@ -59,7 +64,7 @@ internal sealed class ToastForm : Form
 
         BackColor = Color.FromArgb(28, 28, 28);
 
-        var accentBar = new Panel
+        Panel accentBar = new()
         {
             BackColor = Color.FromArgb(245, 158, 11), // Amber warning accent stripe
             Location = new Point(0, 0),
@@ -67,7 +72,7 @@ internal sealed class ToastForm : Form
         };
         Controls.Add(accentBar);
 
-        var titleLabel = new Label
+        Label titleLabel = new()
         {
             Text = title,
             Font = new Font("Segoe UI", 10, FontStyle.Bold),
@@ -78,7 +83,7 @@ internal sealed class ToastForm : Form
         };
         Controls.Add(titleLabel);
 
-        var bodyLabel = new Label
+        Label bodyLabel = new()
         {
             Text = body,
             Font = new Font("Segoe UI", 9),
@@ -112,9 +117,9 @@ internal sealed class ToastForm : Form
     private void OnLoad(object? sender, EventArgs e)
     {
         // Animate slide-in from below the screen edge
-        var screen = Screen.PrimaryScreen!.WorkingArea;
+        Rectangle screen = Screen.PrimaryScreen!.WorkingArea;
 
-        var animTimer = new System.Windows.Forms.Timer { Interval = 16 };
+        System.Windows.Forms.Timer animTimer = new() { Interval = 16 };
         int startTicks = Environment.TickCount;
         animTimer.Tick += (_, _) =>
         {
@@ -133,8 +138,8 @@ internal sealed class ToastForm : Form
     // Painting
     private void OnPaint(object? sender, PaintEventArgs e)
     {
-        using var borderPen = new Pen(Color.FromArgb(60, 60, 60), 1);
-        using var path = new System.Drawing.Drawing2D.GraphicsPath();
+        using Pen borderPen = new(Color.FromArgb(60, 60, 60), 1);
+        using GraphicsPath path = new();
         int r = CornerRadius;
         path.AddArc(0, 0, r * 2, r * 2, 180, 90);
         path.AddArc(FormWidth - r * 2 - 1, 0, r * 2, r * 2, 270, 90);
@@ -154,7 +159,10 @@ internal sealed class ToastForm : Form
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
             _closeTimer.Dispose();
+        }
+
         base.Dispose(disposing);
     }
 }

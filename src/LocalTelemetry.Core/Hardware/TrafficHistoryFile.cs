@@ -3,21 +3,18 @@ using System.Text.Json;
 namespace LocalTelemetry.Core.Hardware;
 
 /// <summary>Persists daily network traffic records as JSON Lines (<c>.jsonl</c>).</summary>
-public sealed class TrafficHistoryFile
+public sealed class TrafficHistoryFile(string filePath)
 {
-    private readonly string _filePath;
     private List<DailyRecord> _records = [];
     private readonly Lock _lock = new();
     private bool _dirtySinceLastSave;
 
-    public string FilePath => _filePath;
+    public string FilePath { get; } = filePath;
     public int Count { get; private set; }
 
-    private static void Log(string msg) => Diagnostics.Log.Debug(msg);
-
-    public TrafficHistoryFile(string filePath)
+    private static void Log(string msg)
     {
-        _filePath = filePath;
+        Diagnostics.Log.Debug(msg);
     }
 
     public void Load()
@@ -26,9 +23,9 @@ public sealed class TrafficHistoryFile
         {
             _records = [];
             _dirtySinceLastSave = false;
-            if (!File.Exists(_filePath))
+            if (!File.Exists(FilePath))
             {
-                Log($"Traffic history file not found: {_filePath}, starting empty");
+                Log($"Traffic history file not found: {FilePath}, starting empty");
                 Count = 0;
                 return;
             }
@@ -39,27 +36,30 @@ public sealed class TrafficHistoryFile
 
             int uniqueDays = _records.Select(r => (r.Year, r.Month, r.Day)).Distinct().Count();
             Count = _records.Count;
-            Log($"Loaded {_records.Count} records across {uniqueDays} days of network usage history from {Path.GetFileName(_filePath)}");
+            Log($"Loaded {_records.Count} records across {uniqueDays} days of network usage history from {Path.GetFileName(FilePath)}");
         }
     }
 
     private void ReadAndParseRecords()
     {
         int lineCount = 0;
-        var seen = new HashSet<(int, int, int, string)>();
+        HashSet<(int, int, int, string)> seen = [];
         try
         {
-            using var stream = new FileStream(_filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var reader = new StreamReader(stream);
+            using FileStream stream = new(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using StreamReader reader = new(stream);
             string? line;
             while ((line = reader.ReadLine()) is not null)
             {
                 lineCount++;
-                if (string.IsNullOrWhiteSpace(line)) continue;
+                if (string.IsNullOrWhiteSpace(line))
+                {
+                    continue;
+                }
 
                 try
                 {
-                    if (TryParseRecord(line, out var record, out var key) && seen.Add(key))
+                    if (TryParseRecord(line, out DailyRecord record, out (int, int, int, string) key) && seen.Add(key))
                     {
                         _records.Add(record);
                     }
@@ -81,17 +81,23 @@ public sealed class TrafficHistoryFile
         record = default;
         key = default;
 
-        using var doc = JsonDocument.Parse(line);
-        var root = doc.RootElement;
+        using JsonDocument doc = JsonDocument.Parse(line);
+        JsonElement root = doc.RootElement;
 
-        string? dateStr = root.TryGetProperty("date", out var d) ? d.GetString() : null;
-        if (dateStr is null || dateStr.Length < 10) return false;
+        string? dateStr = root.TryGetProperty("date", out JsonElement d) ? d.GetString() : null;
+        if (dateStr is null || dateStr.Length < 10)
+        {
+            return false;
+        }
 
-        if (!TryParseDate(dateStr, out int year, out int month, out int day)) return false;
+        if (!TryParseDate(dateStr, out int year, out int month, out int day))
+        {
+            return false;
+        }
 
-        var (downBytes, upBytes) = ParseByteCounts(root);
-        string iface = root.TryGetProperty("interface", out var i) ? i.GetString() ?? "" : "";
-        string rawSource = root.TryGetProperty("source", out var s) ? s.GetString() : null;
+        (long downBytes, long upBytes) = ParseByteCounts(root);
+        string iface = root.TryGetProperty("interface", out JsonElement i) ? i.GetString() ?? "" : "";
+        string? rawSource = root.TryGetProperty("source", out JsonElement s) ? s.GetString() : null;
         string source = NormalizeSource(rawSource);
 
         key = (year, month, day, iface);
@@ -101,32 +107,30 @@ public sealed class TrafficHistoryFile
 
     private static (long downBytes, long upBytes) ParseByteCounts(JsonElement root)
     {
-        if (root.TryGetProperty("download_bytes", out var db) && root.TryGetProperty("upload_bytes", out var ub))
+        if (root.TryGetProperty("download_bytes", out JsonElement db) && root.TryGetProperty("upload_bytes", out JsonElement ub))
         {
             return (db.GetInt64(), ub.GetInt64());
         }
-        if (root.TryGetProperty("down", out var dn) && root.TryGetProperty("up", out var up))
+        if (root.TryGetProperty("down", out JsonElement dn) && root.TryGetProperty("up", out JsonElement up))
         {
             return (dn.GetInt64(), up.GetInt64());
         }
-        long downBytes = root.TryGetProperty("down_bytes", out var dnb) ? dnb.GetInt64() : 0;
-        long upBytes = root.TryGetProperty("up_bytes", out var upb) ? upb.GetInt64() : 0;
+        long downBytes = root.TryGetProperty("down_bytes", out JsonElement dnb) ? dnb.GetInt64() : 0;
+        long upBytes = root.TryGetProperty("up_bytes", out JsonElement upb) ? upb.GetInt64() : 0;
         return (downBytes, upBytes);
     }
 
     private static string NormalizeSource(string? source)
     {
-        if (string.Equals(source, "imported", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(source, "srum", StringComparison.OrdinalIgnoreCase))
+        return source switch
         {
-            return "WindowsImport";
-        }
-        if (string.Equals(source, "import", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(source, "dat", StringComparison.OrdinalIgnoreCase))
-        {
-            return "DatImport";
-        }
-        return string.IsNullOrEmpty(source) ? "LocalTelemetry" : source;
+            _ when string.Equals(source, "imported", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(source, "srum", StringComparison.OrdinalIgnoreCase) => "WindowsImport",
+            _ when string.Equals(source, "import", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(source, "dat", StringComparison.OrdinalIgnoreCase) => "DatImport",
+            null or "" => "LocalTelemetry",
+            _ => source,
+        };
     }
 
     private static void SortRecords(List<DailyRecord> records)
@@ -134,17 +138,20 @@ public sealed class TrafficHistoryFile
         records.Sort((a, b) =>
         {
             int c = b.Year.CompareTo(a.Year);
-            if (c != 0) return c;
+            if (c != 0)
+            {
+                return c;
+            }
+
             c = b.Month.CompareTo(a.Month);
-            if (c != 0) return c;
-            return b.Day.CompareTo(a.Day);
+            return c != 0 ? c : b.Day.CompareTo(a.Day);
         });
     }
 
     private static void RemoveSupersededRecords(List<DailyRecord> records)
     {
-        var superseded = new HashSet<(int, int, int)>();
-        foreach (var r in records.Where(r => !string.IsNullOrEmpty(r.Interface)))
+        HashSet<(int, int, int)> superseded = [];
+        foreach (DailyRecord r in records.Where(r => !string.IsNullOrEmpty(r.Interface)))
         {
             superseded.Add((r.Year, r.Month, r.Day));
         }
@@ -154,18 +161,22 @@ public sealed class TrafficHistoryFile
     private static bool TryParseDate(string s, out int year, out int month, out int day)
     {
         year = month = day = 0;
-        if (s[2] == '-' || s[2] == '/')
+        if (s[2] is '-' or '/')
         {
             char sep = s[2];
-            var p = s.Split(sep);
+            string[] p = s.Split(sep);
             if (p.Length == 3 && int.TryParse(p[2], out year) && int.TryParse(p[1], out month) && int.TryParse(p[0], out day))
+            {
                 return true;
+            }
         }
         else if (s[4] == '-')
         {
-            var p = s.Split('-');
+            string[] p = s.Split('-');
             if (p.Length == 3 && int.TryParse(p[0], out year) && int.TryParse(p[1], out month) && int.TryParse(p[2], out day))
+            {
                 return true;
+            }
         }
         return false;
     }
@@ -174,28 +185,36 @@ public sealed class TrafficHistoryFile
     {
         lock (_lock)
         {
-            if (!_dirtySinceLastSave) return;
+            if (!_dirtySinceLastSave)
+            {
+                return;
+            }
 
             try
             {
-                var dir = Path.GetDirectoryName(_filePath);
+                string? dir = Path.GetDirectoryName(FilePath);
                 if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
                     Directory.CreateDirectory(dir);
+                }
 
-                using var stream = new FileStream(_filePath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
-                using var writer = new StreamWriter(stream);
+                using FileStream stream = new(FilePath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+                using StreamWriter writer = new(stream);
 
                 // Sort descending so file always has newest-first order regardless of how records were added.
                 _records.Sort((a, b) =>
                 {
                     int c = b.Year.CompareTo(a.Year);
-                    if (c != 0) return c;
+                    if (c != 0)
+                    {
+                        return c;
+                    }
+
                     c = b.Month.CompareTo(a.Month);
-                    if (c != 0) return c;
-                    return b.Day.CompareTo(a.Day);
+                    return c != 0 ? c : b.Day.CompareTo(a.Day);
                 });
 
-                foreach (var r in _records)
+                foreach (DailyRecord r in _records)
                 {
                     writer.WriteLine(FormatLine(r));
                 }
@@ -223,8 +242,7 @@ public sealed class TrafficHistoryFile
 
     private static string EscapeJson(string s)
     {
-        if (string.IsNullOrEmpty(s)) return "";
-        return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        return string.IsNullOrEmpty(s) ? "" : s.Replace("\\", "\\\\").Replace("\"", "\\\"");
     }
 
     /// <summary>Finds a record for the given date and interface name.</summary>
@@ -281,9 +299,9 @@ public sealed class TrafficHistoryFile
     {
         lock (_lock)
         {
-            var today = DateTime.Now.Date;
+            DateTime today = DateTime.Now.Date;
             long down = 0, up = 0;
-            foreach (var r in _records)
+            foreach (DailyRecord r in _records)
             {
                 if (r.Year == today.Year && r.Month == today.Month && r.Day == today.Day)
                 {
@@ -299,11 +317,13 @@ public sealed class TrafficHistoryFile
     {
         lock (_lock)
         {
-            var months = new HashSet<string>();
-            foreach (var r in _records)
+            HashSet<string> months = [];
+            foreach (DailyRecord r in _records)
             {
                 if (r.Year > 1900 && r.Month >= 1 && r.Month <= 12)
+                {
                     months.Add($"{r.Year:D4}-{r.Month:D2}");
+                }
             }
             return [.. months.OrderByDescending(m => m)];
         }

@@ -84,27 +84,29 @@
                 </svg>
                 <div class="banner-text">
                     <strong>Taskbar space is constrained.</strong>
-                    <span
-                        >The taskbar slot is narrower than the overlay.
+                    <span>
+                        The taskbar slot is narrower than the overlay.
                         LocalTelemetry has scaled down and clamped the overlay
-                        to prevent overlap. Consider reducing metrics or scale.</span
-                    >
-                    <span class="banner-tip"
-                        >Tip: You can hide Windows Widgets to free taskbar
-                        space.</span
-                    >
+                        to prevent overlap. Consider reducing metrics or scale.
+                    </span>
+                    <span class="banner-tip">
+                        Tip: You can hide Windows Widgets to free taskbar space.
+                    </span>
                     <div class="banner-actions">
                         <button
                             type="button"
                             class="banner-btn"
                             onclick={() => openUrl("ms-settings:taskbar")}
-                            >Open Taskbar Settings</button
                         >
+                            Open Taskbar Settings
+                        </button>
                         <button
                             type="button"
                             class="banner-btn banner-btn-dismiss"
-                            onclick={() => (dismissed = true)}>Dismiss</button
+                            onclick={() => (dismissed = true)}
                         >
+                            Dismiss
+                        </button>
                     </div>
                 </div>
             </div>{/if}
@@ -167,7 +169,8 @@
             {#if $settings.overlay.displayMode === "secondary" && !($settings.overlay.detectedDisplays || []).some((d) => !d.isPrimary)}
                 <div class="display-note">
                     <span>
-                        No secondary display detected. The overlay will show on the primary display until another monitor is connected.
+                        No secondary display detected. The overlay will show on
+                        the primary display until another monitor is connected.
                     </span>
                 </div>
             {/if}
@@ -189,26 +192,27 @@
                             />
                             <span class="display-name">{disp.name}</span>
                             {#if !disp.hasTaskbar}
-                                <span class="no-taskbar-badge"
-                                    >(No taskbar detected)</span
-                                >
+                                <span class="no-taskbar-badge">
+                                    (No taskbar detected)
+                                </span>
                             {/if}
                         </label>
                     {/each}
                 </div>
             {/if}
             <div class="display-note">
-                <span
-                    >Tip: Secondary displays require <strong
-                        >Show my taskbar on all displays</strong
-                    > enabled in Windows Settings.</span
-                >
+                <span>
+                    Tip: Secondary displays require <strong>
+                        Show my taskbar on all displays
+                    </strong> enabled in Windows Settings.
+                </span>
                 <button
                     type="button"
                     class="link-btn"
                     onclick={() => openUrl("ms-settings:taskbar")}
-                    >Open Windows Taskbar Settings</button
                 >
+                    Open Windows Taskbar Settings
+                </button>
             </div>
         </SectionCard>
     </div>

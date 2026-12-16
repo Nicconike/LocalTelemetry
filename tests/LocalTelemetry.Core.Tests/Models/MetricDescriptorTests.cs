@@ -9,7 +9,7 @@ public class MetricDescriptorTests
     [Fact]
     public void MetricDescriptor_Properties_ReturnCorrectValues()
     {
-        var desc = new MetricDescriptor("cpu_pct", "CPU", "CPU Usage", "%", "cpu");
+        MetricDescriptor desc = new("cpu_pct", "CPU", "CPU Usage", "%", "cpu");
 
         desc.Id.Should().Be("cpu_pct");
         desc.ShortLabel.Should().Be("CPU");

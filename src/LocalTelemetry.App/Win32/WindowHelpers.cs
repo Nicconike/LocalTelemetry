@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using LocalTelemetry.Core.Diagnostics;
@@ -23,7 +24,9 @@ internal static class WindowHelpers
     // DPI
     /// <summary>Scales a logical pixel value to physical pixels.</summary>
     public static int Scale(float logical, float dpiScale)
-        => (int)MathF.Round(logical * dpiScale);
+    {
+        return (int)MathF.Round(logical * dpiScale);
+    }
 
     // Startup
     private const string TaskName = "LocalTelemetry Startup";
@@ -48,9 +51,13 @@ internal static class WindowHelpers
         try
         {
             if (enable)
+            {
                 CreateStartupTask();
+            }
             else
+            {
                 RemoveStartupTask();
+            }
         }
         catch (Exception ex)
         {
@@ -69,7 +76,9 @@ internal static class WindowHelpers
     private static dynamic ConnectScheduler()
     {
         if (TaskSchedulerFactory is not null)
+        {
             return TaskSchedulerFactory();
+        }
 
         Type type = Type.GetTypeFromProgID("Schedule.Service")
             ?? throw new InvalidOperationException("Task Scheduler COM (Schedule.Service) is not registered");
@@ -81,7 +90,10 @@ internal static class WindowHelpers
     private static void CreateStartupTask()
     {
         string exe = Environment.ProcessPath ?? string.Empty;
-        if (string.IsNullOrEmpty(exe)) return;
+        if (string.IsNullOrEmpty(exe))
+        {
+            return;
+        }
 
         dynamic scheduler = ConnectScheduler();
         dynamic root = scheduler.GetFolder("\\");
@@ -129,7 +141,10 @@ internal static class WindowHelpers
                 exists = false;
             }
 
-            if (!exists) return;
+            if (!exists)
+            {
+                return;
+            }
 
             root.DeleteTask(TaskName, 0);
             Log.Info($"Removed startup scheduled task '{TaskName}'");
@@ -147,7 +162,7 @@ internal static class WindowHelpers
             }
             else
             {
-                using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+                using RegistryKey? key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
                 key?.DeleteValue(AppName, throwOnMissingValue: false);
             }
         }
@@ -212,14 +227,14 @@ internal static class WindowHelpers
 
     private static bool CheckSchtasksFallback()
     {
-        var psi = new System.Diagnostics.ProcessStartInfo
+        ProcessStartInfo psi = new()
         {
             FileName = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"),
             Arguments = $"/Query /TN \"{TaskName}\"",
             UseShellExecute = false,
             CreateNoWindow = true
         };
-        using var p = System.Diagnostics.Process.Start(psi);
+        using Process? p = System.Diagnostics.Process.Start(psi);
         p?.WaitForExit(2000);
         if (p?.ExitCode == 0)
         {
@@ -262,7 +277,9 @@ internal static class WindowHelpers
     public static Color ParseHex(string? hex, Color fallback = default)
     {
         if (string.IsNullOrWhiteSpace(hex))
+        {
             return fallback == default ? Color.White : fallback;
+        }
 
         try
         {

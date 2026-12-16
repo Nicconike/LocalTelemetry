@@ -10,67 +10,67 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuNativePInvoke_Instance_ExecutesSafely()
     {
-        var native = NvGpuNativePInvoke.Instance;
+        NvGpuNativePInvoke native = NvGpuNativePInvoke.Instance;
         try
         {
             // 1. Success hooks
             native.NvmlInitFunc = () => 0;
             native.NvmlShutdownFunc = () => 0;
-            native.GetDeviceHandleByIndexFunc = (int idx, out IntPtr dev) => { dev = (IntPtr)0x5000; return 0; };
-            native.GetDeviceNameFunc = (IntPtr d, byte[] b, int l) =>
+            native.GetDeviceHandleByIndexFunc = (idx, out dev) => { dev = (IntPtr)0x5000; return 0; };
+            native.GetDeviceNameFunc = (d, b, l) =>
             {
-                var bytes = System.Text.Encoding.ASCII.GetBytes("RTX 4090\0");
+                byte[] bytes = System.Text.Encoding.ASCII.GetBytes("RTX 4090\0");
                 Array.Copy(bytes, b, bytes.Length);
                 return 0;
             };
-            native.GetDriverVersionFunc = (byte[] b, int l) =>
+            native.GetDriverVersionFunc = (b, l) =>
             {
-                var bytes = System.Text.Encoding.ASCII.GetBytes("550.54\0");
+                byte[] bytes = System.Text.Encoding.ASCII.GetBytes("550.54\0");
                 Array.Copy(bytes, b, bytes.Length);
                 return 0;
             };
-            native.GetTemperatureFunc = (IntPtr d, int s, ref uint t) => { t = 65u; return 0; };
-            native.GetUtilizationRatesFunc = (IntPtr d, ref NvGpuNativePInvoke.NvmlUtilization u) => { u.gpu = 75u; u.memory = 30u; return 0; };
-            native.GetMemoryInfoFunc = (IntPtr d, ref NvGpuNativePInvoke.NvmlMemory m) => { m.total = 1000; m.free = 600; m.used = 400; return 0; };
-            native.GetClockInfoFunc = (IntPtr d, int c, ref uint clk) => { clk = 2500u; return 0; };
-            native.GetPowerUsageFunc = (IntPtr d, ref uint p) => { p = 300000u; return 0; };
-            native.GetPowerManagementLimitFunc = (IntPtr d, ref uint pl) => { pl = 450000u; return 0; };
+            native.GetTemperatureFunc = (d, s, ref t) => { t = 65u; return 0; };
+            native.GetUtilizationRatesFunc = (d, ref u) => { u.gpu = 75u; u.memory = 30u; return 0; };
+            native.GetMemoryInfoFunc = (d, ref m) => { m.total = 1000; m.free = 600; m.used = 400; return 0; };
+            native.GetClockInfoFunc = (d, c, ref clk) => { clk = 2500u; return 0; };
+            native.GetPowerUsageFunc = (d, ref p) => { p = 300000u; return 0; };
+            native.GetPowerManagementLimitFunc = (d, ref pl) => { pl = 450000u; return 0; };
 
             native.Init().Should().Be(0);
-            native.GetDeviceHandleByIndex(0, out var validDev).Should().Be(0);
-            native.GetDeviceName(validDev, out var name).Should().Be(0);
+            native.GetDeviceHandleByIndex(0, out nint validDev).Should().Be(0);
+            native.GetDeviceName(validDev, out string? name).Should().Be(0);
             name.Should().Be("RTX 4090");
-            native.GetDriverVersion(out var ver).Should().Be(0);
+            native.GetDriverVersion(out string? ver).Should().Be(0);
             ver.Should().Be("550.54");
-            native.GetTemperature(validDev, 0, out var temp).Should().Be(0);
+            native.GetTemperature(validDev, 0, out uint temp).Should().Be(0);
             temp.Should().Be(65u);
-            native.GetUtilizationRates(validDev, out var gpuU, out var memU).Should().Be(0);
+            native.GetUtilizationRates(validDev, out uint gpuU, out uint memU).Should().Be(0);
             gpuU.Should().Be(75u);
             memU.Should().Be(30u);
-            native.GetMemoryInfo(validDev, out var total, out var free, out var used).Should().Be(0);
+            native.GetMemoryInfo(validDev, out ulong total, out ulong free, out ulong used).Should().Be(0);
             total.Should().Be(1000UL);
             free.Should().Be(600UL);
             used.Should().Be(400UL);
-            native.GetClockInfo(validDev, 0, out var clock).Should().Be(0);
+            native.GetClockInfo(validDev, 0, out uint clock).Should().Be(0);
             clock.Should().Be(2500u);
-            native.GetPowerUsage(validDev, out var pwr).Should().Be(0);
+            native.GetPowerUsage(validDev, out uint pwr).Should().Be(0);
             pwr.Should().Be(300000u);
-            native.GetPowerManagementLimit(validDev, out var pwrLim).Should().Be(0);
+            native.GetPowerManagementLimit(validDev, out uint pwrLim).Should().Be(0);
             pwrLim.Should().Be(450000u);
             native.Shutdown().Should().Be(0);
 
             // 2. Exception/Failure hooks
             native.NvmlInitFunc = () => throw new InvalidOperationException("init fail");
             native.NvmlShutdownFunc = () => throw new InvalidOperationException("shutdown fail");
-            native.GetDeviceHandleByIndexFunc = (int idx, out IntPtr dev) => throw new InvalidOperationException("handle fail");
-            native.GetDeviceNameFunc = (IntPtr d, byte[] b, int l) => throw new InvalidOperationException("name fail");
-            native.GetDriverVersionFunc = (byte[] b, int l) => throw new InvalidOperationException("ver fail");
-            native.GetTemperatureFunc = (IntPtr d, int s, ref uint t) => throw new InvalidOperationException("temp fail");
-            native.GetUtilizationRatesFunc = (IntPtr d, ref NvGpuNativePInvoke.NvmlUtilization u) => throw new InvalidOperationException("util fail");
-            native.GetMemoryInfoFunc = (IntPtr d, ref NvGpuNativePInvoke.NvmlMemory m) => throw new InvalidOperationException("mem fail");
-            native.GetClockInfoFunc = (IntPtr d, int c, ref uint clk) => throw new InvalidOperationException("clock fail");
-            native.GetPowerUsageFunc = (IntPtr d, ref uint p) => throw new InvalidOperationException("pwr fail");
-            native.GetPowerManagementLimitFunc = (IntPtr d, ref uint pl) => throw new InvalidOperationException("pwrLim fail");
+            native.GetDeviceHandleByIndexFunc = (idx, out dev) => throw new InvalidOperationException("handle fail");
+            native.GetDeviceNameFunc = (d, b, l) => throw new InvalidOperationException("name fail");
+            native.GetDriverVersionFunc = (b, l) => throw new InvalidOperationException("ver fail");
+            native.GetTemperatureFunc = (d, s, ref t) => throw new InvalidOperationException("temp fail");
+            native.GetUtilizationRatesFunc = (d, ref u) => throw new InvalidOperationException("util fail");
+            native.GetMemoryInfoFunc = (d, ref m) => throw new InvalidOperationException("mem fail");
+            native.GetClockInfoFunc = (d, c, ref clk) => throw new InvalidOperationException("clock fail");
+            native.GetPowerUsageFunc = (d, ref p) => throw new InvalidOperationException("pwr fail");
+            native.GetPowerManagementLimitFunc = (d, ref pl) => throw new InvalidOperationException("pwrLim fail");
 
             native.Init().Should().Be(-1);
             native.GetDeviceHandleByIndex(0, out _).Should().Be(-1);
@@ -102,10 +102,10 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_FallbackWhenInitFails()
     {
-        var nativeMock = Substitute.For<INvGpuNative>();
+        INvGpuNative nativeMock = Substitute.For<INvGpuNative>();
         nativeMock.Init().Returns(-1);
 
-        using var monitor = new NvGpuMonitor(nativeMock);
+        using NvGpuMonitor monitor = new(nativeMock);
 
         monitor.IsAvailable.Should().BeFalse();
         monitor.GpuName.Should().BeEmpty();
@@ -115,11 +115,11 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_FallbackWhenGetHandleFails()
     {
-        var nativeMock = Substitute.For<INvGpuNative>();
+        INvGpuNative nativeMock = Substitute.For<INvGpuNative>();
         nativeMock.Init().Returns(0);
         nativeMock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = IntPtr.Zero; return -1; });
 
-        using var monitor = new NvGpuMonitor(nativeMock);
+        using NvGpuMonitor monitor = new(nativeMock);
 
         monitor.IsAvailable.Should().BeFalse();
         nativeMock.Received(1).Shutdown();
@@ -128,7 +128,7 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_WithMockNative_QueriesAllMetrics()
     {
-        var nativeMock = Substitute.For<INvGpuNative>();
+        INvGpuNative nativeMock = Substitute.For<INvGpuNative>();
         nativeMock.Init().Returns(0);
 
         nativeMock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
@@ -150,13 +150,13 @@ public class NvGpuMonitorTests
         nativeMock.GetPowerUsage((IntPtr)0x1000, out Arg.Any<uint>()).Returns(x => { x[1] = 320000u; return 0; });
         nativeMock.GetPowerManagementLimit((IntPtr)0x1000, out Arg.Any<uint>()).Returns(x => { x[1] = 450000u; return 0; });
 
-        var monitor = new NvGpuMonitor(nativeMock);
+        NvGpuMonitor monitor = new(nativeMock);
 
         monitor.IsAvailable.Should().BeTrue();
         monitor.GpuName.Should().Be("NVIDIA GeForce RTX 4090");
         NvGpuMonitor.LatestDriverVersion.Should().Be("550.54");
 
-        var data = monitor.Query();
+        NvGpuMonitor.NvGpuData? data = monitor.Query();
         data.Should().NotBeNull();
         data.Value.TempC.Should().Be(62.0f);
         data.Value.UsagePct.Should().Be(85.0f);
@@ -173,7 +173,7 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_Query_DeviceLost_SetsUnavailable()
     {
-        var nativeMock = Substitute.For<INvGpuNative>();
+        INvGpuNative nativeMock = Substitute.For<INvGpuNative>();
         nativeMock.Init().Returns(0);
         nativeMock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
         nativeMock.GetDeviceName((IntPtr)0x1000, out Arg.Any<string>()).Returns(x => { x[1] = "NVIDIA GeForce RTX 5060 Laptop GPU"; return 0; });
@@ -181,10 +181,10 @@ public class NvGpuMonitorTests
         // Simulate NVML_ERROR_GPU_IS_LOST (15)
         nativeMock.GetTemperature((IntPtr)0x1000, 0, out Arg.Any<uint>()).Returns(15);
 
-        using var monitor = new NvGpuMonitor(nativeMock);
+        using NvGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeTrue();
 
-        var data = monitor.Query();
+        NvGpuMonitor.NvGpuData? data = monitor.Query();
         data.Should().BeNull();
         monitor.IsAvailable.Should().BeFalse();
         nativeMock.Received().Shutdown();
@@ -193,12 +193,12 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_Reset_Reinitializes()
     {
-        var nativeMock = Substitute.For<INvGpuNative>();
+        INvGpuNative nativeMock = Substitute.For<INvGpuNative>();
         nativeMock.Init().Returns(0);
         nativeMock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
         nativeMock.GetDeviceName((IntPtr)0x1000, out Arg.Any<string>()).Returns(x => { x[1] = "NVIDIA GeForce RTX 5060 Laptop GPU"; return 0; });
 
-        using var monitor = new NvGpuMonitor(nativeMock);
+        using NvGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeTrue();
 
         monitor.Reset();
@@ -210,7 +210,7 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_Query_TransientError999_DoesNotImmediatelyShutdown()
     {
-        var nativeMock = Substitute.For<INvGpuNative>();
+        INvGpuNative nativeMock = Substitute.For<INvGpuNative>();
         nativeMock.Init().Returns(0);
         nativeMock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
         nativeMock.GetDeviceName((IntPtr)0x1000, out Arg.Any<string>()).Returns(x => { x[1] = "NVIDIA GeForce RTX 5060 Laptop GPU"; return 0; });
@@ -219,10 +219,10 @@ public class NvGpuMonitorTests
         nativeMock.GetTemperature((IntPtr)0x1000, 0, out Arg.Any<uint>()).Returns(999);
         nativeMock.GetUtilizationRates((IntPtr)0x1000, out Arg.Any<uint>(), out Arg.Any<uint>()).Returns(x => { x[1] = 20u; return 0; });
 
-        using var monitor = new NvGpuMonitor(nativeMock);
+        using NvGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeTrue();
 
-        var data = monitor.Query();
+        NvGpuMonitor.NvGpuData? data = monitor.Query();
         data.Should().NotBeNull();
         data.Value.UsagePct.Should().Be(20f);
         // Did not shut down
@@ -233,7 +233,7 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_Query_ConsecutiveUnknownFailures_TriggersDeviceLost()
     {
-        var nativeMock = Substitute.For<INvGpuNative>();
+        INvGpuNative nativeMock = Substitute.For<INvGpuNative>();
         nativeMock.Init().Returns(0);
         nativeMock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
         nativeMock.GetDeviceName((IntPtr)0x1000, out Arg.Any<string>()).Returns(x => { x[1] = "NVIDIA GeForce RTX 5060 Laptop GPU"; return 0; });
@@ -246,7 +246,7 @@ public class NvGpuMonitorTests
         nativeMock.GetPowerUsage((IntPtr)0x1000, out Arg.Any<uint>()).Returns(999);
         nativeMock.GetPowerManagementLimit((IntPtr)0x1000, out Arg.Any<uint>()).Returns(999);
 
-        using var monitor = new NvGpuMonitor(nativeMock);
+        using NvGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeTrue();
 
         // 1st tick: returns null, still available
@@ -272,14 +272,14 @@ public class NvGpuMonitorTests
         int[] lostErrors = [1, 15, 16];
         foreach (int err in lostErrors)
         {
-            var native = Substitute.For<INvGpuNative>();
+            INvGpuNative native = Substitute.For<INvGpuNative>();
             native.Init().Returns(0);
             native.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
             native.GetDeviceName((IntPtr)0x1000, out Arg.Any<string>()!).Returns(x => { x[1] = "RTX 4090"; return 0; });
 
             // Lost on Temperature
             native.GetTemperature((IntPtr)0x1000, 0, out Arg.Any<uint>()).Returns(err);
-            using (var mon = new NvGpuMonitor(native))
+            using (NvGpuMonitor mon = new(native))
             {
                 mon.Query().Should().BeNull();
                 mon.IsAvailable.Should().BeFalse();
@@ -290,7 +290,7 @@ public class NvGpuMonitorTests
             native.Init().Returns(0);
             native.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
             native.GetUtilizationRates((IntPtr)0x1000, out Arg.Any<uint>(), out Arg.Any<uint>()).Returns(err);
-            using (var mon = new NvGpuMonitor(native))
+            using (NvGpuMonitor mon = new(native))
             {
                 mon.Query().Should().BeNull();
                 mon.IsAvailable.Should().BeFalse();
@@ -301,7 +301,7 @@ public class NvGpuMonitorTests
             native.Init().Returns(0);
             native.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
             native.GetMemoryInfo((IntPtr)0x1000, out Arg.Any<ulong>(), out Arg.Any<ulong>(), out Arg.Any<ulong>()).Returns(err);
-            using (var mon = new NvGpuMonitor(native))
+            using (NvGpuMonitor mon = new(native))
             {
                 mon.Query().Should().BeNull();
                 mon.IsAvailable.Should().BeFalse();
@@ -312,7 +312,7 @@ public class NvGpuMonitorTests
             native.Init().Returns(0);
             native.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
             native.GetClockInfo((IntPtr)0x1000, 0, out Arg.Any<uint>()).Returns(err);
-            using (var mon = new NvGpuMonitor(native))
+            using (NvGpuMonitor mon = new(native))
             {
                 mon.Query().Should().BeNull();
                 mon.IsAvailable.Should().BeFalse();
@@ -323,7 +323,7 @@ public class NvGpuMonitorTests
             native.Init().Returns(0);
             native.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
             native.GetPowerUsage((IntPtr)0x1000, out Arg.Any<uint>()).Returns(err);
-            using (var mon = new NvGpuMonitor(native))
+            using (NvGpuMonitor mon = new(native))
             {
                 mon.Query().Should().BeNull();
                 mon.IsAvailable.Should().BeFalse();
@@ -334,7 +334,7 @@ public class NvGpuMonitorTests
             native.Init().Returns(0);
             native.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
             native.GetPowerManagementLimit((IntPtr)0x1000, out Arg.Any<uint>()).Returns(err);
-            using (var mon = new NvGpuMonitor(native))
+            using (NvGpuMonitor mon = new(native))
             {
                 mon.Query().Should().BeNull();
                 mon.IsAvailable.Should().BeFalse();
@@ -342,17 +342,17 @@ public class NvGpuMonitorTests
         }
 
         // 2. Re-initialization after cooldown
-        var reinitNative = Substitute.For<INvGpuNative>();
+        INvGpuNative reinitNative = Substitute.For<INvGpuNative>();
         reinitNative.Init().Returns(0);
         reinitNative.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
 
-        using (var mon = new NvGpuMonitor(reinitNative))
+        using (NvGpuMonitor mon = new(reinitNative))
         {
             // Set uninitialized and expire failure cooldown
             typeof(NvGpuMonitor).GetField("_initialized", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(mon, false);
             typeof(NvGpuMonitor).GetField("_lastFailureTime", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(mon, DateTime.UtcNow.AddMinutes(-1));
 
-            var res = mon.Query();
+            NvGpuMonitor.NvGpuData? res = mon.Query();
             res.Should().NotBeNull();
             mon.IsAvailable.Should().BeTrue();
         }
@@ -362,21 +362,21 @@ public class NvGpuMonitorTests
     public void NvGpuMonitor_Constructor_And_Reset_WhenNativeThrows_HandlesGracefully()
     {
         // 1. Constructor throws
-        var throwingNative = Substitute.For<INvGpuNative>();
+        INvGpuNative throwingNative = Substitute.For<INvGpuNative>();
         throwingNative.Init().Returns(_ => throw new InvalidOperationException("DLL not found"));
 
-        using var monitor = new NvGpuMonitor(throwingNative);
+        using NvGpuMonitor monitor = new(throwingNative);
         monitor.IsAvailable.Should().BeFalse();
 
         // 2. Reset when Shutdown throws
-        var mock = Substitute.For<INvGpuNative>();
+        INvGpuNative mock = Substitute.For<INvGpuNative>();
         mock.Init().Returns(0);
         mock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
         mock.Shutdown().Returns(_ => throw new InvalidOperationException("NVML error"));
 
-        using var mon2 = new NvGpuMonitor(mock);
+        using NvGpuMonitor mon2 = new(mock);
         mon2.IsAvailable.Should().BeTrue();
-        var resetAct = () => mon2.Reset();
+        Action resetAct = mon2.Reset;
         resetAct.Should().NotThrow();
 
         // 3. Reset when Init throws
@@ -388,7 +388,7 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_Query_SensorErrors_And_ZeroMemory_Coverage()
     {
-        var mock = Substitute.For<INvGpuNative>();
+        INvGpuNative mock = Substitute.For<INvGpuNative>();
         mock.Init().Returns(0);
         mock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
 
@@ -410,7 +410,7 @@ public class NvGpuMonitorTests
         mock.GetPowerUsage((IntPtr)0x1000, out Arg.Any<uint>()).Returns(999);
         mock.GetPowerManagementLimit((IntPtr)0x1000, out Arg.Any<uint>()).Returns(999);
 
-        using var monitor = new NvGpuMonitor(mock);
+        using NvGpuMonitor monitor = new(mock);
         monitor.IsAvailable.Should().BeTrue();
 
         // Query when no metrics can be read returns null
@@ -424,10 +424,10 @@ public class NvGpuMonitorTests
     [Fact]
     public void NvGpuMonitor_EnsureReady_WhenWithinCooldown_ReturnsFalseImmediately()
     {
-        var mock = Substitute.For<INvGpuNative>();
+        INvGpuNative mock = Substitute.For<INvGpuNative>();
         mock.Init().Returns(-1);
 
-        using var monitor = new NvGpuMonitor(mock);
+        using NvGpuMonitor monitor = new(mock);
         monitor.IsAvailable.Should().BeFalse();
 
         // EnsureReady within 5s cooldown returns false without attempting Init

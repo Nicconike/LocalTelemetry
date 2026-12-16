@@ -133,8 +133,8 @@ internal static partial class NativeMethods
     public struct Rect
     {
         public int Left, Top, Right, Bottom;
-        public int Width => Right - Left;
-        public int Height => Bottom - Top;
+        public readonly int Width => Right - Left;
+        public readonly int Height => Bottom - Top;
     }
 
     /// <summary>Contains taskbar AppBar message information.</summary>
@@ -372,7 +372,7 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool ClientToScreen(IntPtr hWnd, ref Point lpPoint);
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr GetModuleHandle(string? lpModuleName);
 
     [DllImport("user32.dll")]
@@ -394,7 +394,7 @@ internal static partial class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     public static extern IntPtr CreatePopupMenu();
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool AppendMenu(IntPtr hMenu, uint uFlags, nuint uIDNewItem, string? lpNewItem);
 
@@ -463,11 +463,17 @@ internal static partial class NativeMethods
 
     public static long GetPrivateWorkingSetBytes(IntPtr hProcess)
     {
-        if (hProcess == IntPtr.Zero) return 0;
+        if (hProcess == IntPtr.Zero)
+        {
+            return 0;
+        }
+
         try
         {
-            var counters = new ProcessMemoryCountersEx2();
-            counters.cb = (uint)Marshal.SizeOf<ProcessMemoryCountersEx2>();
+            ProcessMemoryCountersEx2 counters = new()
+            {
+                cb = (uint)Marshal.SizeOf<ProcessMemoryCountersEx2>()
+            };
             if (GetProcessMemoryInfo(hProcess, ref counters, counters.cb) && counters.PrivateWorkingSetSize != UIntPtr.Zero)
             {
                 return (long)counters.PrivateWorkingSetSize.ToUInt64();

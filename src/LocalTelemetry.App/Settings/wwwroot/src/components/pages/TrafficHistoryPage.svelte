@@ -299,11 +299,11 @@
             ↓ {formatTrafficBytes($trafficToday.downBytes)}
             &nbsp; ↑ {formatTrafficBytes($trafficToday.upBytes)}
             &nbsp;
-            <span class="today-total"
-                >∑ {formatTrafficBytes(
+            <span class="today-total">
+                ∑ {formatTrafficBytes(
                     $trafficToday.downBytes + $trafficToday.upBytes,
-                )}</span
-            >
+                )}
+            </span>
         </span>
     </div>
 
@@ -328,30 +328,30 @@
     <div class="month-totals">
         <span class="total-label">↓ {formatTrafficBytes(totalDown)}</span>
         <span class="total-label">↑ {formatTrafficBytes(totalUp)}</span>
-        <span class="total-label total-combined"
-            >∑ {formatTrafficBytes(totalDown + totalUp)}</span
-        >
+        <span class="total-label total-combined">
+            ∑ {formatTrafficBytes(totalDown + totalUp)}
+        </span>
     </div>
 
     <div class="legend">
-        <span class="legend-item"
-            ><span class="legend-swatch tier-blue"></span> ≤10 GB</span
-        >
-        <span class="legend-item"
-            ><span class="legend-swatch tier-low"></span> ≤50 GB</span
-        >
-        <span class="legend-item"
-            ><span class="legend-swatch tier-med"></span> ≤100 GB</span
-        >
-        <span class="legend-item"
-            ><span class="legend-swatch tier-orange"></span> ≤150 GB</span
-        >
-        <span class="legend-item"
-            ><span class="legend-swatch tier-high"></span> ≤200 GB</span
-        >
-        <span class="legend-item"
-            ><span class="legend-swatch tier-max"></span> &gt;200 GB</span
-        >
+        <span class="legend-item">
+            <span class="legend-swatch tier-blue"></span> ≤10 GB
+        </span>
+        <span class="legend-item">
+            <span class="legend-swatch tier-low"></span> ≤50 GB
+        </span>
+        <span class="legend-item">
+            <span class="legend-swatch tier-med"></span> ≤100 GB
+        </span>
+        <span class="legend-item">
+            <span class="legend-swatch tier-orange"></span> ≤150 GB
+        </span>
+        <span class="legend-item">
+            <span class="legend-swatch tier-high"></span> ≤200 GB
+        </span>
+        <span class="legend-item">
+            <span class="legend-swatch tier-max"></span> &gt;200 GB
+        </span>
     </div>
 
     <div class="calendar-grid">
@@ -375,9 +375,9 @@
                 >
                     <span class="day-num">{day.day}</span>
                     {#if day.totalBytes > 0}
-                        <span class="cell-total"
-                            >{formatTrafficBytes(day.totalBytes)}</span
-                        >
+                        <span class="cell-total">
+                            {formatTrafficBytes(day.totalBytes)}
+                        </span>
                     {/if}
                 </button>
             {:else}
@@ -391,29 +391,29 @@
             <h3>{formatDate(selectedDay.date)}</h3>
             <div class="detail-row">
                 <span class="detail-label">Download</span>
-                <span class="detail-val down"
-                    >{formatTrafficBytes(selectedDay.downBytes)}</span
-                >
+                <span class="detail-val down">
+                    {formatTrafficBytes(selectedDay.downBytes)}
+                </span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Upload</span>
-                <span class="detail-val up"
-                    >{formatTrafficBytes(selectedDay.upBytes)}</span
-                >
+                <span class="detail-val up">
+                    {formatTrafficBytes(selectedDay.upBytes)}
+                </span>
             </div>
             <div class="detail-row">
                 <span class="detail-label">Combined</span>
-                <span class="detail-val total"
-                    >{formatTrafficBytes(selectedDay.totalBytes)}</span
-                >
+                <span class="detail-val total">
+                    {formatTrafficBytes(selectedDay.totalBytes)}
+                </span>
             </div>
             {#if selectedDay.records?.length}
                 <div class="detail-breakdown">
                     <span class="detail-label">Breakdown</span>
                     {#each selectedDay.records as rec}
                         <div class="breakdown-row">
-                            <span class="breakdown-iface"
-                                >{rec.interfaceType ||
+                            <span class="breakdown-iface">
+                                {rec.interfaceType ||
                                     rec.interface ||
                                     "?"}{#if rec.source && rec.source !== "LocalTelemetry"}<span
                                         class="source-badge"
@@ -421,18 +421,19 @@
                                             "WindowsImport"}
                                         class:dat-source={rec.source ===
                                             "DatImport"}
-                                        >{rec.source === "WindowsImport"
+                                    >
+                                        {rec.source === "WindowsImport"
                                             ? "Windows"
                                             : rec.source === "DatImport"
                                               ? ".DAT Import"
-                                              : rec.source}</span
-                                    >{/if}</span
-                            >
-                            <span class="breakdown-val"
-                                >↓{formatTrafficBytes(rec.downBytes)} ↑{formatTrafficBytes(
+                                              : rec.source}
+                                    </span>{/if}
+                            </span>
+                            <span class="breakdown-val">
+                                ↓{formatTrafficBytes(rec.downBytes)} ↑{formatTrafficBytes(
                                     rec.upBytes,
-                                )}</span
-                            >
+                                )}
+                            </span>
                         </div>
                     {/each}
                 </div>
@@ -446,10 +447,10 @@
         <div class="import-card">
             <div class="card-header">
                 <span class="card-title">Windows Network Usage</span>
-                <span class="card-desc"
-                    >Import historical usage records tracked by Windows for
-                    missed periods</span
-                >
+                <span class="card-desc">
+                    Import historical usage records tracked by Windows for
+                    missed periods
+                </span>
             </div>
 
             <div class="preset-row">
@@ -457,18 +458,24 @@
                 <button
                     type="button"
                     class="preset-btn"
-                    onclick={() => setPreset(7)}>Last 7 Days</button
+                    onclick={() => setPreset(7)}
                 >
+                    Last 7 Days
+                </button>
                 <button
                     type="button"
                     class="preset-btn"
-                    onclick={() => setPreset(14)}>Last 14 Days</button
+                    onclick={() => setPreset(14)}
                 >
+                    Last 14 Days
+                </button>
                 <button
                     type="button"
                     class="preset-btn"
-                    onclick={() => setPreset(30)}>Last 30 Days</button
+                    onclick={() => setPreset(30)}
                 >
+                    Last 30 Days
+                </button>
             </div>
 
             <div class="date-picker-row">
@@ -540,10 +547,9 @@
         <div class="import-card">
             <div class="card-header">
                 <span class="card-title">Traffic Database & Backup</span>
-                <span class="card-desc"
-                    >Import or export backup files (.jsonl or legacy .dat
-                    format)</span
-                >
+                <span class="card-desc">
+                    Import or export backup files (.jsonl or legacy .dat format)
+                </span>
             </div>
             <div class="dat-row">
                 <input
@@ -576,9 +582,9 @@
                         reader.readAsText(file);
                     }}
                 />
-                <label for="dat-file-input" class="file-label"
-                    >Select .jsonl or .dat file</label
-                >
+                <label for="dat-file-input" class="file-label">
+                    Select .jsonl or .dat file
+                </label>
                 <button
                     type="button"
                     class="action-btn"

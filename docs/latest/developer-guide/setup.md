@@ -44,7 +44,7 @@ cd ../../../..
 Restore dependencies and build the C# backend solution from the repository root:
 
 ```powershell
-dotnet build LocalTelemetry.sln --configuration Debug
+dotnet build LocalTelemetry.slnx --configuration Debug
 ```
 
 ### 4. Run the Automated Test Suites
@@ -59,7 +59,7 @@ bun run test
 cd ../../../..
 
 # Run backend C# unit tests
-dotnet test LocalTelemetry.sln --configuration Debug
+dotnet test LocalTelemetry.slnx --configuration Debug
 ```
 
 ---

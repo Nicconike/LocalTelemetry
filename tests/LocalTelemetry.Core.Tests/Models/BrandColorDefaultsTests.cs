@@ -9,7 +9,7 @@ public class BrandColorDefaultsTests
     [Fact]
     public void BuildDefaultMetricColors_ReturnsCompleteColorMap()
     {
-        var colors = BrandColorDefaults.BuildDefaultMetricColors();
+        Dictionary<string, string> colors = BrandColorDefaults.BuildDefaultMetricColors();
 
         colors.Should().NotBeNull();
         colors.Should().ContainKey(Metrics.CpuPct);
@@ -22,7 +22,7 @@ public class BrandColorDefaultsTests
     [Fact]
     public void BuildDefaultGroupColors_ReturnsAllGroupColors()
     {
-        var groupColors = BrandColorDefaults.BuildDefaultGroupColors();
+        Dictionary<string, string> groupColors = BrandColorDefaults.BuildDefaultGroupColors();
 
         groupColors.Should().NotBeNull();
         groupColors.Should().ContainKey("cpu");
@@ -57,7 +57,7 @@ public class BrandColorDefaultsTests
     [Fact]
     public void BuildDefaultGroupColors_FromProvidedDefaults_UsesDiskColorOrFallback()
     {
-        var withDisk = BrandColorDefaults.BuildDefaultGroupColors(new Dictionary<string, string>
+        Dictionary<string, string> withDisk = BrandColorDefaults.BuildDefaultGroupColors(new Dictionary<string, string>
         {
             [Metrics.CpuPct] = "#111111",
             [Metrics.GpuPct] = "#222222",
@@ -75,7 +75,7 @@ public class BrandColorDefaultsTests
         withDisk["battery"].Should().Be("#555555");
         withDisk["disk"].Should().Be("#666666");
 
-        var emptyDisk = BrandColorDefaults.BuildDefaultGroupColors(new Dictionary<string, string>
+        Dictionary<string, string> emptyDisk = BrandColorDefaults.BuildDefaultGroupColors(new Dictionary<string, string>
         {
             [Metrics.CpuPct] = "#111111",
             [Metrics.GpuPct] = "#222222",

@@ -8,26 +8,25 @@ namespace LocalTelemetry.Core.Hardware;
 public sealed class NetUsageLogger : IDisposable
 {
     private readonly AppSettings _cfg;
-    private readonly TrafficHistoryFile _historyFile;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, (double down, double up)> _perInterface = [];
     private DateTime _lastDate;
     private DateTime _lastSnapTime;
     private DateTime _lastFlushTime = DateTime.UtcNow;
 
-    public TrafficHistoryFile HistoryFile => _historyFile;
+    public TrafficHistoryFile HistoryFile { get; }
 
     public NetUsageLogger(AppSettings cfg, TrafficHistoryFile? existingFile = null)
     {
         _cfg = cfg;
         if (existingFile is not null)
         {
-            _historyFile = existingFile;
+            HistoryFile = existingFile;
         }
         else
         {
-            _historyFile = new TrafficHistoryFile(AppSettings.NetUsagePath);
-            _historyFile.Load();
+            HistoryFile = new TrafficHistoryFile(AppSettings.NetUsagePath);
+            HistoryFile.Load();
         }
         _lastDate = DateTime.Now.Date;
         SyncWithHistory();
@@ -38,13 +37,13 @@ public sealed class NetUsageLogger : IDisposable
     {
         lock (_lock)
         {
-            var today = DateTime.Now.Date;
-            var todayRecords = _historyFile.GetMonth(today.Year, today.Month)
+            DateTime today = DateTime.Now.Date;
+            IEnumerable<DailyRecord> todayRecords = HistoryFile.GetMonth(today.Year, today.Month)
                 .Where(r => r.Day == today.Day);
-            foreach (var r in todayRecords)
+            foreach (DailyRecord r in todayRecords)
             {
                 string iface = r.Interface ?? "";
-                if (_perInterface.TryGetValue(iface, out var cur))
+                if (_perInterface.TryGetValue(iface, out (double down, double up) cur))
                 {
                     // If the app was actively logging while the background import ran,
                     // add the live deltas recorded during that window onto the imported baseline.
@@ -60,15 +59,26 @@ public sealed class NetUsageLogger : IDisposable
 
     public void Record(TelemetrySnapshot snap)
     {
-        if (!_cfg.NetUsage.Enabled) return;
-        if (double.IsNaN(snap.NetDownBps) || double.IsNaN(snap.NetUpBps)) return;
-        if (snap.NetDownBps < 0 || snap.NetUpBps < 0) return;
+        if (!_cfg.NetUsage.Enabled)
+        {
+            return;
+        }
+
+        if (double.IsNaN(snap.NetDownBps) || double.IsNaN(snap.NetUpBps))
+        {
+            return;
+        }
+
+        if (snap.NetDownBps < 0 || snap.NetUpBps < 0)
+        {
+            return;
+        }
 
         string activeNic = snap.NetInterfaceName;
         double actualDt = CalculateDeltaSeconds(snap.Timestamp);
         double deltaDown = snap.NetDownBps * actualDt;
         double deltaUp = snap.NetUpBps * actualDt;
-        var today = DateTime.Now.Date;
+        DateTime today = DateTime.Now.Date;
 
         lock (_lock)
         {
@@ -77,17 +87,20 @@ public sealed class NetUsageLogger : IDisposable
                 HandleDayRollover(today);
             }
 
-            if (!_perInterface.TryGetValue(activeNic, out var cur))
+            if (!_perInterface.TryGetValue(activeNic, out (double down, double up) cur))
+            {
                 cur = (0, 0);
+            }
+
             _perInterface[activeNic] = (cur.down + deltaDown, cur.up + deltaUp);
 
-            var val = _perInterface[activeNic];
-            _historyFile.SetDay(today.Year, today.Month, today.Day, (long)val.down, (long)val.up, activeNic, "LocalTelemetry");
+            (double down, double up) = _perInterface[activeNic];
+            HistoryFile.SetDay(today.Year, today.Month, today.Day, (long)down, (long)up, activeNic, "LocalTelemetry");
 
             if ((DateTime.UtcNow - _lastFlushTime).TotalSeconds >= 60)
             {
                 _lastFlushTime = DateTime.UtcNow;
-                _historyFile.Save();
+                HistoryFile.Save();
             }
         }
     }
@@ -106,24 +119,21 @@ public sealed class NetUsageLogger : IDisposable
 
         // If clock jumped backwards or excessive pause occurred (e.g. system sleep/hibernation),
         // clamp dt to poll interval to prevent huge anomalous traffic spikes.
-        if (dt <= 0 || dt > normalDt * 3.0)
-        {
-            return normalDt;
-        }
-
-        return dt;
+        return dt <= 0 || dt > normalDt * 3.0 ? normalDt : dt;
     }
 
     private void HandleDayRollover(DateTime today)
     {
-        foreach (var kvp in _perInterface)
+        foreach (KeyValuePair<string, (double down, double up)> kvp in _perInterface)
         {
             long downBytes = (long)kvp.Value.down;
             long upBytes = (long)kvp.Value.up;
             if (downBytes > 0 || upBytes > 0)
-                _historyFile.SetDay(_lastDate.Year, _lastDate.Month, _lastDate.Day, downBytes, upBytes, kvp.Key, "LocalTelemetry");
+            {
+                HistoryFile.SetDay(_lastDate.Year, _lastDate.Month, _lastDate.Day, downBytes, upBytes, kvp.Key, "LocalTelemetry");
+            }
         }
-        _historyFile.Save();
+        HistoryFile.Save();
         Diagnostics.Log.Info($"Rolled over network usage history to new day ({today:dd-MM-yyyy})");
         _perInterface.Clear();
         _lastDate = today;
@@ -134,13 +144,17 @@ public sealed class NetUsageLogger : IDisposable
 
     private void SeedTodayRecords(DateTime today)
     {
-        var todayRecords = _historyFile.GetMonth(today.Year, today.Month).Where(r => r.Day == today.Day);
-        foreach (var r in todayRecords)
+        IEnumerable<DailyRecord> todayRecords = HistoryFile.GetMonth(today.Year, today.Month).Where(r => r.Day == today.Day);
+        foreach (DailyRecord r in todayRecords)
         {
             if (!string.IsNullOrEmpty(r.Interface))
+            {
                 _perInterface[r.Interface] = (r.DownBytes, r.UpBytes);
+            }
             else if (_perInterface.Count == 0)
+            {
                 _perInterface[""] = (r.DownBytes, r.UpBytes);
+            }
         }
     }
 
@@ -148,15 +162,17 @@ public sealed class NetUsageLogger : IDisposable
     {
         lock (_lock)
         {
-            var today = DateTime.Now.Date;
-            foreach (var kvp in _perInterface)
+            DateTime today = DateTime.Now.Date;
+            foreach (KeyValuePair<string, (double down, double up)> kvp in _perInterface)
             {
                 long downBytes = (long)kvp.Value.down;
                 long upBytes = (long)kvp.Value.up;
                 if (downBytes > 0 || upBytes > 0)
-                    _historyFile.SetDay(today.Year, today.Month, today.Day, downBytes, upBytes, kvp.Key, "LocalTelemetry");
+                {
+                    HistoryFile.SetDay(today.Year, today.Month, today.Day, downBytes, upBytes, kvp.Key, "LocalTelemetry");
+                }
             }
-            _historyFile.Save();
+            HistoryFile.Save();
         }
     }
 
@@ -173,8 +189,8 @@ public sealed class NetUsageLogger : IDisposable
     {
         lock (_lock)
         {
-            var now = DateTime.Now;
-            var monthRecords = _historyFile.GetMonth(now.Year, now.Month);
+            DateTime now = DateTime.Now;
+            List<DailyRecord> monthRecords = HistoryFile.GetMonth(now.Year, now.Month);
             long historicalBytes = monthRecords.Sum(r => r.DownBytes + r.UpBytes);
             return historicalBytes / (1024.0 * 1024.0 * 1024.0);
         }

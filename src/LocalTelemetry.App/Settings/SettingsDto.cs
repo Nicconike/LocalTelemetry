@@ -115,7 +115,7 @@ public sealed class OverlayDto
     public string TaskbarAlignment { get; set; } = "center";
 
     /// <summary>Horizontal offset from the chosen position edge.</summary>
-    public int OffsetX { get; set; } = 0;
+    public int OffsetX { get; set; }
 
     /// <summary>Whether the available taskbar space is narrower than the overlay width.</summary>
     public bool TaskbarSpaceConstrained { get; set; }
@@ -383,9 +383,9 @@ public static class SettingsDtoMapping
                 LabelColor = src.Overlay.LabelColor,
                 BgColor = src.Overlay.BgColor,
                 TextColor = src.Overlay.ValueColor,
-                MetricColors = new(src.Overlay.MetricColors),
-                GroupColors = new(src.Overlay.GroupColors),
-                DefaultMetricColors = new(src.Overlay.DefaultMetricColors),
+                MetricColors = [with(src.Overlay.MetricColors)],
+                GroupColors = [with(src.Overlay.GroupColors)],
+                DefaultMetricColors = [with(src.Overlay.DefaultMetricColors)],
                 FollowWindowsTheme = src.Overlay.FollowWindowsTheme,
                 UserCustomizedMetricColors = [.. src.Overlay.UserCustomizedMetricColors],
                 UserCustomizedGroupColors = [.. src.Overlay.UserCustomizedGroupColors],
@@ -393,13 +393,13 @@ public static class SettingsDtoMapping
                 Columns = [.. src.Overlay.Columns.Select(c => new List<string>(c))],
                 DisplayMode = src.Overlay.DisplayMode ?? PrimaryDisplayId,
                 EnabledDisplays = src.Overlay.EnabledDisplays is { Count: > 0 } ? [.. src.Overlay.EnabledDisplays] : [PrimaryDisplayId],
-                DetectedDisplays = Win32.DisplayInfo.EnumerateDisplays().Select(d => new DetectedDisplayDto
+                DetectedDisplays = [.. Win32.DisplayInfo.EnumerateDisplays().Select(d => new DetectedDisplayDto
                 {
                     Id = d.Id,
                     Name = d.FriendlyName,
                     IsPrimary = d.IsPrimary,
                     HasTaskbar = d.HasTaskbar
-                }).ToList(),
+                })],
                 TaskbarSpaceConstrained = isSpaceConstrained,
                 AvailableSlotWidth = availableSlotWidth,
             },
@@ -517,9 +517,15 @@ public static class SettingsDtoMapping
         settings.Overlay.BgColor = dto.BgColor;
         settings.Overlay.ValueColor = dto.TextColor;
         if (dto.MetricColors is { Count: > 0 })
-            settings.Overlay.MetricColors = new(dto.MetricColors);
+        {
+            settings.Overlay.MetricColors = [with(dto.MetricColors)];
+        }
+
         if (dto.GroupColors is { Count: > 0 })
-            settings.Overlay.GroupColors = new(dto.GroupColors);
+        {
+            settings.Overlay.GroupColors = [with(dto.GroupColors)];
+        }
+
         settings.Overlay.FollowWindowsTheme = dto.FollowWindowsTheme;
         settings.Overlay.UserCustomizedMetricColors = dto.UserCustomizedMetricColors is { Count: > 0 }
             ? [.. dto.UserCustomizedMetricColors] : [];
@@ -529,7 +535,10 @@ public static class SettingsDtoMapping
             ? new(dto.DefaultMetricColors)
             : [];
         if (!string.IsNullOrWhiteSpace(dto.LayoutPreset))
+        {
             settings.Overlay.LayoutPreset = dto.LayoutPreset;
+        }
+
         settings.Overlay.Columns = [.. dto.Columns?.Select(c => new List<string>(c)) ?? []];
         settings.Overlay.DisplayMode = string.IsNullOrEmpty(dto.DisplayMode) ? PrimaryDisplayId : dto.DisplayMode;
         settings.Overlay.EnabledDisplays = dto.EnabledDisplays is { Count: > 0 }
@@ -593,19 +602,25 @@ public static class SettingsDtoMapping
     private const string PositionLeft = "left";
     private const string PositionRight = "right";
 
-    private static string MapPlacementToPosition(string placement) => placement switch
+    private static string MapPlacementToPosition(string placement)
     {
-        PositionLeft => PositionLeft,
-        "center" => PositionLeft,
-        "beside_apps" => PositionLeft,
-        PositionRight => PositionRight,
-        _ => PositionRight,
-    };
+        return placement switch
+        {
+            PositionLeft => PositionLeft,
+            "center" => PositionLeft,
+            "beside_apps" => PositionLeft,
+            PositionRight => PositionRight,
+            _ => PositionRight,
+        };
+    }
 
-    private static string MapPositionToPlacement(string position) => position switch
+    private static string MapPositionToPlacement(string position)
     {
-        PositionLeft => PositionLeft,
-        "beside_apps" => PositionLeft,
-        _ => PositionRight,
-    };
+        return position switch
+        {
+            PositionLeft => PositionLeft,
+            "beside_apps" => PositionLeft,
+            _ => PositionRight,
+        };
+    }
 }

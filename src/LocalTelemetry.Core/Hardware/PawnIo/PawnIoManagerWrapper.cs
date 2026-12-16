@@ -5,17 +5,29 @@ namespace LocalTelemetry.Core.Hardware.PawnIo;
 [SupportedOSPlatform("windows")]
 public sealed class PawnIoManagerWrapper : IPawnIoManager
 {
-    public IPawnIoTransport? TryCreate() => PawnIoDevice.TryCreate();
-    public bool TryInstall() => PawnIoDevice.TryInstall();
-    public bool StartDriverService() => PawnIoDevice.StartDriverService();
-    public byte[]? LoadResourceBytes(string resourceName) => PawnIoDevice.LoadResourceBytes(resourceName);
+    public IPawnIoTransport? TryCreate()
+    {
+        return PawnIoDevice.TryCreate();
+    }
+
+    public bool TryInstall()
+    {
+        return PawnIoDevice.TryInstall();
+    }
+
+    public bool StartDriverService()
+    {
+        return PawnIoDevice.StartDriverService();
+    }
+
+    public byte[]? LoadResourceBytes(string resourceName)
+    {
+        return PawnIoDevice.LoadResourceBytes(resourceName);
+    }
 
     public bool LoadModule(IPawnIoTransport device, byte[] blob)
     {
-        if (device is PawnIoDevice pawnIoDevice)
-        {
-            return pawnIoDevice.LoadModule(blob);
-        }
-        return false;
+        return device is PawnIoDevice pawnIoDevice && pawnIoDevice.LoadModule(blob);
     }
 }
+

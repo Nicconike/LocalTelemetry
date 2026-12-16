@@ -14,7 +14,7 @@ public class PawnIoDeviceTests
     [Fact]
     public void PawnIoDevice_TryCreate_HandlesMissingDriverGracefully()
     {
-        using var device = PawnIoDevice.TryCreate();
+        using PawnIoDevice? device = PawnIoDevice.TryCreate();
         if (device is null)
         {
             device.Should().BeNull();
@@ -28,8 +28,8 @@ public class PawnIoDeviceTests
     [Fact]
     public void PawnIoDevice_WithInvalidHandle_ReturnsDefaults()
     {
-        using var invalidHandle = new SafeFileHandle(IntPtr.Zero, true);
-        using var device = new PawnIoDevice(invalidHandle);
+        using SafeFileHandle invalidHandle = new(IntPtr.Zero, true);
+        using PawnIoDevice device = new(invalidHandle);
 
         device.LoadModule([]).Should().BeFalse();
         device.Execute("test_fn", null, 2).Should().BeEmpty();
@@ -39,7 +39,7 @@ public class PawnIoDeviceTests
     [Fact]
     public void PawnIoDevice_LoadResourceBytes_LoadsEmbeddedBins()
     {
-        var bytes = PawnIoDevice.LoadResourceBytes("NonExistentResource.sys");
+        byte[]? bytes = PawnIoDevice.LoadResourceBytes("NonExistentResource.sys");
         bytes.Should().BeNull();
     }
 
@@ -193,7 +193,7 @@ public class PawnIoDeviceTests
     [Fact]
     public void PawnIoDevice_RunSc_WithoutProcessRunner_FailsClosed()
     {
-        var method = typeof(PawnIoDevice).GetMethod("RunSc", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(PawnIoDevice).GetMethod("RunSc", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         PawnIoDevice.ProcessRunner = null;
@@ -213,7 +213,7 @@ public class PawnIoDeviceTests
     public void PawnIoDevice_RunSc_UsesProcessRunner()
     {
         int? captured = null;
-        var method = typeof(PawnIoDevice).GetMethod("RunSc", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(PawnIoDevice).GetMethod("RunSc", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         PawnIoDevice.ProcessRunner = _ =>
@@ -235,7 +235,7 @@ public class PawnIoDeviceTests
     [Fact]
     public void PawnIoDevice_LoadResourceBytes_LoadsEmbeddedResource()
     {
-        var bytes = PawnIoDevice.LoadResourceBytes("Echo.bin");
+        byte[]? bytes = PawnIoDevice.LoadResourceBytes("Echo.bin");
         bytes.Should().NotBeNull();
         bytes.Length.Should().BeGreaterThan(0);
     }
@@ -286,7 +286,7 @@ public class PawnIoDeviceTests
         PawnIoDevice.ProcessRunner = _ => 0;
         try
         {
-            var act = () => PawnIoDevice.CleanupStaleInstall();
+            Action act = PawnIoDevice.CleanupStaleInstall;
             act.Should().NotThrow();
         }
         finally
@@ -331,8 +331,8 @@ public class PawnIoDeviceTests
     [Fact]
     public void PawnIoDevice_LoadModule_Execute_Disposal_Coverage()
     {
-        var invalidHandle = new SafeFileHandle(new IntPtr(-1), ownsHandle: false);
-        var device = new PawnIoDevice(invalidHandle);
+        SafeFileHandle invalidHandle = new(new IntPtr(-1), ownsHandle: false);
+        PawnIoDevice device = new(invalidHandle);
 
         // 1. LoadModule edge cases
         device.LoadModule(null!).Should().BeFalse();
@@ -344,7 +344,7 @@ public class PawnIoDeviceTests
         device.Execute("test_fn", [10, 20], 1).Should().BeEmpty();
 
         // 3. Dispose is safe and idempotent
-        var disposeAct = () => device.Dispose();
+        Action disposeAct = device.Dispose;
         disposeAct.Should().NotThrow();
         disposeAct.Should().NotThrow();
 
@@ -356,10 +356,10 @@ public class PawnIoDeviceTests
     [Fact]
     public void PawnIoDevice_ElevationAndProcessChecks_Coverage()
     {
-        var isElevated = typeof(PawnIoDevice).GetMethod("IsProcessElevated", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? isElevated = typeof(PawnIoDevice).GetMethod("IsProcessElevated", BindingFlags.NonPublic | BindingFlags.Static);
         isElevated.Should().NotBeNull();
 
-        var canRun = typeof(PawnIoDevice).GetMethod("CanRunElevatedOperation", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? canRun = typeof(PawnIoDevice).GetMethod("CanRunElevatedOperation", BindingFlags.NonPublic | BindingFlags.Static);
         canRun.Should().NotBeNull();
 
         // 1. Unmocked check against current process identity
@@ -393,9 +393,9 @@ public class PawnIoDeviceTests
     [Fact]
     public void PawnIoDevice_EnableBackupPrivilege_ExecutesSafely()
     {
-        var enablePriv = typeof(PawnIoDevice).GetMethod("EnableBackupPrivilege", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? enablePriv = typeof(PawnIoDevice).GetMethod("EnableBackupPrivilege", BindingFlags.NonPublic | BindingFlags.Static);
         enablePriv.Should().NotBeNull();
-        var act = () => enablePriv.Invoke(null, null);
+        Func<object?> act = () => enablePriv.Invoke(null, null);
         act.Should().NotThrow();
     }
 
@@ -408,7 +408,7 @@ public class PawnIoDeviceTests
         PawnIoDevice.ElevationChecker = () => false;
         try
         {
-            var actNonElevated = () => PawnIoDevice.CleanupStaleInstall();
+            Action actNonElevated = PawnIoDevice.CleanupStaleInstall;
             actNonElevated.Should().NotThrow();
         }
         finally
@@ -426,7 +426,7 @@ public class PawnIoDeviceTests
         PawnIoDevice.ElevationChecker = () => true;
         try
         {
-            var actElevated = () => PawnIoDevice.CleanupStaleInstall();
+            Action actElevated = PawnIoDevice.CleanupStaleInstall;
             actElevated.Should().NotThrow();
             runnerInvocations.Should().BeGreaterThan(0);
         }
@@ -444,15 +444,15 @@ public class PawnIoDeviceTests
         PawnIoDevice.ElevationChecker = () => false;
         try
         {
-            var runInstaller = typeof(PawnIoDevice).GetMethod("RunInstaller", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo runInstaller = typeof(PawnIoDevice).GetMethod("RunInstaller", BindingFlags.NonPublic | BindingFlags.Static)!;
             int code = (int)runInstaller.Invoke(null, [new ProcessStartInfo("cmd.exe")])!;
             code.Should().Be(-1);
 
             bool started = PawnIoDevice.StartDriverService();
             started.Should().BeFalse();
 
-            var runSc = typeof(PawnIoDevice).GetMethod("RunSc", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var actSc = () => runSc.Invoke(null, ["query PawnIO"]);
+            MethodInfo runSc = typeof(PawnIoDevice).GetMethod("RunSc", BindingFlags.NonPublic | BindingFlags.Static)!;
+            Func<object?> actSc = () => runSc.Invoke(null, ["query PawnIO"]);
             actSc.Should().NotThrow();
         }
         finally
@@ -465,15 +465,15 @@ public class PawnIoDeviceTests
     public void PawnIoDevice_GetDefaultInstallerUri_And_InstallerBranches_Coverage()
     {
         // 1. GetDefaultInstallerUri with and without custom URL
-        var getUriMethod = typeof(PawnIoDevice).GetMethod("GetDefaultInstallerUri", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var defaultUri = (Uri)getUriMethod.Invoke(null, null)!;
+        MethodInfo getUriMethod = typeof(PawnIoDevice).GetMethod("GetDefaultInstallerUri", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Uri defaultUri = (Uri)getUriMethod.Invoke(null, null)!;
         defaultUri.AbsoluteUri.Should().Contain("PawnIO_setup.exe");
 
         string? origEnv = Environment.GetEnvironmentVariable("PAWNIO_INSTALLER_URL");
         try
         {
             Environment.SetEnvironmentVariable("PAWNIO_INSTALLER_URL", "https://example.com/custom_pawnio.exe");
-            var customUri = (Uri)getUriMethod.Invoke(null, null)!;
+            Uri customUri = (Uri)getUriMethod.Invoke(null, null)!;
             customUri.AbsoluteUri.Should().Be("https://example.com/custom_pawnio.exe");
         }
         finally
@@ -497,25 +497,25 @@ public class PawnIoDeviceTests
         }
 
         // 4. EnableBackupPrivilege and IsProcessElevated fallback coverage
-        var enablePrivMethod = typeof(PawnIoDevice).GetMethod("EnableBackupPrivilege", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? enablePrivMethod = typeof(PawnIoDevice).GetMethod("EnableBackupPrivilege", BindingFlags.NonPublic | BindingFlags.Static);
         if (enablePrivMethod is not null)
         {
-            var actPriv = () => enablePrivMethod.Invoke(null, null);
+            Func<object?> actPriv = () => enablePrivMethod.Invoke(null, null);
             actPriv.Should().NotThrow();
         }
 
-        var isElevatedMethod = typeof(PawnIoDevice).GetMethod("IsProcessElevated", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? isElevatedMethod = typeof(PawnIoDevice).GetMethod("IsProcessElevated", BindingFlags.NonPublic | BindingFlags.Static);
         if (isElevatedMethod is not null)
         {
             PawnIoDevice.ElevationChecker = null;
-            var isElevated = isElevatedMethod.Invoke(null, null);
+            object? isElevated = isElevatedMethod.Invoke(null, null);
             isElevated.Should().NotBeNull();
         }
 
         // 5. Execute with non-null input array
-        using var invalidHandle = new SafeFileHandle(new IntPtr(-1), false);
-        var device = new PawnIoDevice(invalidHandle);
-        var res = device.Execute("test_fn", [12345UL], 1);
+        using SafeFileHandle invalidHandle = new(new IntPtr(-1), false);
+        PawnIoDevice device = new(invalidHandle);
+        ulong[] res = device.Execute("test_fn", [12345UL], 1);
         res.Should().BeEmpty();
     }
 
@@ -526,7 +526,7 @@ public class PawnIoDeviceTests
         {
             // 1. TryCreate with CreateFileOverride
             PawnIoDevice.CreateFileOverride = _ => new SafeFileHandle(new IntPtr(1234), false);
-            var dev = PawnIoDevice.TryCreate();
+            PawnIoDevice? dev = PawnIoDevice.TryCreate();
             dev.Should().NotBeNull();
 
             // 2. LoadModule with DeviceIoControlOverride
@@ -545,7 +545,7 @@ public class PawnIoDeviceTests
                 }
                 return true;
             };
-            var result = dev.Execute("read_value", [1UL, 2UL], 1);
+            ulong[] result = dev.Execute("read_value", [1UL, 2UL], 1);
             result.Should().ContainSingle().Which.Should().Be(999UL);
 
             // 4. Execute with DeviceIoControlOverride returning false (Win32 error 5)
@@ -554,7 +554,7 @@ public class PawnIoDeviceTests
                 Marshal.SetLastPInvokeError(5); // ERROR_ACCESS_DENIED
                 return false;
             };
-            var failRes = dev.Execute("read_value", null, 1);
+            ulong[] failRes = dev.Execute("read_value", null, 1);
             failRes.Should().BeEmpty();
         }
         finally
@@ -574,7 +574,7 @@ public class PawnIoDeviceTests
             PawnIoDevice.PrivilegeEnabled = false;
             PawnIoDevice.ThrowInEnableBackupPrivilegeForTesting = true;
             PawnIoDevice.CreateFileOverride = _ => new SafeFileHandle(IntPtr.Zero, true);
-            var dev = PawnIoDevice.TryCreate();
+            PawnIoDevice? dev = PawnIoDevice.TryCreate();
             dev.Should().BeNull();
         }
         finally
@@ -596,12 +596,12 @@ public class PawnIoDeviceTests
         }
 
         // 3. Test ProcessLauncher with ElevationChecker = true for RunInstaller, RunSc, StartDriverService
-        var origElevation = PawnIoDevice.ElevationChecker;
-        var origRunner = PawnIoDevice.ProcessRunner;
-        var origLauncher = PawnIoDevice.ProcessLauncher;
-        var origCleanup = PawnIoDevice.CleanupHandler;
-        var origDownloader = PawnIoDevice.InstallerDownloader;
-        var origHttpFactory = PawnIoDevice.HttpClientFactory;
+        Func<bool>? origElevation = PawnIoDevice.ElevationChecker;
+        Func<ProcessStartInfo, int?>? origRunner = PawnIoDevice.ProcessRunner;
+        Func<ProcessStartInfo, Process?>? origLauncher = PawnIoDevice.ProcessLauncher;
+        Action? origCleanup = PawnIoDevice.CleanupHandler;
+        Func<byte[]>? origDownloader = PawnIoDevice.InstallerDownloader;
+        Func<HttpClient>? origHttpFactory = PawnIoDevice.HttpClientFactory;
 
         try
         {
@@ -615,24 +615,24 @@ public class PawnIoDeviceTests
 
             // Test CleanupStaleInstall using ProcessLauncher
             PawnIoDevice.CleanupHandler = null;
-            var actCleanup = () => PawnIoDevice.CleanupStaleInstall();
+            Action actCleanup = PawnIoDevice.CleanupStaleInstall;
             actCleanup.Should().NotThrow();
 
             // Test DownloadInstallerBytes with HttpClientFactory
             PawnIoDevice.InstallerDownloader = null;
-            var fakeHandler = new FakeHttpMessageHandler(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            FakeHttpMessageHandler fakeHandler = new(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent([0x4D, 0x5A, 0x90, 0x00])
             });
             PawnIoDevice.HttpClientFactory = () => new HttpClient(fakeHandler);
 
-            var downloadMethod = typeof(PawnIoDevice).GetMethod("DownloadInstallerBytes", BindingFlags.NonPublic | BindingFlags.Static);
-            var downloaded = (byte[])downloadMethod?.Invoke(null, null)!;
+            MethodInfo? downloadMethod = typeof(PawnIoDevice).GetMethod("DownloadInstallerBytes", BindingFlags.NonPublic | BindingFlags.Static);
+            byte[] downloaded = (byte[])downloadMethod?.Invoke(null, null)!;
             downloaded.Should().Equal(0x4D, 0x5A, 0x90, 0x00);
 
             // Test RunInstaller using ProcessLauncher
-            var runInstaller = typeof(PawnIoDevice).GetMethod("RunInstaller", BindingFlags.NonPublic | BindingFlags.Static);
-            var exitCode = (int)runInstaller?.Invoke(null, [new ProcessStartInfo("cmd.exe", "/c exit 0")])!;
+            MethodInfo? runInstaller = typeof(PawnIoDevice).GetMethod("RunInstaller", BindingFlags.NonPublic | BindingFlags.Static);
+            int exitCode = (int)runInstaller?.Invoke(null, [new ProcessStartInfo("cmd.exe", "/c exit 0")])!;
             exitCode.Should().Be(0);
         }
         finally

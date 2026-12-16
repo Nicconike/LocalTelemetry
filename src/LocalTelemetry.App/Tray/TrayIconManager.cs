@@ -1,3 +1,4 @@
+using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using LocalTelemetry.App.Win32;
@@ -30,7 +31,10 @@ public sealed class TrayIconManager : IDisposable
     public event Action? TaskManagerRequested;
     public event Action? TaskbarCreated;
     public event Action? OverlayContextMenuClosed;
-    internal void RaiseTaskbarCreated() => TaskbarCreated?.Invoke();
+    internal void RaiseTaskbarCreated()
+    {
+        TaskbarCreated?.Invoke();
+    }
 
     internal static bool SkipUiForTesting { get; set; }
 
@@ -106,34 +110,30 @@ public sealed class TrayIconManager : IDisposable
     public bool IsOverlayContextMenuOpen => _overlayContextMenu?.Visible == true;
 
     /// <summary>Gets the current screen bounds of the overlay context menu in physical screen pixels, or empty if not open.</summary>
-    public Rectangle OverlayContextMenuBounds
+    public Rectangle OverlayContextMenuBounds => _overlayContextMenu switch
     {
-        get
-        {
-            if (_overlayContextMenu is null || !_overlayContextMenu.Visible) return Rectangle.Empty;
-
-            if (_overlayContextMenu.Handle != IntPtr.Zero &&
-                NativeMethods.GetWindowRect(_overlayContextMenu.Handle, out var rect))
-            {
-                return new Rectangle(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top);
-            }
-
-            return _overlayContextMenu.Bounds;
-        }
-    }
+        { Visible: true } menu => menu.Handle != IntPtr.Zero &&
+            NativeMethods.GetWindowRect(menu.Handle, out NativeMethods.Rect rect)
+            ? new Rectangle(rect.Left, rect.Top, rect.Right - rect.Left, rect.Bottom - rect.Top)
+            : menu.Bounds,
+        _ => Rectangle.Empty,
+    };
 
     /// <summary>Checks whether a screen point in physical coordinates is inside the overlay context menu.</summary>
     internal bool IsPointInsideOverlayContextMenu(NativeMethods.Point pt)
     {
-        if (_overlayContextMenu is null || !_overlayContextMenu.Visible) return false;
+        if (_overlayContextMenu is null || !_overlayContextMenu.Visible)
+        {
+            return false;
+        }
 
         if (_overlayContextMenu.Handle != IntPtr.Zero &&
-            NativeMethods.GetWindowRect(_overlayContextMenu.Handle, out var rect))
+            NativeMethods.GetWindowRect(_overlayContextMenu.Handle, out NativeMethods.Rect rect))
         {
             return pt.X >= rect.Left && pt.X <= rect.Right && pt.Y >= rect.Top && pt.Y <= rect.Bottom;
         }
 
-        var clickPt = new Point(pt.X, pt.Y);
+        Point clickPt = new(pt.X, pt.Y);
         return _overlayContextMenu.Bounds.Contains(clickPt);
     }
 
@@ -178,9 +178,9 @@ public sealed class TrayIconManager : IDisposable
 
     private void BuildTrayContextMenu()
     {
-        var ctx = CreateBaseContextMenu();
+        ContextMenuStrip ctx = CreateBaseContextMenu();
 
-        var statusHeader = new ToolStripMenuItem("LocalTelemetry")
+        ToolStripMenuItem statusHeader = new("LocalTelemetry")
         {
             Enabled = false,
             ForeColor = Color.FromArgb(142, 142, 147),
@@ -198,7 +198,7 @@ public sealed class TrayIconManager : IDisposable
             ForeColor = Color.White
         };
 
-        var settingsItem = new ToolStripMenuItem("Open Settings", null, (_, _) =>
+        ToolStripMenuItem settingsItem = new("Open Settings", null, (_, _) =>
         {
             Log.Info("User clicked 'Open Settings' from tray menu");
             OpenSettingsRequested?.Invoke();
@@ -207,7 +207,7 @@ public sealed class TrayIconManager : IDisposable
             ForeColor = Color.White
         };
 
-        var quitItem = new ToolStripMenuItem("Quit", null, (_, _) =>
+        ToolStripMenuItem quitItem = new("Quit", null, (_, _) =>
         {
             Log.Info("User clicked 'Quit' from tray menu");
             QuitRequested?.Invoke();
@@ -228,9 +228,9 @@ public sealed class TrayIconManager : IDisposable
 
     private void BuildOverlayContextMenu()
     {
-        var ctx = CreateBaseContextMenu();
+        ContextMenuStrip ctx = CreateBaseContextMenu();
 
-        var statusHeader = new ToolStripMenuItem("LocalTelemetry")
+        ToolStripMenuItem statusHeader = new("LocalTelemetry")
         {
             Enabled = false,
             ForeColor = Color.FromArgb(142, 142, 147),
@@ -248,7 +248,7 @@ public sealed class TrayIconManager : IDisposable
             ForeColor = Color.White
         };
 
-        var settingsItem = new ToolStripMenuItem("Open Settings", null, (_, _) =>
+        ToolStripMenuItem settingsItem = new("Open Settings", null, (_, _) =>
         {
             Log.Info("User clicked 'Open Settings' from overlay context menu");
             OpenSettingsRequested?.Invoke();
@@ -257,7 +257,7 @@ public sealed class TrayIconManager : IDisposable
             ForeColor = Color.White
         };
 
-        var taskmgrItem = new ToolStripMenuItem("Task Manager", null, (_, _) =>
+        ToolStripMenuItem taskmgrItem = new("Task Manager", null, (_, _) =>
         {
             Log.Info("User clicked 'Task Manager' from overlay context menu");
             TaskManagerRequested?.Invoke();
@@ -266,7 +266,7 @@ public sealed class TrayIconManager : IDisposable
             ForeColor = Color.White
         };
 
-        var quitItem = new ToolStripMenuItem("Quit", null, (_, _) =>
+        ToolStripMenuItem quitItem = new("Quit", null, (_, _) =>
         {
             Log.Info("User clicked 'Quit' from overlay context menu");
             QuitRequested?.Invoke();
@@ -288,7 +288,7 @@ public sealed class TrayIconManager : IDisposable
 
     private ContextMenuStrip CreateBaseContextMenu()
     {
-        var ctx = new ContextMenuStrip
+        ContextMenuStrip ctx = new()
         {
             Renderer = new DarkTrayRenderer(),
             ShowImageMargin = false,
@@ -304,9 +304,13 @@ public sealed class TrayIconManager : IDisposable
             try
             {
                 int cornerPref = 2; // DWMWCP_ROUND
-                NativeMethods.DwmSetWindowAttribute(ctx.Handle, 33, ref cornerPref, sizeof(int));
+                int hrCorner = NativeMethods.DwmSetWindowAttribute(ctx.Handle, 33, ref cornerPref, sizeof(int));
                 int darkMode = 1; // DWMWA_USE_IMMERSIVE_DARK_MODE
-                NativeMethods.DwmSetWindowAttribute(ctx.Handle, 20, ref darkMode, sizeof(int));
+                int hrDark = NativeMethods.DwmSetWindowAttribute(ctx.Handle, 20, ref darkMode, sizeof(int));
+                if (hrCorner != 0 || hrDark != 0)
+                {
+                    Log.Debug($"DwmSetWindowAttribute returned hrCorner=0x{hrCorner:X8}, hrDark=0x{hrDark:X8}");
+                }
             }
             catch (Exception ex)
             {
@@ -346,7 +350,10 @@ public sealed class TrayIconManager : IDisposable
 
     private void InstallOutsideClickHook()
     {
-        if (SkipUiForTesting || _mouseHook != IntPtr.Zero) return;
+        if (SkipUiForTesting || _mouseHook != IntPtr.Zero)
+        {
+            return;
+        }
 
         try
         {
@@ -388,16 +395,18 @@ public sealed class TrayIconManager : IDisposable
         }
     }
 
-    private static bool IsDismissMouseButtonMessage(int msg) =>
-        msg is NativeMethods.WM_LBUTTONDOWN or NativeMethods.WM_RBUTTONDOWN or NativeMethods.WM_MBUTTONDOWN
+    private static bool IsDismissMouseButtonMessage(int msg)
+    {
+        return msg is NativeMethods.WM_LBUTTONDOWN or NativeMethods.WM_RBUTTONDOWN or NativeMethods.WM_MBUTTONDOWN
             or NativeMethods.WM_NCLBUTTONDOWN or NativeMethods.WM_NCRBUTTONDOWN or NativeMethods.WM_NCMBUTTONDOWN;
+    }
 
     private static void DismissIfClickedOutside(ContextMenuStrip menu, IntPtr lParam)
     {
         try
         {
-            var hookStruct = Marshal.PtrToStructure<NativeMethods.MsllHookStruct>(lParam);
-            if (menu.Handle != IntPtr.Zero && NativeMethods.GetWindowRect(menu.Handle, out var rect))
+            NativeMethods.MsllHookStruct hookStruct = Marshal.PtrToStructure<NativeMethods.MsllHookStruct>(lParam);
+            if (menu.Handle != IntPtr.Zero && NativeMethods.GetWindowRect(menu.Handle, out NativeMethods.Rect rect))
             {
                 if (hookStruct.pt.X < rect.Left || hookStruct.pt.X > rect.Right ||
                     hookStruct.pt.Y < rect.Top || hookStruct.pt.Y > rect.Bottom)
@@ -407,7 +416,7 @@ public sealed class TrayIconManager : IDisposable
             }
             else
             {
-                var clickPt = new Point(hookStruct.pt.X, hookStruct.pt.Y);
+                Point clickPt = new(hookStruct.pt.X, hookStruct.pt.Y);
                 if (!menu.Bounds.Contains(clickPt))
                 {
                     CloseMenu(menu);
@@ -424,7 +433,7 @@ public sealed class TrayIconManager : IDisposable
     {
         if (menu.InvokeRequired)
         {
-            menu.BeginInvoke(new Action(() => menu.Close()));
+            menu.BeginInvoke(new Action(menu.Close));
         }
         else
         {
@@ -445,7 +454,11 @@ public sealed class TrayIconManager : IDisposable
     /// <summary>Updates the notification area icon tooltip with current CPU, RAM, and GPU readings.</summary>
     public void Update(TelemetrySnapshot? s)
     {
-        if (s is null || !_tray.Visible) return;
+        if (s is null || !_tray.Visible)
+        {
+            return;
+        }
+
         try
         {
             _tray.Text = FormatTooltip(s);
@@ -468,7 +481,11 @@ public sealed class TrayIconManager : IDisposable
     /// <param name="icon">Icon style to display.</param>
     public void ShowBalloonTip(string title, string text, ToolTipIcon icon = ToolTipIcon.Warning)
     {
-        if (SkipUiForTesting || !_tray.Visible) return;
+        if (SkipUiForTesting || !_tray.Visible)
+        {
+            return;
+        }
+
         try
         {
             _tray.ShowBalloonTip(4000, title, text, icon);
@@ -501,7 +518,7 @@ internal sealed class DarkTrayRenderer : ToolStripProfessionalRenderer
     protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
     {
         e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-        var rect = new Rectangle(e.TextRectangle.X + 4, e.TextRectangle.Y, Math.Max(0, e.TextRectangle.Width - 4), e.TextRectangle.Height);
+        Rectangle rect = new(e.TextRectangle.X + 4, e.TextRectangle.Y, Math.Max(0, e.TextRectangle.Width - 4), e.TextRectangle.Height);
         Color textColor = e.Item.Enabled ? e.Item.ForeColor : Color.FromArgb(142, 142, 147);
         TextRenderer.DrawText(
             e.Graphics,
@@ -514,15 +531,18 @@ internal sealed class DarkTrayRenderer : ToolStripProfessionalRenderer
 
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
     {
-        if (!e.Item.Enabled) return;
+        if (!e.Item.Enabled)
+        {
+            return;
+        }
 
         if (e.Item.Selected)
         {
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var brush = new SolidBrush(Color.FromArgb(44, 44, 46)); // #2C2C2E modern hover selection
-            using var path = new System.Drawing.Drawing2D.GraphicsPath();
+            using SolidBrush brush = new(Color.FromArgb(44, 44, 46)); // #2C2C2E modern hover selection
+            using GraphicsPath path = new();
             int r = 6;
-            var rect = new Rectangle(2, 1, e.Item.Width - 4, e.Item.Height - 2);
+            Rectangle rect = new(2, 1, e.Item.Width - 4, e.Item.Height - 2);
             path.AddArc(rect.X, rect.Y, r * 2, r * 2, 180, 90);
             path.AddArc(rect.Right - r * 2, rect.Y, r * 2, r * 2, 270, 90);
             path.AddArc(rect.Right - r * 2, rect.Bottom - r * 2, r * 2, r * 2, 0, 90);
@@ -534,7 +554,7 @@ internal sealed class DarkTrayRenderer : ToolStripProfessionalRenderer
 
     protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
     {
-        using var pen = new Pen(Color.FromArgb(44, 44, 46), 1); // #2C2C2E divider line
+        using Pen pen = new(Color.FromArgb(44, 44, 46), 1); // #2C2C2E divider line
         int y = e.Item.Height / 2;
         e.Graphics.DrawLine(pen, 10, y, e.Item.Width - 10, y);
     }
@@ -561,8 +581,15 @@ internal sealed class HiddenMenuOwnerForm : Form
 
     public event Action? TaskbarCreated;
     public event Action? ShowSettingsRequested;
-    internal void RaiseTaskbarCreated() => TaskbarCreated?.Invoke();
-    internal void RaiseShowSettingsRequested() => ShowSettingsRequested?.Invoke();
+    internal void RaiseTaskbarCreated()
+    {
+        TaskbarCreated?.Invoke();
+    }
+
+    internal void RaiseShowSettingsRequested()
+    {
+        ShowSettingsRequested?.Invoke();
+    }
 
     public HiddenMenuOwnerForm()
     {
@@ -601,7 +628,7 @@ internal sealed class HiddenMenuOwnerForm : Form
     {
         get
         {
-            var cp = base.CreateParams;
+            CreateParams cp = base.CreateParams;
             // WS_EX_TOOLWINDOW (0x80) hides it from Alt-Tab
             cp.ExStyle |= 0x80;
             return cp;
@@ -623,4 +650,3 @@ internal sealed class HiddenMenuOwnerForm : Form
         base.WndProc(ref m);
     }
 }
-

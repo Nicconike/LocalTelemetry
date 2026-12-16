@@ -8,7 +8,7 @@ on:
             - "tests/**"
             - "Directory.Build.props"
             - "global.json"
-            - "LocalTelemetry.sln"
+            - "LocalTelemetry.slnx"
             - ".github/workflows/codeql.yml"
     pull_request:
         branches: [master, develop]
@@ -17,7 +17,7 @@ on:
             - "tests/**"
             - "Directory.Build.props"
             - "global.json"
-            - "LocalTelemetry.sln"
+            - "LocalTelemetry.slnx"
             - ".github/workflows/codeql.yml"
 
 permissions:

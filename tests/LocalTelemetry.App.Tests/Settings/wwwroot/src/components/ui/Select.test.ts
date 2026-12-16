@@ -29,6 +29,7 @@ describe('Select.svelte', () => {
                 label: 'Test Select',
                 value: 'opt1',
                 options,
+                onchange: undefined
             },
         });
         await tick();
@@ -39,7 +40,11 @@ describe('Select.svelte', () => {
         expect(document.body.textContent).toContain('Test Select');
 
         unmount(component);
-        component = mount(Select, { target: document.body, props: {} });
+        component = mount(Select, {
+            target: document.body, props: {
+                onchange: undefined
+            }
+        });
         await tick();
     });
 

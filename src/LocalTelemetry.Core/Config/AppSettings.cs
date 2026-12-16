@@ -78,7 +78,7 @@ public sealed class AppSettings
         {
             if (File.Exists(ConfigPath))
             {
-                var loaded = JsonSerializer.Deserialize<AppSettings>(
+                AppSettings? loaded = JsonSerializer.Deserialize<AppSettings>(
                     File.ReadAllText(ConfigPath), JsonOpts);
                 if (loaded is not null)
                 {
@@ -100,7 +100,7 @@ public sealed class AppSettings
                 Log.Error(backupEx, "Failed to create backup of corrupted configuration");
             }
         }
-        var fresh = new AppSettings();
+        AppSettings fresh = new();
         fresh.Save();
         return fresh;
     }
@@ -108,11 +108,11 @@ public sealed class AppSettings
     private static void MigrateConfig(AppSettings cfg)
     {
         // Ensure MetricColors has all known metric entries
-        var mc = cfg.Overlay.MetricColors;
-        var allDefaults = BrandColorDefaults.BuildDefaultMetricColors();
+        Dictionary<string, string> mc = cfg.Overlay.MetricColors;
+        Dictionary<string, string> allDefaults = BrandColorDefaults.BuildDefaultMetricColors();
         cfg.Overlay.DefaultMetricColors = allDefaults;
         bool dirty = false;
-        foreach (var (k, v) in allDefaults)
+        foreach ((string? k, string? v) in allDefaults)
         {
             if (!mc.ContainsKey(k))
             {
@@ -127,9 +127,9 @@ public sealed class AppSettings
         }
 
         // Ensure GroupColors has all known group entries (from configs saved before group colors existed)
-        var gc = cfg.Overlay.GroupColors;
+        Dictionary<string, string> gc = cfg.Overlay.GroupColors;
         bool groupDirty = false;
-        foreach (var (groupKey, groupColor) in BrandColorDefaults.BuildDefaultGroupColors(allDefaults).Where(kvp => !gc.ContainsKey(kvp.Key)))
+        foreach ((string? groupKey, string? groupColor) in BrandColorDefaults.BuildDefaultGroupColors(allDefaults).Where(kvp => !gc.ContainsKey(kvp.Key)))
         {
             gc[groupKey] = groupColor;
             groupDirty = true;
@@ -165,7 +165,7 @@ public sealed class AppSettings
                 Log.Warn("Cannot disable both System Tray Icon and Overlay. System Tray Icon kept enabled to prevent lockout.");
             }
 
-            var json = JsonSerializer.Serialize(this, JsonOpts);
+            string json = JsonSerializer.Serialize(this, JsonOpts);
             File.WriteAllText(ConfigPath, json);
             Log.Debug($"Configuration saved successfully ({json.Length} characters, Overlay Visible: {Overlay.Visible})");
         }
@@ -191,11 +191,11 @@ public sealed class AppSettings
     }
 
     /// <summary>Whether the app is registered to run automatically at user logon.</summary>
-    public bool RunAtStartup { get; set; } = false;
+    public bool RunAtStartup { get; set; }
     /// <summary>Whether the main window starts minimized to the tray.</summary>
-    public bool StartMinimized { get; set; } = false;
+    public bool StartMinimized { get; set; }
     /// <summary>Whether closing the window minimizes to tray instead of exiting.</summary>
-    public bool MinimizeToTrayOnClose { get; set; } = false;
+    public bool MinimizeToTrayOnClose { get; set; }
     /// <summary>Whether the system tray notification icon is visible.</summary>
     public bool ShowSystemTrayIcon { get; set; } = true;
     /// <summary>Whether metrics file logging is enabled (<c>lt_DD-MM-YYYY.log</c>). System logging to <c>lt_system.log</c> is always on.</summary>
@@ -247,9 +247,9 @@ public sealed class MonitoringConfig
     /// <summary>CPU Usage calculation method: "overall" or "max".</summary>
     public string CpuUsageMode { get; set; } = "overall";
     /// <summary>Display temperatures in Fahrenheit instead of Celsius.</summary>
-    public bool UseFahrenheit { get; set; } = false;
+    public bool UseFahrenheit { get; set; }
     /// <summary>Display network rates in bits/sec instead of bytes/sec.</summary>
-    public bool UseNetBits { get; set; } = false;
+    public bool UseNetBits { get; set; }
     /// <summary>Preferred network adapter name or <c>"auto"</c> to pick the most active one.</summary>
     public string PreferredNic { get; set; } = "auto";
     /// <summary>GPU usage source: <c>"driver"</c> (NVML/ADL, kernel busy time) or <c>"wddm"</c> (D3DKMTQueryStatistics, max engine utilisation).</summary>
@@ -275,7 +275,7 @@ public sealed class MonitoringConfig
 public sealed class OverlayConfig
 {
     /// <summary>Whether the overlay is visible on the taskbar.</summary>
-    public bool Visible { get; set; } = false;
+    public bool Visible { get; set; }
     /// <summary>Display targeting mode: <c>"primary"</c>, <c>"all"</c>, <c>"secondary"</c>, or <c>"custom"</c>.</summary>
     public string DisplayMode { get; set; } = "primary";
     /// <summary>List of enabled display keys when DisplayMode is <c>"custom"</c> (e.g. <c>"primary"</c>, <c>"display_2"</c>, <c>"display_3"</c>).</summary>
@@ -283,7 +283,7 @@ public sealed class OverlayConfig
     /// <summary>Taskbar placement: <c>"left"</c>, <c>"center"</c> or <c>"right"</c>.</summary>
     public string Placement { get; set; } = "left";
     /// <summary>Horizontal offset in pixels from the chosen placement.</summary>
-    public int PlacementOffset { get; set; } = 0;
+    public int PlacementOffset { get; set; }
     /// <summary>Action on double-click: <c>"none"</c>, <c>"taskmanager"</c>, <c>"settings"</c>.</summary>
     public string DoubleClickAction { get; set; } = "settings";
     /// <summary>Overlay opacity percentage (0-100).</summary>
@@ -293,7 +293,7 @@ public sealed class OverlayConfig
     /// <summary>Font size in pixels.</summary>
     public float FontSizePx { get; set; } = 14f;
     /// <summary>Whether overlay text is bold.</summary>
-    public bool FontBold { get; set; } = false;
+    public bool FontBold { get; set; }
     /// <summary>Label color as a hex string (e.g. <c>"#FFFFFF"</c>).</summary>
     public string LabelColor { get; set; } = "#FFFFFF";
     /// <summary>Default value color as a hex string.</summary>
@@ -347,7 +347,7 @@ public sealed class OverlayConfig
 public sealed class AlertConfig
 {
     /// <summary>Whether threshold alerts are enabled.</summary>
-    public bool Enabled { get; set; } = false;
+    public bool Enabled { get; set; }
 
     // Per-metric toggles
     /// <summary>Alert when CPU temperature exceeds <see cref="CpuTempMaxC"/>.</summary>
@@ -456,12 +456,15 @@ public sealed class UpdateConfig
     {
         try
         {
-            var asm = System.Reflection.Assembly.GetEntryAssembly() ?? typeof(AppSettings).Assembly;
-            var infoAttr = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+            Assembly asm = System.Reflection.Assembly.GetEntryAssembly() ?? typeof(AppSettings).Assembly;
+            AssemblyInformationalVersionAttribute? infoAttr = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
             string ver = infoAttr?.InformationalVersion ?? asm.GetName().Version?.ToString() ?? string.Empty;
             int plusIdx = ver.IndexOf('+');
             if (plusIdx > 0)
+            {
                 ver = ver[..plusIdx];
+            }
+
             return ver.Contains('-');
         }
         catch (Exception ex)

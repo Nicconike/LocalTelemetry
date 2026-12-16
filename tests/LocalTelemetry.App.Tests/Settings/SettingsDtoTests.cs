@@ -11,7 +11,7 @@ public class SettingsDtoTests
     [Fact]
     public void SettingsDtoMapping_ToDto_MapsAllFieldsCorrectly()
     {
-        var src = new AppSettings
+        AppSettings src = new()
         {
             RunAtStartup = true,
             ShowSystemTrayIcon = true,
@@ -60,7 +60,7 @@ public class SettingsDtoTests
             }
         };
 
-        var dto = SettingsDtoMapping.ToDto(src);
+        SettingsDto dto = SettingsDtoMapping.ToDto(src);
 
         dto.RunAtStartup.Should().BeTrue();
         dto.ShowSystemTrayIcon.Should().BeTrue();
@@ -96,13 +96,13 @@ public class SettingsDtoTests
     [Fact]
     public void SettingsDtoMapping_ToDto_MapsUserCustomizedGroupColors()
     {
-        var src = new AppSettings();
+        AppSettings src = new();
         src.Overlay.GroupColors["cpu"] = "#FF0000";
         src.Overlay.GroupColors["gpu"] = "#00FF00";
         src.Overlay.UserCustomizedGroupColors.Add("cpu");
         src.Overlay.UserCustomizedGroupColors.Add("gpu");
 
-        var dto = SettingsDtoMapping.ToDto(src);
+        SettingsDto dto = SettingsDtoMapping.ToDto(src);
 
         dto.Overlay.GroupColors.Should().Contain("cpu", "#FF0000");
         dto.Overlay.GroupColors.Should().Contain("gpu", "#00FF00");
@@ -113,8 +113,8 @@ public class SettingsDtoTests
     [Fact]
     public void SettingsDtoMapping_ApplyTo_RestoresUserCustomizedGroupColors()
     {
-        var target = new AppSettings();
-        var dto = new SettingsDto
+        AppSettings target = new();
+        SettingsDto dto = new()
         {
             Overlay = new OverlayDto
             {
@@ -137,9 +137,9 @@ public class SettingsDtoTests
     [Fact]
     public void SettingsDtoMapping_ApplyTo_UpdatesAppSettings()
     {
-        var target = new AppSettings();
+        AppSettings target = new();
 
-        var dto = new SettingsDto
+        SettingsDto dto = new()
         {
             RunAtStartup = true,
             ShowSystemTrayIcon = true,
@@ -210,8 +210,8 @@ public class SettingsDtoTests
     [Fact]
     public void ApplyTo_WhenBothTrayAndOverlayDisabled_EnforcesTrayEnabledGuardrail()
     {
-        var target = new AppSettings();
-        var dto = new SettingsDto
+        AppSettings target = new();
+        SettingsDto dto = new()
         {
             ShowSystemTrayIcon = false,
             Overlay = new OverlayDto { Visible = false }
@@ -226,31 +226,31 @@ public class SettingsDtoTests
     [Fact]
     public void SettingsDtoMapping_PlacementMapping_CenterAndCustom_MapsCorrectly()
     {
-        var src1 = new AppSettings();
+        AppSettings src1 = new();
         src1.Overlay.Placement = "center";
-        var dto1 = SettingsDtoMapping.ToDto(src1);
+        SettingsDto dto1 = SettingsDtoMapping.ToDto(src1);
         dto1.Overlay.Position.Should().Be("left");
 
-        var src2 = new AppSettings();
+        AppSettings src2 = new();
         src2.Overlay.Placement = "unknown";
-        var dto2 = SettingsDtoMapping.ToDto(src2);
+        SettingsDto dto2 = SettingsDtoMapping.ToDto(src2);
         dto2.Overlay.Position.Should().Be("right");
     }
 
     [Fact]
     public void SettingsDtoMapping_TaskbarAlignment_And_BesideApps_Roundtrip()
     {
-        var src = new AppSettings();
+        AppSettings src = new();
         src.Overlay.Placement = "beside_apps";
 
         TaskbarEmbedder.IsTaskbarCenteredOverride = () => false;
         try
         {
-            var dto = SettingsDtoMapping.ToDto(src);
+            SettingsDto dto = SettingsDtoMapping.ToDto(src);
             dto.Overlay.Position.Should().Be("left");
             dto.Overlay.TaskbarAlignment.Should().Be("left");
 
-            var target = new AppSettings();
+            AppSettings target = new();
             SettingsDtoMapping.ApplyTo(target, dto);
             target.Overlay.Placement.Should().Be("left");
         }

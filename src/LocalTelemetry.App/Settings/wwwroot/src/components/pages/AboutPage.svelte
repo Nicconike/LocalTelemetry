@@ -154,7 +154,9 @@
         const raw = $systemInfo.buildDate;
         if (!raw) return "-";
         // Handle "dd-MM-yyyy hh:mm tt", "dd-MM-yyyy, hh:mm tt", "yyyy-MM-dd HH:mm" or general formats
-        const dmyMatch = raw.match(/^(\d{1,2})[-/\s](\d{1,2})[-/\s](\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM))?)?/i);
+        const dmyMatch = raw.match(
+            /^(\d{1,2})[-/\s](\d{1,2})[-/\s](\d{4})(?:[,\s]+(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM))?)?/i,
+        );
         if (dmyMatch) {
             const d = dmyMatch[1].padStart(2, "0");
             const m = dmyMatch[2].padStart(2, "0");
@@ -172,7 +174,9 @@
             }
             return `${d}-${m}-${y}`;
         }
-        const ymdMatch = raw.match(/^(\d{4})[-/\s](\d{1,2})[-/\s](\d{1,2})(?:[,\s]+(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM))?)?/i);
+        const ymdMatch = raw.match(
+            /^(\d{4})[-/\s](\d{1,2})[-/\s](\d{1,2})(?:[,\s]+(\d{1,2}):(\d{2})(?::\d{2})?(?:\s*(AM|PM))?)?/i,
+        );
         if (ymdMatch) {
             const y = ymdMatch[1];
             const m = ymdMatch[2].padStart(2, "0");
@@ -230,14 +234,15 @@
                                 height="13"
                                 viewBox="0 0 24 24"
                                 fill="none"
-                                ><path
+                            >
+                                <path
                                     d="M20 6L9 17l-5-5"
                                     stroke="currentColor"
                                     stroke-width="2.2"
                                     stroke-linecap="round"
                                     stroke-linejoin="round"
-                                /></svg
-                            >
+                                />
+                            </svg>
                             Up to date
                         </span>
                     {:else if updateStatus === "updateAvailable"}
@@ -249,14 +254,15 @@
                                     height="13"
                                     viewBox="0 0 24 24"
                                     fill="none"
-                                    ><path
+                                >
+                                    <path
                                         d="M12 3v12m0 0l-4-4m4 4l4-4M4 21h16"
                                         stroke="currentColor"
                                         stroke-width="2"
                                         stroke-linecap="round"
                                         stroke-linejoin="round"
-                                    /></svg
-                                >
+                                    />
+                                </svg>
                                 {updateResult?.latestVersion?.startsWith("v")
                                     ? ""
                                     : "v"}{updateResult?.latestVersion} Available
@@ -286,7 +292,8 @@
                                 height="13"
                                 viewBox="0 0 24 24"
                                 fill="none"
-                                ><circle
+                            >
+                                <circle
                                     cx="12"
                                     cy="12"
                                     r="10"
@@ -297,8 +304,8 @@
                                     stroke="currentColor"
                                     stroke-width="2"
                                     stroke-linecap="round"
-                                /></svg
-                            >
+                                />
+                            </svg>
                             {updateResult?.errorMessage || "Check failed"}
                         </span>
                     {/if}
@@ -333,21 +340,19 @@
                 </div>
                 <div class="spec-item">
                     <span class="spec-label">Deployment Mode</span>
-                    <span class="spec-value"
-                        >{$systemInfo.deploymentMode ?? "Standard"}</span
-                    >
+                    <span class="spec-value">
+                        {$systemInfo.deploymentMode ?? "Standard"}
+                    </span>
                 </div>
                 <div class="spec-item">
                     <span class="spec-label">Build Date</span>
-                    <span class="spec-value"
-                        >{formattedBuildDate}</span
-                    >
+                    <span class="spec-value">{formattedBuildDate}</span>
                 </div>
                 <div class="spec-item">
                     <span class="spec-label">Target Runtime</span>
-                    <span class="spec-value"
-                        >{$systemInfo.targetRuntime ?? ".NET 10.0"}</span
-                    >
+                    <span class="spec-value">
+                        {$systemInfo.targetRuntime ?? ".NET 10.0"}
+                    </span>
                 </div>
                 <div class="spec-item">
                     <span class="spec-label">Platform</span>
@@ -382,22 +387,24 @@
                             height="15"
                             viewBox="0 0 24 24"
                             fill="none"
-                            ><path
+                        >
+                            <path
                                 d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
                                 stroke="currentColor"
                                 stroke-width="1.8"
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
-                            /></svg
-                        >
+                            />
+                        </svg>
                     </span>
                     <span class="link-label">Installation Folder</span>
                     <span
                         class="link-sub-path"
                         title={$systemInfo.exeDir ?? "Program Files"}
-                        >{$systemInfo.exeDir ??
-                            "C:\\Program Files\\LocalTelemetry"}</span
                     >
+                        {$systemInfo.exeDir ??
+                            "C:\\Program Files\\LocalTelemetry"}
+                    </span>
                     <span class="arrow-indicator">→</span>
                 </button>
                 <button class="link-item" onclick={() => openFolder("data")}>
@@ -407,22 +414,24 @@
                             height="15"
                             viewBox="0 0 24 24"
                             fill="none"
-                            ><path
+                        >
+                            <path
                                 d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
                                 stroke="currentColor"
                                 stroke-width="1.8"
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
-                            /></svg
-                        >
+                            />
+                        </svg>
                     </span>
                     <span class="link-label">Settings & Data Folder</span>
                     <span
                         class="link-sub-path"
                         title={$systemInfo.dataDir ?? "AppData"}
-                        >{$systemInfo.dataDir ??
-                            "%LocalAppData%\\LocalTelemetry"}</span
                     >
+                        {$systemInfo.dataDir ??
+                            "%LocalAppData%\\LocalTelemetry"}
+                    </span>
                     <span class="arrow-indicator">→</span>
                 </button>
                 <button class="link-item" onclick={() => openFolder("logs")}>
@@ -432,22 +441,24 @@
                             height="15"
                             viewBox="0 0 24 24"
                             fill="none"
-                            ><path
+                        >
+                            <path
                                 d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
                                 stroke="currentColor"
                                 stroke-width="1.8"
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
-                            /></svg
-                        >
+                            />
+                        </svg>
                     </span>
                     <span class="link-label">Logs Folder</span>
                     <span
                         class="link-sub-path"
                         title={$systemInfo.logsDir ?? "Logs"}
-                        >{$systemInfo.logsDir ??
-                            "%LocalAppData%\\LocalTelemetry\\logs"}</span
                     >
+                        {$systemInfo.logsDir ??
+                            "%LocalAppData%\\LocalTelemetry\\logs"}
+                    </span>
                     <span class="arrow-indicator">→</span>
                 </button>
             {:else}
@@ -458,22 +469,23 @@
                             height="15"
                             viewBox="0 0 24 24"
                             fill="none"
-                            ><path
+                        >
+                            <path
                                 d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"
                                 stroke="currentColor"
                                 stroke-width="1.8"
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
-                            /></svg
-                        >
+                            />
+                        </svg>
                     </span>
                     <span class="link-label">Portable Application Folder</span>
                     <span
                         class="link-sub-path"
                         title={$systemInfo?.exeDir ?? "Application Directory"}
-                        >{$systemInfo?.exeDir ??
-                            "Executable & Data Directory"}</span
                     >
+                        {$systemInfo?.exeDir ?? "Executable & Data Directory"}
+                    </span>
                     <span class="arrow-indicator">→</span>
                 </button>
                 <button class="link-item" onclick={() => openFolder("logs")}>
@@ -483,22 +495,23 @@
                             height="15"
                             viewBox="0 0 24 24"
                             fill="none"
-                            ><path
+                        >
+                            <path
                                 d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
                                 stroke="currentColor"
                                 stroke-width="1.8"
                                 stroke-linecap="round"
                                 stroke-linejoin="round"
-                            /></svg
-                        >
+                            />
+                        </svg>
                     </span>
                     <span class="link-label">Logs Folder</span>
                     <span
                         class="link-sub-path"
                         title={$systemInfo?.logsDir ?? "Logs Directory"}
-                        >{$systemInfo?.logsDir ??
-                            "logs"}</span
                     >
+                        {$systemInfo?.logsDir ?? "logs"}
+                    </span>
                     <span class="arrow-indicator">→</span>
                 </button>
             {/if}
@@ -525,9 +538,9 @@
 
     <!-- Footer Copyright -->
     <div class="about-footer">
-        <span class="copyright"
-            >© {new Date().getFullYear()} Nicconike. GNU GPLv3 License.</span
-        >
+        <span class="copyright">
+            © {new Date().getFullYear()} Nicconike. GNU GPLv3 License.
+        </span>
     </div>
 </div>
 

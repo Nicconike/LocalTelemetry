@@ -13,7 +13,7 @@ public class TrafficHistoryFileTests
 
         try
         {
-            var history = new TrafficHistoryFile(tempFile);
+            TrafficHistoryFile history = new(tempFile);
             history.Load(); // file does not exist initially
             history.Count.Should().Be(0);
 
@@ -24,35 +24,35 @@ public class TrafficHistoryFileTests
             history.Save();
 
             // Load saved file in a new instance
-            var loadedHistory = new TrafficHistoryFile(tempFile);
+            TrafficHistoryFile loadedHistory = new(tempFile);
             loadedHistory.Load();
             loadedHistory.Count.Should().Be(2);
 
-            var rec1 = loadedHistory.Find(2026, 8, 1, "Ethernet");
+            DailyRecord? rec1 = loadedHistory.Find(2026, 8, 1, "Ethernet");
             rec1.HasValue.Should().BeTrue();
             rec1!.Value.DownBytes.Should().Be(1048576);
             rec1.Value.UpBytes.Should().Be(524288);
             rec1.Value.TotalBytes.Should().Be(1048576 + 524288);
 
-            var months = loadedHistory.GetAvailableMonths();
+            List<string> months = loadedHistory.GetAvailableMonths();
             months.Should().Contain("2026-08");
 
-            var monthRecords = loadedHistory.GetMonth(2026, 8);
+            List<DailyRecord> monthRecords = loadedHistory.GetMonth(2026, 8);
             monthRecords.Should().HaveCount(2);
 
-            var allRecords = loadedHistory.GetAllRecords();
+            List<DailyRecord> allRecords = loadedHistory.GetAllRecords();
             allRecords.Should().HaveCount(2);
         }
         finally
         {
-            try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempFile)) { File.Delete(tempFile); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [Fact]
     public void TrafficHistoryFile_FilePath_ReturnsConfiguredPath()
     {
-        var history = new TrafficHistoryFile(@"C:\some\path\history.jsonl");
+        TrafficHistoryFile history = new(@"C:\some\path\history.jsonl");
         history.FilePath.Should().Be(@"C:\some\path\history.jsonl");
     }
 
@@ -74,7 +74,7 @@ public class TrafficHistoryFileTests
                 "{\"date\":\"04-08-2026\",\"interface\":\"E\",\"download_bytes\":777,\"upload_bytes\":888}"
             ]);
 
-            var history = new TrafficHistoryFile(tempFile);
+            TrafficHistoryFile history = new(tempFile);
             history.Load();
 
             history.Count.Should().Be(4);
@@ -86,7 +86,7 @@ public class TrafficHistoryFileTests
         }
         finally
         {
-            try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempFile)) { File.Delete(tempFile); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -94,13 +94,13 @@ public class TrafficHistoryFileTests
     public void TrafficHistoryFile_Load_LockedFile_HandlesReadError()
     {
         string tempFile = Path.Combine(Path.GetTempPath(), $"TrafficHistoryFile_{Guid.NewGuid():N}.jsonl");
-        using (var fs = new FileStream(tempFile, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (FileStream fs = new(tempFile, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            var history = new TrafficHistoryFile(tempFile);
+            TrafficHistoryFile history = new(tempFile);
             history.Load();
             history.Count.Should().Be(0);
         }
-        try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        try { if (File.Exists(tempFile)) { File.Delete(tempFile); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
     }
 
     [Fact]
@@ -110,14 +110,14 @@ public class TrafficHistoryFileTests
         string tempFile = Path.Combine(subDir, "nested.jsonl");
         try
         {
-            var history = new TrafficHistoryFile(tempFile);
+            TrafficHistoryFile history = new(tempFile);
             history.SetDay(2026, 8, 1, 1, 2, "Ethernet", "Test");
             history.Save();
             File.Exists(tempFile).Should().BeTrue();
         }
         finally
         {
-            try { if (Directory.Exists(subDir)) Directory.Delete(subDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (Directory.Exists(subDir)) { Directory.Delete(subDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -128,14 +128,14 @@ public class TrafficHistoryFileTests
         Directory.CreateDirectory(dir);
         try
         {
-            var history = new TrafficHistoryFile(dir);
+            TrafficHistoryFile history = new(dir);
             history.SetDay(2026, 8, 1, 1, 2, "Ethernet", "Test");
-            var act = () => history.Save();
+            Action act = history.Save;
             act.Should().NotThrow();
         }
         finally
         {
-            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (Directory.Exists(dir)) { Directory.Delete(dir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -155,7 +155,7 @@ public class TrafficHistoryFileTests
                 "{\"date\":\"06-08-2026\",\"interface\":\"Dat File\",\"down\":1100,\"up\":1200,\"source\":\"DatImport\"}"
             ]);
 
-            var history = new TrafficHistoryFile(tempFile);
+            TrafficHistoryFile history = new(tempFile);
             history.Load();
 
             history.Find(2026, 8, 1, "Ethernet")!.Value.Source.Should().Be("WindowsImport");
@@ -167,7 +167,7 @@ public class TrafficHistoryFileTests
         }
         finally
         {
-            try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempFile)) { File.Delete(tempFile); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 }

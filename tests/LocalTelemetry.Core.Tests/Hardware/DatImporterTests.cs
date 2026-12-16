@@ -13,14 +13,14 @@ public class DatImporterTests
         string tempFile = Path.Combine(Path.GetTempPath(), $"DatImporter_{Guid.NewGuid():N}.jsonl");
         try
         {
-            var history = new TrafficHistoryFile(tempFile);
+            TrafficHistoryFile history = new(tempFile);
             TrafficHistoryStore.Initialize(history);
 
             DatImporter.Import("").Should().Be(0);
         }
         finally
         {
-            try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempFile)) { File.Delete(tempFile); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -30,7 +30,7 @@ public class DatImporterTests
         string tempFile = Path.Combine(Path.GetTempPath(), $"DatImporter_{Guid.NewGuid():N}.jsonl");
         try
         {
-            var history = new TrafficHistoryFile(tempFile);
+            TrafficHistoryFile history = new(tempFile);
             TrafficHistoryStore.Initialize(history);
 
             string content = @"Date Upload/Download KB
@@ -48,20 +48,20 @@ invalid line
             int imported = DatImporter.Import(content);
             imported.Should().Be(2);
 
-            var monthRecords = TrafficHistoryStore.GetMonth(2026, 8);
+            List<DailyRecord> monthRecords = TrafficHistoryStore.GetMonth(2026, 8);
             monthRecords.Should().HaveCount(2);
 
-            var rec1 = monthRecords.FirstOrDefault(r => r.Day == 1);
+            DailyRecord rec1 = monthRecords.FirstOrDefault(r => r.Day == 1);
             rec1.UpBytes.Should().Be(1024 * 1024);
             rec1.DownBytes.Should().Be(2048 * 1024);
 
-            var rec2 = monthRecords.FirstOrDefault(r => r.Day == 6);
+            DailyRecord rec2 = monthRecords.FirstOrDefault(r => r.Day == 6);
             rec2.UpBytes.Should().Be(512 * 1024);
             rec2.DownBytes.Should().Be(1024 * 1024);
         }
         finally
         {
-            try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempFile)) { File.Delete(tempFile); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 }

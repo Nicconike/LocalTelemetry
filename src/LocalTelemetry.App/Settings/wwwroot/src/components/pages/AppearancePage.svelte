@@ -334,7 +334,9 @@
                         title={t.label}
                         onkeydown={(e) => e.key === "Enter" && applyTheme(t)}
                     >
-                        <span class="swatch-label" title={t.label}>{t.label}</span>
+                        <span class="swatch-label" title={t.label}>
+                            {t.label}
+                        </span>
                         <div
                             class="swatch-preview"
                             style="background:{t.vars['--color-bg']}"
@@ -393,7 +395,9 @@
                         title={t.label}
                         onkeydown={(e) => e.key === "Enter" && applyTheme(t)}
                     >
-                        <span class="swatch-label" title={t.label}>{t.label}</span>
+                        <span class="swatch-label" title={t.label}>
+                            {t.label}
+                        </span>
                         <div
                             class="swatch-preview"
                             style="background:{t.vars['--color-bg']}"
@@ -472,8 +476,9 @@
                                         class="reset-btn group"
                                         onclick={() =>
                                             resetGroupColors(grp.key, grp.ids)}
-                                        >↺ Reset</button
                                     >
+                                        ↺ Reset
+                                    </button>
                                 {/if}
                             </h3>
                             <div class="group-color-row">
@@ -530,14 +535,18 @@
                                         <button
                                             class="reset-btn small"
                                             onclick={() => resetColor(id)}
-                                            title="Reset to default">↺</button
+                                            title="Reset to default"
                                         >
+                                            ↺
+                                        </button>
                                     {:else if color !== def}
                                         <button
                                             class="reset-btn small"
                                             onclick={() => resetColor(id)}
-                                            title="Reset to default">↺</button
+                                            title="Reset to default"
                                         >
+                                            ↺
+                                        </button>
                                     {:else}
                                         <span class="reset-spacer"></span>
                                     {/if}
@@ -555,8 +564,9 @@
                                         class="reset-btn group"
                                         onclick={() =>
                                             resetGroupColors(grp.key, grp.ids)}
-                                        >↺ Reset</button
                                     >
+                                        ↺ Reset
+                                    </button>
                                 {/if}
                             </h3>
                             <div class="group-color-row">
@@ -613,14 +623,18 @@
                                         <button
                                             class="reset-btn small"
                                             onclick={() => resetColor(id)}
-                                            title="Reset to default">↺</button
+                                            title="Reset to default"
                                         >
+                                            ↺
+                                        </button>
                                     {:else if color !== def}
                                         <button
                                             class="reset-btn small"
                                             onclick={() => resetColor(id)}
-                                            title="Reset to default">↺</button
+                                            title="Reset to default"
                                         >
+                                            ↺
+                                        </button>
                                     {:else}
                                         <span class="reset-spacer"></span>
                                     {/if}
@@ -638,8 +652,10 @@
                                             resetGroupColors(
                                                 "disk",
                                                 diskMetrics.map((d) => d.id),
-                                            )}>↺ Reset</button
+                                            )}
                                     >
+                                        ↺ Reset
+                                    </button>
                                 {/if}
                             </h3>
                             <div class="group-color-row">
@@ -703,14 +719,18 @@
                                         <button
                                             class="reset-btn small"
                                             onclick={() => resetColor(id)}
-                                            title="Reset to default">↺</button
+                                            title="Reset to default"
                                         >
+                                            ↺
+                                        </button>
                                     {:else if color !== def}
                                         <button
                                             class="reset-btn small"
                                             onclick={() => resetColor(id)}
-                                            title="Reset to default">↺</button
+                                            title="Reset to default"
                                         >
+                                            ↺
+                                        </button>
                                     {:else}
                                         <span class="reset-spacer"></span>
                                     {/if}

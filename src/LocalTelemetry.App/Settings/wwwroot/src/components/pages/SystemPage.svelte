@@ -44,10 +44,10 @@
                 {#if info.motherboardMfr}
                     <div class="hw-row">
                         <span class="hw-label">Motherboard</span>
-                        <span class="hw-value"
-                            >{info.motherboardMfr}{" "}{#if info.motherboardModel}
-                                {info.motherboardModel}{/if}</span
-                        >
+                        <span class="hw-value">
+                            {info.motherboardMfr}{" "}{#if info.motherboardModel}
+                                {info.motherboardModel}{/if}
+                        </span>
                     </div>
                 {:else if info.motherboardModel}
                     <div class="hw-row">
@@ -76,9 +76,9 @@
                 {#if info.biosUefi !== undefined}
                     <div class="hw-row">
                         <span class="hw-label">Mode</span>
-                        <span class="hw-value"
-                            >{info.biosUefi ? "UEFI" : "Legacy"}</span
-                        >
+                        <span class="hw-value">
+                            {info.biosUefi ? "UEFI" : "Legacy"}
+                        </span>
                     </div>
                 {/if}
                 {#if info.systemType !== "Laptop"}
@@ -124,17 +124,17 @@
                 {#if info.cpuBaseSpeedMhz}
                     <div class="hw-row">
                         <span class="hw-label">Base Clock</span>
-                        <span class="hw-value"
-                            >{(info.cpuBaseSpeedMhz / 1000).toFixed(1)} GHz</span
-                        >
+                        <span class="hw-value">
+                            {(info.cpuBaseSpeedMhz / 1000).toFixed(1)} GHz
+                        </span>
                     </div>
                 {/if}
                 {#if info.cpuMaxSpeedMhz}
                     <div class="hw-row">
                         <span class="hw-label">Max Turbo</span>
-                        <span class="hw-value"
-                            >{(info.cpuMaxSpeedMhz / 1000).toFixed(1)} GHz</span
-                        >
+                        <span class="hw-value">
+                            {(info.cpuMaxSpeedMhz / 1000).toFixed(1)} GHz
+                        </span>
                     </div>
                 {/if}
                 {#if info.cpuSocket}
@@ -188,9 +188,9 @@
                     {#each info.ramModules as mod, i}
                         <div class="hw-row">
                             <span class="hw-label">Module {i + 1}</span>
-                            <span class="hw-value"
-                                >{mod.sizeGb} GB {mod.speed}</span
-                            >
+                            <span class="hw-value">
+                                {mod.sizeGb} GB {mod.speed}
+                            </span>
                         </div>
                     {/each}
                 {/if}
@@ -201,11 +201,9 @@
                 {#if info.gpus?.length}
                     {#each info.gpus as gpu}
                         <div class="hw-row">
-                            <span class="hw-label"
-                                >{gpu.dedicated
-                                    ? "Dedicated"
-                                    : "Integrated"}</span
-                            >
+                            <span class="hw-label">
+                                {gpu.dedicated ? "Dedicated" : "Integrated"}
+                            </span>
                             <span class="hw-value">{gpu.name}</span>
                         </div>
                         {#if gpu.vramGb}
@@ -272,45 +270,51 @@
                                                     </span>
                                                 {/if}
                                                 {#if disk.remainingLifePercent != null}
-                                                    <span class="disk-sub"
-                                                        ><span
+                                                    <span class="disk-sub">
+                                                        <span
                                                             class="disk-sub-val"
-                                                            >{disk.remainingLifePercent}%</span
-                                                        > life</span
-                                                    >
+                                                        >
+                                                            {disk.remainingLifePercent}%
+                                                        </span> life
+                                                    </span>
                                                 {/if}
                                             </div>
                                         {/if}
                                         {#if disk.totalWrittenTb != null || disk.totalReadTb != null}
                                             <div class="disk-meta-line">
                                                 {#if disk.totalWrittenTb != null}
-                                                    <span class="disk-sub"
-                                                        ><span
+                                                    <span class="disk-sub">
+                                                        <span
                                                             class="disk-sub-label"
-                                                            >Total Writes:</span
                                                         >
+                                                            Total Writes:
+                                                        </span>
                                                         <span
                                                             class="disk-sub-val"
-                                                            >{disk.totalWrittenTb} TBW</span
-                                                        ></span
-                                                    >
+                                                        >
+                                                            {disk.totalWrittenTb}
+                                                            TBW
+                                                        </span>
+                                                    </span>
                                                 {/if}
                                                 {#if disk.totalWrittenTb != null && disk.totalReadTb != null}
-                                                    <span class="disk-dot"
-                                                        >•</span
-                                                    >
+                                                    <span class="disk-dot">
+                                                        •
+                                                    </span>
                                                 {/if}
                                                 {#if disk.totalReadTb != null}
-                                                    <span class="disk-sub"
-                                                        ><span
+                                                    <span class="disk-sub">
+                                                        <span
                                                             class="disk-sub-label"
-                                                            >Total Reads:</span
                                                         >
+                                                            Total Reads:
+                                                        </span>
                                                         <span
                                                             class="disk-sub-val"
-                                                            >{disk.totalReadTb} TBR</span
-                                                        ></span
-                                                    >
+                                                        >
+                                                            {disk.totalReadTb} TBR
+                                                        </span>
+                                                    </span>
                                                 {/if}
                                             </div>
                                         {/if}
@@ -350,57 +354,57 @@
                     {#if info.batteryManufacturer}
                         <div class="hw-row">
                             <span class="hw-label">Manufacturer</span>
-                            <span class="hw-value"
-                                >{info.batteryManufacturer}</span
-                            >
+                            <span class="hw-value">
+                                {info.batteryManufacturer}
+                            </span>
                         </div>
                     {/if}
                     {#if info.batteryDeviceName}
                         <div class="hw-row">
                             <span class="hw-label">Device Name</span>
-                            <span class="hw-value"
-                                >{info.batteryDeviceName}</span
-                            >
+                            <span class="hw-value">
+                                {info.batteryDeviceName}
+                            </span>
                         </div>
                     {/if}
                     {#if info.batteryDesignCapacity}
                         <div class="hw-row">
                             <span class="hw-label">Designed Capacity</span>
-                            <span class="hw-value"
-                                >{info.batteryDesignCapacity}</span
-                            >
+                            <span class="hw-value">
+                                {info.batteryDesignCapacity}
+                            </span>
                         </div>
                     {/if}
                     {#if info.batteryFullChargedCapacity}
                         <div class="hw-row">
                             <span class="hw-label">Full Charge Capacity</span>
-                            <span class="hw-value"
-                                >{info.batteryFullChargedCapacity}</span
-                            >
+                            <span class="hw-value">
+                                {info.batteryFullChargedCapacity}
+                            </span>
                         </div>
                     {/if}
                     {#if info.batteryHealthPct}
                         <div class="hw-row">
                             <span class="hw-label">Battery Health</span>
-                            <span class="hw-value"
-                                >{info.batteryHealthPct}%</span
-                            >
+                            <span class="hw-value">
+                                {info.batteryHealthPct}%
+                            </span>
                         </div>
                     {/if}
                     {#if info.batteryWearLevelPct !== undefined && info.batteryHealthPct}
                         <div class="hw-row">
                             <span class="hw-label">Wear Level</span>
-                            <span class="hw-value"
-                                >{info.batteryWearLevelPct}%</span
-                            >
+                            <span class="hw-value">
+                                {info.batteryWearLevelPct}%
+                            </span>
                         </div>
                     {/if}
                     {#if info.batteryCycleCount}
                         <div class="hw-row">
                             <span class="hw-label">Cycle Count</span>
-                            <span class="hw-value"
-                                >{info.batteryCycleCount} cycle(s)</span
-                            >
+                            <span class="hw-value">
+                                {info.batteryCycleCount} cycle(s)
+                            </span>
                         </div>
                     {/if}
                 {/if}

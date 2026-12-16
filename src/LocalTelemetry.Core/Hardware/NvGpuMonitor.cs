@@ -64,11 +64,15 @@ public sealed class NvGpuMonitor : IDisposable
                 return;
             }
 
-            if (_native.GetDeviceName(_device, out var name) == 0)
+            if (_native.GetDeviceName(_device, out string? name) == 0)
+            {
                 GpuName = name ?? string.Empty;
+            }
 
-            if (_native.GetDriverVersion(out var ver) == 0 && !string.IsNullOrEmpty(ver))
+            if (_native.GetDriverVersion(out string? ver) == 0 && !string.IsNullOrEmpty(ver))
+            {
                 LatestDriverVersion = ver;
+            }
 
             _initialized = true;
             IsAvailable = true;
@@ -85,7 +89,10 @@ public sealed class NvGpuMonitor : IDisposable
         {
             try
             {
-                if (_initialized) _ = _native.Shutdown();
+                if (_initialized)
+                {
+                    _ = _native.Shutdown();
+                }
             }
             catch (Exception ex)
             {
@@ -102,7 +109,9 @@ public sealed class NvGpuMonitor : IDisposable
             {
                 Init();
                 if (IsAvailable)
+                {
                     Diagnostics.Log.Debug("NVIDIA GPU monitor successfully re-initialized after reset");
+                }
             }
             catch (Exception ex)
             {
@@ -115,16 +124,22 @@ public sealed class NvGpuMonitor : IDisposable
 
     private int _consecutiveUnknownFailures;
 
-    private static bool IsDeviceLostError(int ret) =>
-        ret is 1    // NVML_ERROR_UNINITIALIZED
+    private static bool IsDeviceLostError(int ret)
+    {
+        return ret is 1    // NVML_ERROR_UNINITIALIZED
            or 15   // NVML_ERROR_GPU_IS_LOST
            or 16;  // NVML_ERROR_RESET_REQUIRED
+    }
 
     private void HandleDeviceLost(int ret)
     {
         lock (_syncLock)
         {
-            if (!_initialized) return;
+            if (!_initialized)
+            {
+                return;
+            }
+
             Diagnostics.Log.Warn($"NVIDIA GPU device lost or driver restarted (NVML status {ret}); pausing telemetry");
             try { _ = _native.Shutdown(); }
             catch (Exception ex)
@@ -146,11 +161,14 @@ public sealed class NvGpuMonitor : IDisposable
     {
         lock (_syncLock)
         {
-            if (!EnsureReady()) return null;
+            if (!EnsureReady())
+            {
+                return null;
+            }
 
             try
             {
-                var data = new NvGpuData();
+                NvGpuData data = new();
                 int metricsRead = 0;
 
                 if (!ReadTemperature(ref data, ref metricsRead) ||
@@ -185,14 +203,20 @@ public sealed class NvGpuMonitor : IDisposable
     private bool EnsureReady()
     {
         if (_initialized && _device != IntPtr.Zero)
+        {
             return true;
+        }
 
         if (DateTime.UtcNow - _lastFailureTime < ReinitCooldown)
+        {
             return false;
+        }
 
         Init();
         if (!_initialized || _device == IntPtr.Zero)
+        {
             return false;
+        }
 
         Diagnostics.Log.Info("NVIDIA GPU monitor successfully re-initialized");
         return true;
@@ -302,7 +326,11 @@ public sealed class NvGpuMonitor : IDisposable
     {
         lock (_syncLock)
         {
-            if (_initialized) _ = _native.Shutdown();
+            if (_initialized)
+            {
+                _ = _native.Shutdown();
+            }
+
             _initialized = false;
             _device = IntPtr.Zero;
             IsAvailable = false;
@@ -415,15 +443,23 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     public int GetDeviceName(IntPtr device, out string name)
     {
         name = string.Empty;
-        if (device == IntPtr.Zero) return -1;
+        if (device == IntPtr.Zero)
+        {
+            return -1;
+        }
+
         try
         {
-            var nameBuf = new byte[96];
+            byte[] nameBuf = new byte[96];
             int ret = GetDeviceNameFunc(device, nameBuf, nameBuf.Length);
             if (ret == NVML_SUCCESS)
             {
                 int len = Array.IndexOf(nameBuf, (byte)0);
-                if (len < 0) len = nameBuf.Length;
+                if (len < 0)
+                {
+                    len = nameBuf.Length;
+                }
+
                 name = System.Text.Encoding.ASCII.GetString(nameBuf, 0, len);
             }
             return ret;
@@ -440,12 +476,15 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
         version = string.Empty;
         try
         {
-            var verBuf = new byte[80];
+            byte[] verBuf = new byte[80];
             int ret = GetDriverVersionFunc(verBuf, verBuf.Length);
             if (ret == NVML_SUCCESS)
             {
                 int len = Array.IndexOf(verBuf, (byte)0);
-                if (len > 0) version = System.Text.Encoding.ASCII.GetString(verBuf, 0, len);
+                if (len > 0)
+                {
+                    version = System.Text.Encoding.ASCII.GetString(verBuf, 0, len);
+                }
             }
             return ret;
         }
@@ -459,7 +498,11 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     public int GetTemperature(IntPtr device, int sensorType, out uint temp)
     {
         temp = 0;
-        if (device == IntPtr.Zero) return -1;
+        if (device == IntPtr.Zero)
+        {
+            return -1;
+        }
+
         try { return GetTemperatureFunc(device, sensorType, ref temp); }
         catch (Exception ex)
         {
@@ -472,10 +515,14 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     {
         gpuUtil = 0;
         memUtil = 0;
-        if (device == IntPtr.Zero) return -1;
+        if (device == IntPtr.Zero)
+        {
+            return -1;
+        }
+
         try
         {
-            var util = new NvmlUtilization();
+            NvmlUtilization util = new();
             int ret = GetUtilizationRatesFunc(device, ref util);
             if (ret == NVML_SUCCESS)
             {
@@ -494,10 +541,14 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     public int GetMemoryInfo(IntPtr device, out ulong total, out ulong free, out ulong used)
     {
         total = 0; free = 0; used = 0;
-        if (device == IntPtr.Zero) return -1;
+        if (device == IntPtr.Zero)
+        {
+            return -1;
+        }
+
         try
         {
-            var mem = new NvmlMemory();
+            NvmlMemory mem = new();
             int ret = GetMemoryInfoFunc(device, ref mem);
             if (ret == NVML_SUCCESS)
             {
@@ -517,7 +568,11 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     public int GetClockInfo(IntPtr device, int clockType, out uint clock)
     {
         clock = 0;
-        if (device == IntPtr.Zero) return -1;
+        if (device == IntPtr.Zero)
+        {
+            return -1;
+        }
+
         try { return GetClockInfoFunc(device, clockType, ref clock); }
         catch (Exception ex)
         {
@@ -529,7 +584,11 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     public int GetPowerUsage(IntPtr device, out uint powerMw)
     {
         powerMw = 0;
-        if (device == IntPtr.Zero) return -1;
+        if (device == IntPtr.Zero)
+        {
+            return -1;
+        }
+
         try { return GetPowerUsageFunc(device, ref powerMw); }
         catch (Exception ex)
         {
@@ -541,7 +600,11 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     public int GetPowerManagementLimit(IntPtr device, out uint powerLimitMw)
     {
         powerLimitMw = 0;
-        if (device == IntPtr.Zero) return -1;
+        if (device == IntPtr.Zero)
+        {
+            return -1;
+        }
+
         try { return GetPowerManagementLimitFunc(device, ref powerLimitMw); }
         catch (Exception ex)
         {

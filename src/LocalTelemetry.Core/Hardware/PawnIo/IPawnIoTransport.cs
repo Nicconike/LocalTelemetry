@@ -18,3 +18,4 @@ public interface IPawnIoTransport : IDisposable
     /// <returns>Array of 64-bit result values or empty on failure.</returns>
     ulong[] Execute(string name, ulong[]? input, int outLength);
 }
+

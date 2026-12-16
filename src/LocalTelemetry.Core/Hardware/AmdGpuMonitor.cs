@@ -36,9 +36,12 @@ public sealed class AmdGpuMonitor : IDisposable
 
     private void Init()
     {
-        if (!_native.Create().IsOk()) return;
+        if (!_native.Create().IsOk())
+        {
+            return;
+        }
 
-        if (!_native.GetAdapterInfo(out _adapterIndex, out var adapterName).IsOk())
+        if (!_native.GetAdapterInfo(out _adapterIndex, out string? adapterName).IsOk())
         {
             _native.Destroy();
             return;
@@ -57,7 +60,10 @@ public sealed class AmdGpuMonitor : IDisposable
     {
         try
         {
-            if (_initialized) _ = _native.Destroy();
+            if (_initialized)
+            {
+                _ = _native.Destroy();
+            }
         }
         catch (Exception ex)
         {
@@ -74,7 +80,9 @@ public sealed class AmdGpuMonitor : IDisposable
         {
             Init();
             if (IsAvailable)
+            {
                 Log.Debug("AMD GPU monitor successfully re-initialized after reset");
+            }
         }
         catch (Exception ex)
         {
@@ -87,7 +95,11 @@ public sealed class AmdGpuMonitor : IDisposable
     /// <returns>Temperature in °C or 0 if unavailable.</returns>
     public float GetTempC()
     {
-        if (!IsAvailable) return 0;
+        if (!IsAvailable)
+        {
+            return 0;
+        }
+
         int ret = _native.GetTemperature(_adapterIndex, out int tempMilliC);
         return ret.IsOk() ? tempMilliC / 1000f : 0;
     }
@@ -96,7 +108,11 @@ public sealed class AmdGpuMonitor : IDisposable
     /// <returns>Usage from 0-100 or 0 if unavailable.</returns>
     public float GetUsagePct()
     {
-        if (!IsAvailable) return 0;
+        if (!IsAvailable)
+        {
+            return 0;
+        }
+
         int ret = _native.GetActivity(_adapterIndex, out int activityPct, out _);
         return ret.IsOk() ? activityPct : 0;
     }
@@ -105,7 +121,11 @@ public sealed class AmdGpuMonitor : IDisposable
     /// <returns>Core clock in MHz or 0 if unavailable.</returns>
     public float GetClockMHz()
     {
-        if (!IsAvailable) return 0;
+        if (!IsAvailable)
+        {
+            return 0;
+        }
+
         int ret = _native.GetActivity(_adapterIndex, out _, out int coreClock100Hz);
         return ret.IsOk() ? coreClock100Hz / 100f : 0;
     }
@@ -114,9 +134,17 @@ public sealed class AmdGpuMonitor : IDisposable
     /// <returns>A tuple of (usedMb, totalMb) or (0, 0) if unavailable.</returns>
     public (float usedMb, float totalMb) GetVram()
     {
-        if (!IsAvailable) return (0, 0);
+        if (!IsAvailable)
+        {
+            return (0, 0);
+        }
+
         int ret = _native.GetMemoryInfo(_adapterIndex, out long totalBytes, out long freeBytes);
-        if (!ret.IsOk()) return (0, 0);
+        if (!ret.IsOk())
+        {
+            return (0, 0);
+        }
+
         float totalMb = totalBytes / (1024f * 1024f);
         float usedMb = totalMb - freeBytes / (1024f * 1024f);
         return (usedMb, totalMb);
@@ -126,7 +154,11 @@ public sealed class AmdGpuMonitor : IDisposable
     /// <returns>Power limit in W or 0 if unavailable.</returns>
     public float GetPowerLimitW()
     {
-        if (!IsAvailable) return 0;
+        if (!IsAvailable)
+        {
+            return 0;
+        }
+
         int ret = _native.GetPowerLimit(_adapterIndex, out int maxMilliW, out _);
         return ret.IsOk() ? maxMilliW / 1000f : 0;
     }
@@ -135,7 +167,11 @@ public sealed class AmdGpuMonitor : IDisposable
     /// <returns>Power draw in W or 0 if unavailable.</returns>
     public float GetPowerDrawW()
     {
-        if (!IsAvailable) return 0;
+        if (!IsAvailable)
+        {
+            return 0;
+        }
+
         int ret = _native.GetPowerLimit(_adapterIndex, out _, out int defaultMilliW);
         return ret.IsOk() ? defaultMilliW / 1000f : 0;
     }
@@ -143,7 +179,11 @@ public sealed class AmdGpuMonitor : IDisposable
     /// <summary>Releases the ADL interface and resets availability.</summary>
     public void Dispose()
     {
-        if (_initialized) _native.Destroy();
+        if (_initialized)
+        {
+            _native.Destroy();
+        }
+
         IsAvailable = false;
         _initialized = false;
     }
@@ -215,7 +255,7 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
         try
         {
             int count = 0;
-            var info = new AdlAdapterInfo[16];
+            AdlAdapterInfo[] info = new AdlAdapterInfo[16];
             for (int j = 0; j < info.Length; j++)
             {
                 info[j].iSize = Marshal.SizeOf<AdlAdapterInfo>();
@@ -250,10 +290,14 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
         tempMilliC = 0;
         try
         {
-            var temp = default(AdlTemperature);
+            AdlTemperature temp = default;
             temp.iSize = Marshal.SizeOf<AdlTemperature>();
             int ret = TemperatureFunc(adapterIndex, 0, ref temp);
-            if (ret == 0) tempMilliC = temp.iTemperature;
+            if (ret == 0)
+            {
+                tempMilliC = temp.iTemperature;
+            }
+
             return ret;
         }
         catch (Exception ex)
@@ -269,7 +313,7 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
         coreClock100Hz = 0;
         try
         {
-            var activity = default(AdlPmActivity);
+            AdlPmActivity activity = default;
             activity.iSize = Marshal.SizeOf<AdlPmActivity>();
             int ret = ActivityFunc(adapterIndex, ref activity);
             if (ret == 0)
@@ -292,7 +336,7 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
         freeBytes = 0;
         try
         {
-            var mem = new AdlMemoryInfo();
+            AdlMemoryInfo mem = new();
             int ret = MemoryInfoFunc(adapterIndex, ref mem);
             if (ret == 0)
             {
@@ -314,7 +358,7 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
         defaultMilliW = 0;
         try
         {
-            var pli = default(AdlPowerLimitInfo);
+            AdlPowerLimitInfo pli = default;
             int ret = PowerLimitFunc(adapterIndex, 0, ref pli);
             if (ret == 0)
             {
@@ -353,7 +397,10 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
     [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int ADL_Overdrive5_PowerLimit_Get(int adapterIndex, int defaultOrZero, ref AdlPowerLimitInfo powerLimitInfo);
 
-    private static IntPtr ADL_Main_Memory_Alloc(int size) => Marshal.AllocHGlobal(size);
+    private static IntPtr ADL_Main_Memory_Alloc(int size)
+    {
+        return Marshal.AllocHGlobal(size);
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct AdlAdapterInfo
@@ -425,5 +472,8 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
 
 file static class AdlExtensions
 {
-    public static bool IsOk(this int ret) => ret == 0;
+    public static bool IsOk(this int ret)
+    {
+        return ret == 0;
+    }
 }

@@ -18,7 +18,7 @@ public class TrafficHistoryStoreTests
         {
             try
             {
-                var history = new TrafficHistoryFile(tempFile);
+                TrafficHistoryFile history = new(tempFile);
                 TrafficHistoryStore.Initialize(history);
                 TrafficHistoryStore.HistoryFile.Should().BeSameAs(history);
 
@@ -27,23 +27,23 @@ public class TrafficHistoryStoreTests
                 int nowDay = DateTime.Now.Day;
 
                 TrafficHistoryStore.SetDay(nowYear, nowMonth, nowDay, 1000, 2000, "Ethernet", "StoreTest");
-                var today = TrafficHistoryStore.GetToday();
+                (long downBytes, long upBytes) today = TrafficHistoryStore.GetToday();
                 today.Should().NotBeNull();
 
-                var month = TrafficHistoryStore.GetMonth(nowYear, nowMonth);
+                List<DailyRecord> month = TrafficHistoryStore.GetMonth(nowYear, nowMonth);
                 month.Should().NotBeEmpty();
 
-                var months = TrafficHistoryStore.GetAvailableMonths();
+                List<string> months = TrafficHistoryStore.GetAvailableMonths();
                 months.Should().NotBeEmpty();
 
-                var all = TrafficHistoryStore.GetAll();
+                List<DailyRecord> all = TrafficHistoryStore.GetAll();
                 all.Should().NotBeEmpty();
 
                 TrafficHistoryStore.Save();
             }
             finally
             {
-                try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+                try { if (File.Exists(tempFile)) { File.Delete(tempFile); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
             }
         }
     }

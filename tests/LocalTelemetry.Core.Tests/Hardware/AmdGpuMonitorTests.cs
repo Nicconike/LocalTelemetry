@@ -1,3 +1,4 @@
+using System.Reflection;
 using FluentAssertions;
 using LocalTelemetry.Core.Hardware;
 using NSubstitute;
@@ -10,23 +11,23 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdAdlNativePInvoke_Instance_ExecutesSafely()
     {
-        var native = AmdAdlNativePInvoke.Instance;
+        AmdAdlNativePInvoke native = AmdAdlNativePInvoke.Instance;
         try
         {
             // 1. Success hooks
             native.CreateFunc = () => 0;
             native.DestroyFunc = () => 0;
-            native.AdapterInfoFunc = (AmdAdlNativePInvoke.AdlAdapterInfo[] info, ref int count) =>
+            native.AdapterInfoFunc = (info, ref count) =>
             {
                 count = 1;
                 info[0].iAdapterIndex = 0;
                 info[0].strAdapterName = "AMD Radeon RX 7900 XTX";
                 return 0;
             };
-            native.TemperatureFunc = (int idx, int tc, ref AmdAdlNativePInvoke.AdlTemperature temp) => { temp.iTemperature = 55000; return 0; };
-            native.ActivityFunc = (int idx, ref AmdAdlNativePInvoke.AdlPmActivity act) => { act.iActivityPercent = 80; act.iCoreClock = 25000; return 0; };
-            native.MemoryInfoFunc = (int idx, ref AmdAdlNativePInvoke.AdlMemoryInfo mem) => { mem.iMemorySize = 24000; mem.iFreeMemorySize = 14000; return 0; };
-            native.PowerLimitFunc = (int idx, int def, ref AmdAdlNativePInvoke.AdlPowerLimitInfo pli) => { pli.iMax = 350000; pli.iDefault = 300000; return 0; };
+            native.TemperatureFunc = (idx, tc, ref temp) => { temp.iTemperature = 55000; return 0; };
+            native.ActivityFunc = (idx, ref act) => { act.iActivityPercent = 80; act.iCoreClock = 25000; return 0; };
+            native.MemoryInfoFunc = (idx, ref mem) => { mem.iMemorySize = 24000; mem.iFreeMemorySize = 14000; return 0; };
+            native.PowerLimitFunc = (idx, def, ref pli) => { pli.iMax = 350000; pli.iDefault = 300000; return 0; };
 
             native.Create().Should().Be(0);
             native.GetAdapterInfo(out int adIdx, out string adName).Should().Be(0);
@@ -46,17 +47,17 @@ public class AmdGpuMonitorTests
             native.Destroy().Should().Be(0);
 
             // Empty count check in GetAdapterInfo
-            native.AdapterInfoFunc = (AmdAdlNativePInvoke.AdlAdapterInfo[] info, ref int count) => { count = 0; return 0; };
+            native.AdapterInfoFunc = (info, ref count) => { count = 0; return 0; };
             native.GetAdapterInfo(out _, out _).Should().Be(-1);
 
             // 2. Exception/Failure hooks
             native.CreateFunc = () => throw new InvalidOperationException("create fail");
             native.DestroyFunc = () => throw new InvalidOperationException("destroy fail");
-            native.AdapterInfoFunc = (AmdAdlNativePInvoke.AdlAdapterInfo[] info, ref int count) => throw new InvalidOperationException("adapter fail");
-            native.TemperatureFunc = (int idx, int tc, ref AmdAdlNativePInvoke.AdlTemperature temp) => throw new InvalidOperationException("temp fail");
-            native.ActivityFunc = (int idx, ref AmdAdlNativePInvoke.AdlPmActivity act) => throw new InvalidOperationException("activity fail");
-            native.MemoryInfoFunc = (int idx, ref AmdAdlNativePInvoke.AdlMemoryInfo mem) => throw new InvalidOperationException("mem fail");
-            native.PowerLimitFunc = (int idx, int def, ref AmdAdlNativePInvoke.AdlPowerLimitInfo pli) => throw new InvalidOperationException("power fail");
+            native.AdapterInfoFunc = (info, ref count) => throw new InvalidOperationException("adapter fail");
+            native.TemperatureFunc = (idx, tc, ref temp) => throw new InvalidOperationException("temp fail");
+            native.ActivityFunc = (idx, ref act) => throw new InvalidOperationException("activity fail");
+            native.MemoryInfoFunc = (idx, ref mem) => throw new InvalidOperationException("mem fail");
+            native.PowerLimitFunc = (idx, def, ref pli) => throw new InvalidOperationException("power fail");
 
             native.Create().Should().Be(-1);
             native.GetAdapterInfo(out _, out _).Should().Be(-1);
@@ -75,10 +76,10 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdGpuMonitor_FallbackWhenNativeCreateFails()
     {
-        var nativeMock = Substitute.For<IAmdAdlNative>();
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
         nativeMock.Create().Returns(-1);
 
-        using var monitor = new AmdGpuMonitor(nativeMock);
+        using AmdGpuMonitor monitor = new(nativeMock);
 
         monitor.IsAvailable.Should().BeFalse();
         monitor.GpuName.Should().BeEmpty();
@@ -93,7 +94,7 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdGpuMonitor_FallbackWhenAdapterInfoFails()
     {
-        var nativeMock = Substitute.For<IAmdAdlNative>();
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
         nativeMock.Create().Returns(0);
 
         nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
@@ -103,7 +104,7 @@ public class AmdGpuMonitorTests
             return -1;
         });
 
-        using var monitor = new AmdGpuMonitor(nativeMock);
+        using AmdGpuMonitor monitor = new(nativeMock);
 
         monitor.IsAvailable.Should().BeFalse();
         nativeMock.Received(1).Destroy();
@@ -112,7 +113,7 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdGpuMonitor_WithMockNative_ReturnsAllTelemetryMetrics()
     {
-        var nativeMock = Substitute.For<IAmdAdlNative>();
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
         nativeMock.Create().Returns(0);
 
         nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
@@ -149,7 +150,7 @@ public class AmdGpuMonitorTests
             return 0;
         });
 
-        using var monitor = new AmdGpuMonitor(nativeMock);
+        using AmdGpuMonitor monitor = new(nativeMock);
 
         monitor.IsAvailable.Should().BeTrue();
         monitor.GpuName.Should().Be("AMD Radeon RX 7900 XTX");
@@ -157,7 +158,7 @@ public class AmdGpuMonitorTests
         monitor.GetUsagePct().Should().Be(92.0f);
         monitor.GetClockMHz().Should().Be(2500.0f);
 
-        var (usedMb, totalMb) = monitor.GetVram();
+        (float usedMb, float totalMb) = monitor.GetVram();
         totalMb.Should().Be(24576.0f);
         usedMb.Should().Be(16384.0f);
 
@@ -168,19 +169,19 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdAdlNativePInvoke_Structs_CanBeInstantiated()
     {
-        var types = typeof(AmdGpuMonitor).Assembly.GetTypes()
+        IEnumerable<Type> types = typeof(AmdGpuMonitor).Assembly.GetTypes()
             .Where(t => t.FullName!.Contains("Adl") && t.IsValueType);
 
-        foreach (var t in types)
+        foreach (Type? t in types)
         {
-            var inst = Activator.CreateInstance(t);
+            object? inst = Activator.CreateInstance(t);
             inst.Should().NotBeNull();
         }
 
-        var alloc = typeof(AmdAdlNativePInvoke).GetMethod("ADL_Main_Memory_Alloc", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        MethodInfo? alloc = typeof(AmdAdlNativePInvoke).GetMethod("ADL_Main_Memory_Alloc", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
         if (alloc != null)
         {
-            var ptr = (IntPtr)alloc.Invoke(null, [64])!;
+            nint ptr = (IntPtr)alloc.Invoke(null, [64])!;
             ptr.Should().NotBe(IntPtr.Zero);
             System.Runtime.InteropServices.Marshal.FreeHGlobal(ptr);
         }
@@ -189,7 +190,7 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdGpuMonitor_Reset_Reinitializes()
     {
-        var nativeMock = Substitute.For<IAmdAdlNative>();
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
         nativeMock.Create().Returns(0);
         nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
         {
@@ -198,7 +199,7 @@ public class AmdGpuMonitorTests
             return 0;
         });
 
-        using var monitor = new AmdGpuMonitor(nativeMock);
+        using AmdGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeTrue();
 
         monitor.Reset();
@@ -210,7 +211,7 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdGpuMonitor_NativeSensorErrors_ReturnZeroMetrics()
     {
-        var nativeMock = Substitute.For<IAmdAdlNative>();
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
         nativeMock.Create().Returns(0);
         nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
         {
@@ -225,7 +226,7 @@ public class AmdGpuMonitorTests
         nativeMock.GetMemoryInfo(0, out Arg.Any<long>(), out Arg.Any<long>()).Returns(-1);
         nativeMock.GetPowerLimit(0, out Arg.Any<int>(), out Arg.Any<int>()).Returns(-1);
 
-        using var monitor = new AmdGpuMonitor(nativeMock);
+        using AmdGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeTrue();
 
         monitor.GetTempC().Should().Be(0f);
@@ -239,7 +240,7 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdGpuMonitor_Reset_WhenNativeThrows_HandlesGracefully()
     {
-        var nativeMock = Substitute.For<IAmdAdlNative>();
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
         nativeMock.Create().Returns(0);
         nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
         {
@@ -248,17 +249,17 @@ public class AmdGpuMonitorTests
             return 0;
         });
 
-        using var monitor = new AmdGpuMonitor(nativeMock);
+        using AmdGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeTrue();
 
         // Destroy throws during reset
         nativeMock.Destroy().Returns(_ => throw new InvalidOperationException("Destroy failure"));
-        var actReset = () => monitor.Reset();
+        Action actReset = monitor.Reset;
         actReset.Should().NotThrow();
 
         // Init throws during reset
         nativeMock.Create().Returns(_ => throw new InvalidOperationException("Init failure"));
-        var actReset2 = () => monitor.Reset();
+        Action actReset2 = monitor.Reset;
         actReset2.Should().NotThrow();
         monitor.IsAvailable.Should().BeFalse();
     }
@@ -266,10 +267,10 @@ public class AmdGpuMonitorTests
     [Fact]
     public void AmdGpuMonitor_Constructor_WhenInitThrows_HandlesGracefully()
     {
-        var nativeMock = Substitute.For<IAmdAdlNative>();
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
         nativeMock.Create().Returns(_ => throw new InvalidOperationException("Native create crashed"));
 
-        using var monitor = new AmdGpuMonitor(nativeMock);
+        using AmdGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeFalse();
     }
 }

@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Security.Principal;
 using System.Text;
 using LocalTelemetry.Core.Diagnostics;
 using Microsoft.Win32.SafeHandles;
@@ -44,7 +46,7 @@ public sealed class PawnIoDevice : IPawnIoTransport
     {
         EnableBackupPrivilege();
 
-        var handle = CreateFileOverride != null
+        SafeFileHandle handle = CreateFileOverride != null
             ? CreateFileOverride(DevicePath)
             : NativeMethods.CreateFile(
                 DevicePath,
@@ -68,21 +70,33 @@ public sealed class PawnIoDevice : IPawnIoTransport
 
     private static void EnableBackupPrivilege()
     {
-        if (PrivilegeEnabled) return;
+        if (PrivilegeEnabled)
+        {
+            return;
+        }
+
         try
         {
             if (ThrowInEnableBackupPrivilegeForTesting)
+            {
                 throw new InvalidOperationException("Simulated privilege failure");
-            var hProc = NativeMethods.GetCurrentProcess();
+            }
+
+            nint hProc = NativeMethods.GetCurrentProcess();
             if (!NativeMethods.OpenProcessToken(hProc,
-                    NativeMethods.TOKEN_QUERY | NativeMethods.TOKEN_ADJUST_PRIVILEGES, out var token))
+                    NativeMethods.TOKEN_QUERY | NativeMethods.TOKEN_ADJUST_PRIVILEGES, out SafeFileHandle? token))
+            {
                 return;
+            }
+
             using (token)
             {
-                if (!NativeMethods.LookupPrivilegeValue(null, "SeBackupPrivilege", out var luid))
+                if (!NativeMethods.LookupPrivilegeValue(null, "SeBackupPrivilege", out NativeMethods.Luid luid))
+                {
                     return;
+                }
 
-                var tp = new NativeMethods.TokenPrivileges
+                NativeMethods.TokenPrivileges tp = new()
                 {
                     PrivilegeCount = 1,
                     Privileges = new NativeMethods.LuidAndAttributes
@@ -108,14 +122,18 @@ public sealed class PawnIoDevice : IPawnIoTransport
     public bool LoadModule(byte[] blob)
     {
         if (_disposed || _handle is null || blob is null || blob.Length == 0)
+        {
             return false;
+        }
 
         bool ok = DeviceIoControlOverride != null
             ? DeviceIoControlOverride(_handle, IOCTL_PIO_LOAD_BINARY, blob, [])
             : NativeMethods.DeviceIoControl(_handle, IOCTL_PIO_LOAD_BINARY,
                 blob, (uint)blob.Length, null, 0, out _, IntPtr.Zero);
         if (!ok)
+        {
             Log.Error($"Failed to load PawnIO kernel module ({blob.Length} bytes, Win32 error {Marshal.GetLastWin32Error()})");
+        }
 
         return ok;
     }
@@ -128,7 +146,9 @@ public sealed class PawnIoDevice : IPawnIoTransport
     public ulong[] Execute(string name, ulong[]? input, int outLength)
     {
         if (_disposed || _handle is null)
+        {
             return [];
+        }
 
         int inCount = input?.Length ?? 0;
         int inBufSize = 32 + inCount * 8;
@@ -136,10 +156,15 @@ public sealed class PawnIoDevice : IPawnIoTransport
         byte[] nameBytes = Encoding.ASCII.GetBytes(name ?? "");
         int nameLen = Math.Min(nameBytes.Length, 31);
         Buffer.BlockCopy(nameBytes, 0, inBuffer, 0, nameLen);
-        if (nameLen < 32) inBuffer[nameLen] = 0;
+        if (nameLen < 32)
+        {
+            inBuffer[nameLen] = 0;
+        }
 
         if (input is not null)
+        {
             Buffer.BlockCopy(input, 0, inBuffer, 32, inCount * 8);
+        }
 
         int outBufSize = outLength * 8;
         byte[] outBuffer = ArrayPool<byte>.Shared.Rent(outBufSize);
@@ -168,7 +193,7 @@ public sealed class PawnIoDevice : IPawnIoTransport
                 return [];
             }
 
-            var result = new ulong[outLength];
+            ulong[] result = new ulong[outLength];
             Buffer.BlockCopy(outBuffer, 0, result, 0, outBufSize);
             return result;
         }
@@ -182,7 +207,11 @@ public sealed class PawnIoDevice : IPawnIoTransport
     /// <summary>Releases the PawnIo device handle.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
         _handle?.Dispose();
         _handle = null;
@@ -193,8 +222,8 @@ public sealed class PawnIoDevice : IPawnIoTransport
     /// <returns>The raw resource bytes or null if not found.</returns>
     public static byte[]? LoadResourceBytes(string resourceName)
     {
-        var asm = typeof(PawnIoDevice).Assembly;
-        var fullName = asm.GetManifestResourceNames()
+        Assembly asm = typeof(PawnIoDevice).Assembly;
+        string? fullName = asm.GetManifestResourceNames()
             .FirstOrDefault(n => n.EndsWith("." + resourceName, StringComparison.OrdinalIgnoreCase)
                               || n.Equals(resourceName, StringComparison.OrdinalIgnoreCase));
 
@@ -204,8 +233,11 @@ public sealed class PawnIoDevice : IPawnIoTransport
             return null;
         }
 
-        using var stream = asm.GetManifestResourceStream(fullName);
-        if (stream is null) return null;
+        using Stream? stream = asm.GetManifestResourceStream(fullName);
+        if (stream is null)
+        {
+            return null;
+        }
 
         byte[] blob = new byte[stream.Length];
         stream.ReadExactly(blob, 0, (int)stream.Length);
@@ -239,13 +271,12 @@ public sealed class PawnIoDevice : IPawnIoTransport
     private static Uri GetDefaultInstallerUri()
     {
         string? customUrl = Environment.GetEnvironmentVariable("PAWNIO_INSTALLER_URL");
-        if (!string.IsNullOrWhiteSpace(customUrl) && Uri.TryCreate(customUrl, UriKind.Absolute, out var customUri))
-            return customUri;
-
-        return new UriBuilder(Uri.UriSchemeHttps, "github.com")
-        {
-            Path = "namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe"
-        }.Uri;
+        return !string.IsNullOrWhiteSpace(customUrl) && Uri.TryCreate(customUrl, UriKind.Absolute, out Uri? customUri)
+            ? customUri
+            : new UriBuilder(Uri.UriSchemeHttps, "github.com")
+            {
+                Path = "namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe"
+            }.Uri;
     }
 
     private static byte[] DownloadInstallerBytes()
@@ -255,7 +286,7 @@ public sealed class PawnIoDevice : IPawnIoTransport
             return InstallerDownloader();
         }
 
-        using var client = HttpClientFactory is not null ? HttpClientFactory() : new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        using HttpClient client = HttpClientFactory is not null ? HttpClientFactory() : new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         return client.GetByteArrayAsync(GetDefaultInstallerUri()).GetAwaiter().GetResult();
     }
 
@@ -283,15 +314,17 @@ public sealed class PawnIoDevice : IPawnIoTransport
     public static bool TryInstall()
     {
         if (ProcessRunner is null && !CanRunElevatedOperation())
+        {
             return false;
+        }
 
         CleanupStaleInstall();
 
         try
         {
-            var (installerPath, isTemporaryFile) = ResolveInstallerPath();
+            (string? installerPath, bool isTemporaryFile) = ResolveInstallerPath();
 
-            var psi = new ProcessStartInfo(installerPath, "-install -silent")
+            ProcessStartInfo psi = new(installerPath, "-install -silent")
             {
                 UseShellExecute = true,
                 Verb = "runas",
@@ -309,7 +342,9 @@ public sealed class PawnIoDevice : IPawnIoTransport
             Log.Info($"PawnIO installer completed with exit code {exitCode}");
 
             if (exitCode == 0)
+            {
                 return true;
+            }
 
             if (exitCode == 183)
             {
@@ -329,9 +364,11 @@ public sealed class PawnIoDevice : IPawnIoTransport
     private static bool IsProcessElevated()
     {
         if (ElevationChecker is not null)
+        {
             return ElevationChecker();
+        }
 
-        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        using WindowsIdentity identity = System.Security.Principal.WindowsIdentity.GetCurrent();
         return new System.Security.Principal.WindowsPrincipal(identity)
             .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
     }
@@ -354,13 +391,21 @@ public sealed class PawnIoDevice : IPawnIoTransport
     private static int RunInstaller(ProcessStartInfo psi)
     {
         if (ProcessRunner is not null)
+        {
             return ProcessRunner(psi) ?? -1;
+        }
 
         if (!CanRunElevatedOperation())
+        {
             return -1;
+        }
 
-        using var proc = ProcessLauncher is not null ? ProcessLauncher(psi) : Process.Start(psi);
-        if (proc is null) return -1;
+        using Process? proc = ProcessLauncher is not null ? ProcessLauncher(psi) : Process.Start(psi);
+        if (proc is null)
+        {
+            return -1;
+        }
+
         proc.WaitForExit(90000);
         return proc.ExitCode;
     }
@@ -378,7 +423,9 @@ public sealed class PawnIoDevice : IPawnIoTransport
         }
 
         if (ProcessRunner is null && !CanRunElevatedOperation())
+        {
             return;
+        }
 
         try { RunSc("stop PawnIO"); } catch (Exception ex) { Log.Error(ex, "Stop service cleanup failed"); }
         try { RunSc("delete PawnIO"); } catch (Exception ex) { Log.Error(ex, "Delete service cleanup failed"); }
@@ -387,17 +434,19 @@ public sealed class PawnIoDevice : IPawnIoTransport
         try { Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO", false); } catch (Exception ex) { Log.Error(ex, "Remove WOW uninstall key failed"); }
 
         string programFilesPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PawnIO");
-        try { if (Directory.Exists(programFilesPath)) Directory.Delete(programFilesPath, true); } catch (Exception ex) { Log.Error(ex, "Delete Program Files cleanup failed"); }
+        try { if (Directory.Exists(programFilesPath)) { Directory.Delete(programFilesPath, true); } } catch (Exception ex) { Log.Error(ex, "Delete Program Files cleanup failed"); }
 
         DeletePawnIoTempFiles();
     }
 
     internal static void DeletePawnIoTempFiles()
     {
-        var tempDirs = new List<string> { Path.GetTempPath() };
+        List<string> tempDirs = [Path.GetTempPath()];
         string winTemp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp");
         if (!tempDirs.Contains(winTemp, StringComparer.OrdinalIgnoreCase))
+        {
             tempDirs.Add(winTemp);
+        }
 
         foreach (string dir in tempDirs.Where(Directory.Exists))
         {
@@ -428,7 +477,7 @@ public sealed class PawnIoDevice : IPawnIoTransport
     private static void RunSc(string args)
     {
         string scPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sc.exe");
-        var psi = new ProcessStartInfo(scPath, args)
+        ProcessStartInfo psi = new(scPath, args)
         {
             UseShellExecute = true,
             Verb = "runas",
@@ -442,11 +491,12 @@ public sealed class PawnIoDevice : IPawnIoTransport
         }
 
         if (!CanRunElevatedOperation())
+        {
             return;
+        }
 
-        using var proc = ProcessLauncher is not null ? ProcessLauncher(psi) : Process.Start(psi);
-        if (proc is not null)
-            proc.WaitForExit(5000);
+        using Process? proc = ProcessLauncher is not null ? ProcessLauncher(psi) : Process.Start(psi);
+        proc?.WaitForExit(5000);
     }
 
     /// <summary>Starts the PawnIO Windows driver service via <c>sc start</c>.</summary>
@@ -456,10 +506,12 @@ public sealed class PawnIoDevice : IPawnIoTransport
         try
         {
             if (ThrowInStartDriverServiceForTesting)
+            {
                 throw new InvalidOperationException("Simulated sc error");
+            }
 
             string scPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sc.exe");
-            var psi = new ProcessStartInfo(scPath, "start PawnIO")
+            ProcessStartInfo psi = new(scPath, "start PawnIO")
             {
                 UseShellExecute = true,
                 Verb = "runas",
@@ -469,17 +521,19 @@ public sealed class PawnIoDevice : IPawnIoTransport
             if (ProcessRunner is not null)
             {
                 int exitCode = ProcessRunner(psi) ?? -1;
-                return exitCode == 0 || exitCode == 1056;
+                return exitCode is 0 or 1056;
             }
 
             if (!CanRunElevatedOperation())
+            {
                 return false;
+            }
 
-            using var proc = ProcessLauncher is not null ? ProcessLauncher(psi) : Process.Start(psi);
+            using Process? proc = ProcessLauncher is not null ? ProcessLauncher(psi) : Process.Start(psi);
             if (proc is not null)
             {
                 proc.WaitForExit(10000);
-                return proc.ExitCode == 0 || proc.ExitCode == 1056;
+                return proc.ExitCode is 0 or 1056;
             }
         }
         catch (Exception ex) { Log.Error(ex, "RunSc failed"); }

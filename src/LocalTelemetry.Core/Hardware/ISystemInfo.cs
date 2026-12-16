@@ -99,3 +99,4 @@ public interface ISystemInfo
 
     string GetSystemOemColor();
 }
+

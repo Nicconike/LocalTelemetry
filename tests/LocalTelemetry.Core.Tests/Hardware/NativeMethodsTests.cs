@@ -12,8 +12,8 @@ public class NativeMethodsTests
     [Fact]
     public void NativeMethods_SetupApiGuids_AreValid()
     {
-        var displayGuid = (Guid)NativeMethodsType.GetField("GUID_DISPLAY", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
-        var netGuid = (Guid)NativeMethodsType.GetField("GUID_NET", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        Guid displayGuid = (Guid)NativeMethodsType.GetField("GUID_DISPLAY", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        Guid netGuid = (Guid)NativeMethodsType.GetField("GUID_NET", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
 
         displayGuid.Should().NotBe(Guid.Empty);
         netGuid.Should().NotBe(Guid.Empty);

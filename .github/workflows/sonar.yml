@@ -9,7 +9,7 @@ on:
             - ".github/release/**"
             - "Directory.Build.props"
             - "global.json"
-            - "LocalTelemetry.sln"
+            - "LocalTelemetry.slnx"
             - ".github/workflows/sonar.yml"
     pull_request:
         types: [opened, synchronize, reopened]
@@ -19,7 +19,7 @@ on:
             - ".github/release/**"
             - "Directory.Build.props"
             - "global.json"
-            - "LocalTelemetry.sln"
+            - "LocalTelemetry.slnx"
             - ".github/workflows/sonar.yml"
 
 permissions:

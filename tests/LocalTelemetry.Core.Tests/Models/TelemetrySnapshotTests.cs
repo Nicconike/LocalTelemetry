@@ -9,8 +9,8 @@ public class TelemetrySnapshotTests
     [Fact]
     public void TelemetrySnapshot_Properties_ReturnValues()
     {
-        var now = DateTime.UtcNow;
-        var disk = new DiskSnapshot
+        DateTime now = DateTime.UtcNow;
+        DiskSnapshot disk = new()
         {
             Id = "disk0",
             Label = "DISK0",
@@ -19,7 +19,7 @@ public class TelemetrySnapshotTests
             WriteMBps = 50f
         };
 
-        var snapshot = new TelemetrySnapshot
+        TelemetrySnapshot snapshot = new()
         {
             CpuUsagePct = 50f,
             CpuTempPackageC = 60f,
@@ -76,7 +76,7 @@ public class TelemetrySnapshotTests
         snapshot.BatteryChargeRateW.Should().Be(45f);
         snapshot.Timestamp.Should().Be(now);
 
-        var emptyDisk = new DiskSnapshot();
+        DiskSnapshot emptyDisk = new();
         emptyDisk.Id.Should().BeEmpty();
         emptyDisk.Label.Should().BeEmpty();
         emptyDisk.BusType.Should().BeEmpty();

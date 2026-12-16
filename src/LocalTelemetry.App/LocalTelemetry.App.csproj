@@ -10,7 +10,7 @@
         <PlatformTarget>x64</PlatformTarget>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <ApplicationManifest>app.manifest</ApplicationManifest>
-        <NoWarn>$(NoWarn);WFO0003</NoWarn>
+        <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
         <AssemblyName>LocalTelemetry</AssemblyName>
         <RootNamespace>LocalTelemetry.App</RootNamespace>
         <ApplicationIcon>app.ico</ApplicationIcon>
@@ -63,15 +63,15 @@
     </ItemGroup>
     <!-- Copy notifier to output directory and publish directory -->
     <Target Name="CopyNotifier" AfterTargets="Build;Publish">
+        <PropertyGroup>
+            <_NotifierOutDir Condition="Exists('..\LocalTelemetry.Notifier\bin\$(Platform)\$(Configuration)\$(TargetFramework)\win-x64\LocalTelemetry.Notifier.exe')">..\LocalTelemetry.Notifier\bin\$(Platform)\$(Configuration)\$(TargetFramework)\win-x64\</_NotifierOutDir>
+            <_NotifierOutDir Condition="'$(_NotifierOutDir)' == ''">..\LocalTelemetry.Notifier\bin\$(Configuration)\$(TargetFramework)\win-x64\</_NotifierOutDir>
+        </PropertyGroup>
         <ItemGroup>
-            <NotifierFiles
-                Include="..\LocalTelemetry.Notifier\bin\$(Configuration)\$(TargetFramework)\win-x64\LocalTelemetry.Notifier.exe" />
-            <NotifierFiles
-                Include="..\LocalTelemetry.Notifier\bin\$(Configuration)\$(TargetFramework)\win-x64\LocalTelemetry.Notifier.dll" />
-            <NotifierFiles
-                Include="..\LocalTelemetry.Notifier\bin\$(Configuration)\$(TargetFramework)\win-x64\LocalTelemetry.Notifier.runtimeconfig.json" />
-            <NotifierFiles
-                Include="..\LocalTelemetry.Notifier\bin\$(Configuration)\$(TargetFramework)\win-x64\LocalTelemetry.Notifier.deps.json" />
+            <NotifierFiles Include="$(_NotifierOutDir)LocalTelemetry.Notifier.exe" />
+            <NotifierFiles Include="$(_NotifierOutDir)LocalTelemetry.Notifier.dll" />
+            <NotifierFiles Include="$(_NotifierOutDir)LocalTelemetry.Notifier.runtimeconfig.json" />
+            <NotifierFiles Include="$(_NotifierOutDir)LocalTelemetry.Notifier.deps.json" />
         </ItemGroup>
         <Copy SourceFiles="@(NotifierFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
         <Copy Condition="'$(PublishDir)' != ''" SourceFiles="@(NotifierFiles)"

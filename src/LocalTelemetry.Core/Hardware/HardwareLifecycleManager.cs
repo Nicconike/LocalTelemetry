@@ -167,7 +167,11 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
 
     private void OnGlobalSessionLockStateChanged(bool isLocked)
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         SessionLockStateChanged?.Invoke(isLocked);
     }
 
@@ -217,12 +221,15 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
 
     private void TriggerNetworkChange()
     {
-        if (_isSuspended) return;
+        if (_isSuspended)
+        {
+            return;
+        }
 
         bool fireImmediate = false;
         lock (_lock)
         {
-            var now = DateTime.UtcNow;
+            DateTime now = DateTime.UtcNow;
             if ((now - _lastNetworkEvent).TotalMilliseconds >= NetworkDebounceMs)
             {
                 _lastNetworkEvent = now;
@@ -250,7 +257,11 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
 
     private void FireNetworkTopologyChanged()
     {
-        if (_isSuspended || _disposed) return;
+        if (_isSuspended || _disposed)
+        {
+            return;
+        }
+
         try
         {
             Log.Debug("Network topology or availability changed; notifying network monitor");
@@ -265,12 +276,19 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
     /// <inheritdoc />
     public void NotifyDisplayChanged()
     {
-        if (_isSuspended) return;
+        if (_isSuspended)
+        {
+            return;
+        }
 
         lock (_lock)
         {
-            var now = DateTime.UtcNow;
-            if ((now - _lastDisplayEvent).TotalMilliseconds < DebounceMs) return;
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastDisplayEvent).TotalMilliseconds < DebounceMs)
+            {
+                return;
+            }
+
             _lastDisplayEvent = now;
 
             // Filter out transient events (e.g. dynamic refresh rate or Optimus mux toggles)
@@ -303,12 +321,19 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
     /// <inheritdoc />
     public void NotifyDevicePnPChanged()
     {
-        if (_isSuspended) return;
+        if (_isSuspended)
+        {
+            return;
+        }
 
         lock (_lock)
         {
-            var now = DateTime.UtcNow;
-            if ((now - _lastDeviceEvent).TotalMilliseconds < DebounceMs) return;
+            DateTime now = DateTime.UtcNow;
+            if ((now - _lastDeviceEvent).TotalMilliseconds < DebounceMs)
+            {
+                return;
+            }
+
             _lastDeviceEvent = now;
         }
 
@@ -328,7 +353,11 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
     {
         lock (_lock)
         {
-            if (_disposed) return;
+            if (_disposed)
+            {
+                return;
+            }
+
             _disposed = true;
             GlobalSessionLockStateChanged -= OnGlobalSessionLockStateChanged;
             _networkTrailingTimer?.Dispose();

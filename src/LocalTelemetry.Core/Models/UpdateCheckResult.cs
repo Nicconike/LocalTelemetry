@@ -29,3 +29,4 @@ public sealed record UpdateCheckResult
     /// <summary>Error message if the update check failed, or null on success.</summary>
     public string? ErrorMessage { get; init; }
 }
+

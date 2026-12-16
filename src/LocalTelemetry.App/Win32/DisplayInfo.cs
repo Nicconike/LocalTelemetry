@@ -34,15 +34,7 @@ public sealed record DisplayInfo
     public IntPtr TaskbarHwnd { get; set; } = IntPtr.Zero;
 
     /// <summary>Whether a valid taskbar window was discovered for this display.</summary>
-    public bool HasTaskbar
-    {
-        get
-        {
-            if (TaskbarHwnd == IntPtr.Zero) return false;
-            if (SkipIsWindowCheckForTesting) return true;
-            return NativeMethods.IsWindow(TaskbarHwnd);
-        }
-    }
+    public bool HasTaskbar => TaskbarHwnd != IntPtr.Zero && (SkipIsWindowCheckForTesting || NativeMethods.IsWindow(TaskbarHwnd));
 
     internal static bool SkipIsWindowCheckForTesting { get; set; }
 
@@ -56,28 +48,30 @@ public sealed record DisplayInfo
     public static List<DisplayInfo> EnumerateDisplays()
     {
         if (EnumerateDisplaysOverride is not null)
+        {
             return EnumerateDisplaysOverride();
+        }
 
-        var result = new List<DisplayInfo>();
+        List<DisplayInfo> result = [];
         try
         {
-            var screens = Screen.AllScreens;
+            Screen[]? screens = Screen.AllScreens;
             if (screens is null || screens.Length == 0)
             {
                 return result;
             }
 
             IntPtr primaryTray = TaskbarEmbedder.FindExplorerTrayWnd();
-            var secondaryTrays = TaskbarEmbedder.FindExplorerSecondaryTrayWnds();
+            List<nint> secondaryTrays = TaskbarEmbedder.FindExplorerSecondaryTrayWnds();
 
             // Match secondary tray HWNDs to screen bounds
-            var secondaryTrayMap = new Dictionary<Screen, IntPtr>();
-            foreach (var secHwnd in secondaryTrays)
+            Dictionary<Screen, nint> secondaryTrayMap = [];
+            foreach (nint secHwnd in secondaryTrays)
             {
-                if (NativeMethods.GetWindowRect(secHwnd, out var rect))
+                if (NativeMethods.GetWindowRect(secHwnd, out NativeMethods.Rect rect))
                 {
-                    var r = new Rectangle(rect.Left, rect.Top, rect.Width, rect.Height);
-                    var matchedScreen = screens.FirstOrDefault(s => !s.Primary && s.Bounds.IntersectsWith(r));
+                    Rectangle r = new(rect.Left, rect.Top, rect.Width, rect.Height);
+                    Screen? matchedScreen = screens.FirstOrDefault(s => !s.Primary && s.Bounds.IntersectsWith(r));
                     if (matchedScreen is not null && !secondaryTrayMap.ContainsKey(matchedScreen))
                     {
                         secondaryTrayMap[matchedScreen] = secHwnd;
@@ -86,7 +80,7 @@ public sealed record DisplayInfo
             }
 
             // Primary screen is index 0
-            var primaryScreen = screens.FirstOrDefault(s => s.Primary) ?? screens[0];
+            Screen primaryScreen = screens.FirstOrDefault(s => s.Primary) ?? screens[0];
             result.Add(new DisplayInfo
             {
                 Id = "primary",
@@ -101,10 +95,10 @@ public sealed record DisplayInfo
 
             // Secondary screens
             int secIdx = 1;
-            foreach (var screen in screens.Where(s => s != primaryScreen))
+            foreach (Screen? screen in screens.Where(s => s != primaryScreen))
             {
                 int displayNum = secIdx + 1;
-                secondaryTrayMap.TryGetValue(screen, out var trayHwnd);
+                secondaryTrayMap.TryGetValue(screen, out nint trayHwnd);
 
                 result.Add(new DisplayInfo
                 {

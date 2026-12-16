@@ -1,3 +1,4 @@
+using System.Reflection;
 using FluentAssertions;
 using LocalTelemetry.Core.Hardware;
 using NSubstitute;
@@ -19,7 +20,7 @@ public sealed class HardwareInventoryTests : IDisposable
 
     public void Dispose()
     {
-        try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        try { if (Directory.Exists(_tempDir)) { Directory.Delete(_tempDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
     }
 
     private static ISystemInfo CreateMockSysInfo(
@@ -27,7 +28,7 @@ public sealed class HardwareInventoryTests : IDisposable
         string gpu = "NVIDIA GeForce RTX 2060",
         int diskCount = 2)
     {
-        var mock = Substitute.For<ISystemInfo>();
+        ISystemInfo mock = Substitute.For<ISystemInfo>();
         mock.GetSystemModel().Returns("GL65 Leopard 10SEK");
         mock.GetOsDisplayVersion().Returns("Windows 11 Home 25H2 (build 26200)");
         mock.GetSystemTypeLabel().Returns("Laptop");
@@ -46,7 +47,7 @@ public sealed class HardwareInventoryTests : IDisposable
 
         mock.GetGpus().Returns([(Name: gpu, Vendor: "NVIDIA", IsDedicated: true, VramBytes: 6442450944, DriverVersion: "550.00")]);
 
-        var disks = new List<DiskInfo>();
+        List<DiskInfo> disks = [];
         if (diskCount >= 1)
         {
             disks.Add(new DiskInfo
@@ -92,9 +93,9 @@ public sealed class HardwareInventoryTests : IDisposable
     [Fact]
     public void LogHardwareConfiguration_FirstRun_CreatesStateFileAndUses1BasedDrives()
     {
-        var sysInfo = CreateMockSysInfo();
+        ISystemInfo sysInfo = CreateMockSysInfo();
 
-        var state = HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
+        HardwareState state = HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
 
         state.Should().NotBeNull();
         File.Exists(_stateFilePath).Should().BeTrue();
@@ -116,14 +117,14 @@ public sealed class HardwareInventoryTests : IDisposable
     [Fact]
     public void LogHardwareConfiguration_SubsequentRun_UnchangedHardware_KeepsSameFingerprint()
     {
-        var sysInfo = CreateMockSysInfo();
+        ISystemInfo sysInfo = CreateMockSysInfo();
 
         // First run
-        var state1 = HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
+        HardwareState state1 = HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
         DateTime firstDetected = state1.LastDetectedUtc;
 
         // Second run with identical hardware
-        var state2 = HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
+        HardwareState state2 = HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
 
         state2.Fingerprint.Should().Be(state1.Fingerprint);
         state2.LastDetectedUtc.Should().BeOnOrAfter(firstDetected);
@@ -132,12 +133,12 @@ public sealed class HardwareInventoryTests : IDisposable
     [Fact]
     public void LogHardwareConfiguration_HardwareChanged_GeneratesNewFingerprintAndUpdatesState()
     {
-        var sysInfoInitial = CreateMockSysInfo(cpu: "Intel Core i7-10750H");
-        var state1 = HardwareInventory.LogHardwareConfiguration(sysInfoInitial, _stateFilePath);
+        ISystemInfo sysInfoInitial = CreateMockSysInfo(cpu: "Intel Core i7-10750H");
+        HardwareState state1 = HardwareInventory.LogHardwareConfiguration(sysInfoInitial, _stateFilePath);
 
         // Simulate hardware upgrade (e.g. replaced CPU)
-        var sysInfoUpgraded = CreateMockSysInfo(cpu: "Intel Core i9-10900K");
-        var state2 = HardwareInventory.LogHardwareConfiguration(sysInfoUpgraded, _stateFilePath);
+        ISystemInfo sysInfoUpgraded = CreateMockSysInfo(cpu: "Intel Core i9-10900K");
+        HardwareState state2 = HardwareInventory.LogHardwareConfiguration(sysInfoUpgraded, _stateFilePath);
 
         state2.Fingerprint.Should().NotBe(state1.Fingerprint);
         state2.Processor.Should().Contain("Intel Core i9-10900K");
@@ -147,20 +148,20 @@ public sealed class HardwareInventoryTests : IDisposable
     public void LogHardwareConfiguration_DiscreteGpuAsleep_PreservesDiscreteGpuFromPreviousState()
     {
         // First run: laptop with both Intel integrated and NVIDIA dedicated GPUs detected
-        var sysInfo1 = CreateMockSysInfo();
+        ISystemInfo sysInfo1 = CreateMockSysInfo();
         sysInfo1.GetGpus().Returns([
             (Name: "Intel(R) UHD Graphics", Vendor: "Intel", IsDedicated: false, VramBytes: null, DriverVersion: "32.0.101.7088"),
             (Name: "NVIDIA GeForce RTX 2060", Vendor: "NVIDIA", IsDedicated: true, VramBytes: 6442450944, DriverVersion: "550.00")
         ]);
-        var state1 = HardwareInventory.LogHardwareConfiguration(sysInfo1, _stateFilePath);
+        HardwareState state1 = HardwareInventory.LogHardwareConfiguration(sysInfo1, _stateFilePath);
         state1.Graphics.Should().HaveCount(2);
 
         // Second run: NVIDIA dGPU enters D3cold sleep, only Intel UHD returned by active enumeration
-        var sysInfo2 = CreateMockSysInfo();
+        ISystemInfo sysInfo2 = CreateMockSysInfo();
         sysInfo2.GetGpus().Returns([
             (Name: "Intel(R) UHD Graphics", Vendor: "Intel", IsDedicated: false, VramBytes: null, DriverVersion: "32.0.101.7088")
         ]);
-        var state2 = HardwareInventory.LogHardwareConfiguration(sysInfo2, _stateFilePath);
+        HardwareState state2 = HardwareInventory.LogHardwareConfiguration(sysInfo2, _stateFilePath);
 
         // Fingerprint must stay identical and dedicated GPU must be preserved
         state2.Fingerprint.Should().Be(state1.Fingerprint);
@@ -171,14 +172,14 @@ public sealed class HardwareInventoryTests : IDisposable
     [Fact]
     public void LogHardwareConfiguration_BatteryFullChargedCapacityChanged_KeepsSameFingerprint()
     {
-        var sysInfo1 = CreateMockSysInfo();
+        ISystemInfo sysInfo1 = CreateMockSysInfo();
         sysInfo1.GetBatteryFullChargedCapacity().Returns("48500 mWh");
-        var state1 = HardwareInventory.LogHardwareConfiguration(sysInfo1, _stateFilePath);
+        HardwareState state1 = HardwareInventory.LogHardwareConfiguration(sysInfo1, _stateFilePath);
 
         // Simulate battery wear recalibration (+50 mWh shift in full charge capacity)
-        var sysInfo2 = CreateMockSysInfo();
+        ISystemInfo sysInfo2 = CreateMockSysInfo();
         sysInfo2.GetBatteryFullChargedCapacity().Returns("48550 mWh");
-        var state2 = HardwareInventory.LogHardwareConfiguration(sysInfo2, _stateFilePath);
+        HardwareState state2 = HardwareInventory.LogHardwareConfiguration(sysInfo2, _stateFilePath);
 
         state2.Fingerprint.Should().Be(state1.Fingerprint);
         state2.Battery.Should().Contain("full charge 48550 mWh");
@@ -187,9 +188,9 @@ public sealed class HardwareInventoryTests : IDisposable
     [Fact]
     public void LogHardwareConfiguration_NullOrEmptyPath_DoesNotThrow()
     {
-        var sysInfo = CreateMockSysInfo();
+        ISystemInfo sysInfo = CreateMockSysInfo();
 
-        var act = () => HardwareInventory.LogHardwareConfiguration(sysInfo, stateFilePath: string.Empty);
+        Func<HardwareState> act = () => HardwareInventory.LogHardwareConfiguration(sysInfo, stateFilePath: string.Empty);
 
         act.Should().NotThrow();
     }
@@ -197,9 +198,9 @@ public sealed class HardwareInventoryTests : IDisposable
     [Fact]
     public void LogHardwareConfiguration_DesktopWithoutBattery_SetsNoneBatteryLine()
     {
-        var sysInfo = CreateMockSysInfo();
+        ISystemInfo sysInfo = CreateMockSysInfo();
         sysInfo.HasBattery().Returns(false);
-        var state = HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
+        HardwareState state = HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
         state.Battery.Should().Be("None (AC Mains / Desktop)");
     }
 
@@ -207,24 +208,24 @@ public sealed class HardwareInventoryTests : IDisposable
     public void LogHardwareConfiguration_CorruptStateFile_RecoversGracefully()
     {
         File.WriteAllText(_stateFilePath, "{ invalid json content");
-        var sysInfo = CreateMockSysInfo();
-        var act = () => HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
+        ISystemInfo sysInfo = CreateMockSysInfo();
+        Func<HardwareState> act = () => HardwareInventory.LogHardwareConfiguration(sysInfo, _stateFilePath);
         act.Should().NotThrow();
     }
 
     [Fact]
     public void LogHardwareConfiguration_SaveStateError_CatchesException()
     {
-        var sysInfo = CreateMockSysInfo();
+        ISystemInfo sysInfo = CreateMockSysInfo();
         string invalidPath = "Z:\\NonExistent_Invalid_Dir_123\\state.json";
-        var act = () => HardwareInventory.LogHardwareConfiguration(sysInfo, invalidPath);
+        Func<HardwareState> act = () => HardwareInventory.LogHardwareConfiguration(sysInfo, invalidPath);
         act.Should().NotThrow();
     }
 
     [Fact]
     public void HardwareInventory_LogChangedHardware_LogsAllDifferentFields()
     {
-        var prev = new HardwareState
+        HardwareState prev = new()
         {
             SystemModel = "Model A",
             OsVersion = "Win 10",
@@ -236,7 +237,7 @@ public sealed class HardwareInventoryTests : IDisposable
             Memory = "16 GB",
             Battery = "Battery A"
         };
-        var curr = new HardwareState
+        HardwareState curr = new()
         {
             SystemModel = "Model B",
             OsVersion = "Win 11",
@@ -249,12 +250,12 @@ public sealed class HardwareInventoryTests : IDisposable
             Battery = "Battery B"
         };
 
-        var method = typeof(HardwareInventory).GetMethod(
+        MethodInfo? method = typeof(HardwareInventory).GetMethod(
             "LogHardwareDelta",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
         method.Should().NotBeNull();
 
-        var act = () => method.Invoke(null, [prev, curr, "NVMe", 2]);
+        Func<object?> act = () => method.Invoke(null, [prev, curr, "NVMe", 2]);
         act.Should().NotThrow();
     }
 }

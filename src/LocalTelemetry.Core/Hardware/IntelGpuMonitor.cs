@@ -42,27 +42,41 @@ public sealed partial class IntelGpuMonitor : IDisposable
     private void Init()
     {
         int ret = _native.Init(out _apiHandle);
-        if (ret != CtlResultSuccess || _apiHandle == IntPtr.Zero) return;
+        if (ret != CtlResultSuccess || _apiHandle == IntPtr.Zero)
+        {
+            return;
+        }
 
-        ret = _native.EnumerateDevices(_apiHandle, out var devices);
-        if (ret != CtlResultSuccess || devices.Length == 0) return;
+        ret = _native.EnumerateDevices(_apiHandle, out nint[]? devices);
+        if (ret != CtlResultSuccess || devices.Length == 0)
+        {
+            return;
+        }
 
         _deviceHandle = devices[0];
 
-        if (_native.GetDeviceName(_deviceHandle, out var name) == CtlResultSuccess)
+        if (_native.GetDeviceName(_deviceHandle, out string? name) == CtlResultSuccess)
+        {
             GpuName = name ?? string.Empty;
+        }
 
         // Temperature
-        if (_native.GetTempSensor(_deviceHandle, out var tempH) == CtlResultSuccess)
+        if (_native.GetTempSensor(_deviceHandle, out nint tempH) == CtlResultSuccess)
+        {
             _tempHandle = tempH;
+        }
 
         // Frequency
-        if (_native.GetFreqDomain(_deviceHandle, out var freqH) == CtlResultSuccess)
+        if (_native.GetFreqDomain(_deviceHandle, out nint freqH) == CtlResultSuccess)
+        {
             _freqHandle = freqH;
+        }
 
         // Memory
-        if (_native.GetMemModule(_deviceHandle, out var memH) == CtlResultSuccess)
+        if (_native.GetMemModule(_deviceHandle, out nint memH) == CtlResultSuccess)
+        {
             _memHandle = memH;
+        }
 
         IsAvailable = true;
     }
@@ -71,7 +85,11 @@ public sealed partial class IntelGpuMonitor : IDisposable
     /// <returns>Temperature in °C or 0 if unavailable.</returns>
     public float GetTempC()
     {
-        if (!IsAvailable || _tempHandle == IntPtr.Zero) return 0;
+        if (!IsAvailable || _tempHandle == IntPtr.Zero)
+        {
+            return 0;
+        }
+
         int ret = _native.GetTempC(_tempHandle, out double t);
         return ret == CtlResultSuccess ? (float)t : 0;
     }
@@ -80,7 +98,11 @@ public sealed partial class IntelGpuMonitor : IDisposable
     /// <returns>Core clock in MHz or 0 if unavailable.</returns>
     public float GetClockMHz()
     {
-        if (!IsAvailable || _freqHandle == IntPtr.Zero) return 0;
+        if (!IsAvailable || _freqHandle == IntPtr.Zero)
+        {
+            return 0;
+        }
+
         int ret = _native.GetClockMHz(_freqHandle, out double clock);
         return ret == CtlResultSuccess ? (float)clock : 0;
     }
@@ -89,9 +111,17 @@ public sealed partial class IntelGpuMonitor : IDisposable
     /// <returns>A tuple of (usedMb, totalMb) or (0, 0) if unavailable.</returns>
     public (float usedMb, float totalMb) GetVram()
     {
-        if (!IsAvailable || _memHandle == IntPtr.Zero) return (0, 0);
+        if (!IsAvailable || _memHandle == IntPtr.Zero)
+        {
+            return (0, 0);
+        }
+
         int ret = _native.GetVram(_memHandle, out ulong totalBytes, out ulong freeBytes);
-        if (ret != CtlResultSuccess || totalBytes == 0 || freeBytes > totalBytes) return (0, 0);
+        if (ret != CtlResultSuccess || totalBytes == 0 || freeBytes > totalBytes)
+        {
+            return (0, 0);
+        }
+
         float totalMb = (float)(totalBytes / (1024.0 * 1024.0));
         float usedMb = (float)((totalBytes - freeBytes) / (1024.0 * 1024.0));
         return (usedMb, totalMb);
@@ -128,7 +158,9 @@ public sealed partial class IntelGpuMonitor : IDisposable
         {
             Init();
             if (IsAvailable)
+            {
                 Log.Debug("Intel GPU monitor successfully re-initialized after reset");
+            }
         }
         catch (Exception ex)
         {
@@ -209,7 +241,7 @@ internal sealed class IntelGpuNativePInvoke : IIntelGpuNative
         apiHandle = IntPtr.Zero;
         try
         {
-            var initArgs = default(CtlInitArgs);
+            CtlInitArgs initArgs = default;
             initArgs.Size = (uint)Marshal.SizeOf<CtlInitArgs>();
             initArgs.Version = 0;
             initArgs.AppVersion = 1 << 16;
@@ -260,10 +292,14 @@ internal sealed class IntelGpuNativePInvoke : IIntelGpuNative
         gpuName = string.Empty;
         try
         {
-            var props = default(CtlDeviceAdapterProperties);
+            CtlDeviceAdapterProperties props = default;
             props.Size = (uint)Marshal.SizeOf<CtlDeviceAdapterProperties>();
             int ret = GetDevicePropertiesFunc(deviceHandle, ref props);
-            if (ret == CtlResultSuccess) gpuName = props.name ?? string.Empty;
+            if (ret == CtlResultSuccess)
+            {
+                gpuName = props.name ?? string.Empty;
+            }
+
             return ret;
         }
         catch (Exception ex)
@@ -282,9 +318,13 @@ internal sealed class IntelGpuNativePInvoke : IIntelGpuNative
             int ret = EnumTemperatureSensorsFunc(deviceHandle, ref count, null);
             if (ret == CtlResultSuccess && count > 0)
             {
-                var temps = new IntPtr[count];
+                nint[] temps = new IntPtr[count];
                 ret = EnumTemperatureSensorsFunc(deviceHandle, ref count, temps);
-                if (ret == CtlResultSuccess) tempHandle = temps[0];
+                if (ret == CtlResultSuccess)
+                {
+                    tempHandle = temps[0];
+                }
+
                 return ret;
             }
             return ret != CtlResultSuccess ? ret : -1;
@@ -316,9 +356,13 @@ internal sealed class IntelGpuNativePInvoke : IIntelGpuNative
             int ret = EnumFrequencyDomainsFunc(deviceHandle, ref count, null);
             if (ret == CtlResultSuccess && count > 0)
             {
-                var freqs = new IntPtr[count];
+                nint[] freqs = new IntPtr[count];
                 ret = EnumFrequencyDomainsFunc(deviceHandle, ref count, freqs);
-                if (ret == CtlResultSuccess) freqHandle = freqs[0];
+                if (ret == CtlResultSuccess)
+                {
+                    freqHandle = freqs[0];
+                }
+
                 return ret;
             }
             return ret != CtlResultSuccess ? ret : -1;
@@ -335,10 +379,14 @@ internal sealed class IntelGpuNativePInvoke : IIntelGpuNative
         clockMHz = 0;
         try
         {
-            var state = default(CtlFreqState);
+            CtlFreqState state = default;
             state.Size = (uint)Marshal.SizeOf<CtlFreqState>();
             int ret = FrequencyGetStateFunc(freqHandle, ref state);
-            if (ret == CtlResultSuccess) clockMHz = state.actual;
+            if (ret == CtlResultSuccess)
+            {
+                clockMHz = state.actual;
+            }
+
             return ret;
         }
         catch (Exception ex)
@@ -357,9 +405,13 @@ internal sealed class IntelGpuNativePInvoke : IIntelGpuNative
             int ret = EnumMemoryModulesFunc(deviceHandle, ref count, null);
             if (ret == CtlResultSuccess && count > 0)
             {
-                var mems = new IntPtr[count];
+                nint[] mems = new IntPtr[count];
                 ret = EnumMemoryModulesFunc(deviceHandle, ref count, mems);
-                if (ret == CtlResultSuccess) memHandle = mems[0];
+                if (ret == CtlResultSuccess)
+                {
+                    memHandle = mems[0];
+                }
+
                 return ret;
             }
             return ret != CtlResultSuccess ? ret : -1;
@@ -377,7 +429,7 @@ internal sealed class IntelGpuNativePInvoke : IIntelGpuNative
         freeBytes = 0;
         try
         {
-            var state = default(CtlMemState);
+            CtlMemState state = default;
             state.Size = (uint)Marshal.SizeOf<CtlMemState>();
             int ret = MemoryGetStateFunc(memHandle, ref state);
             if (ret == CtlResultSuccess)

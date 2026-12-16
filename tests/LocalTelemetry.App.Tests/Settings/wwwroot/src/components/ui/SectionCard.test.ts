@@ -22,6 +22,7 @@ describe('SectionCard.svelte', () => {
             props: {
                 title: 'Startup Settings',
                 description: 'Configure Windows startup behavior',
+                children: undefined
             },
         });
         await tick();
@@ -33,7 +34,9 @@ describe('SectionCard.svelte', () => {
     it('renders card without title', async () => {
         component = mount(SectionCard, {
             target: document.body,
-            props: {},
+            props: {
+                children: undefined
+            },
         });
         await tick();
 

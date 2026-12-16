@@ -11,7 +11,7 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_InstantiationAndGetUsagePct()
     {
-        var monitor = new WddmGpuMonitor();
+        WddmGpuMonitor monitor = new();
 
         if (monitor.IsAvailable)
         {
@@ -30,7 +30,7 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_ComputeEngineKey_StripsProcessIdPrefix()
     {
-        var method = typeof(WddmGpuMonitor).GetMethod("ComputeEngineKey", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(WddmGpuMonitor).GetMethod("ComputeEngineKey", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         IntPtr ptrNull = IntPtr.Zero;
@@ -75,9 +75,9 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_BufferAndDisposalEdgeCases()
     {
-        var monitor = new WddmGpuMonitor();
+        WddmGpuMonitor monitor = new();
 
-        var ensureBuffer = typeof(WddmGpuMonitor).GetMethod("EnsureBuffer", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? ensureBuffer = typeof(WddmGpuMonitor).GetMethod("EnsureBuffer", BindingFlags.NonPublic | BindingFlags.Instance);
         ensureBuffer.Should().NotBeNull();
 
         ensureBuffer.Invoke(monitor, [1024]);
@@ -91,25 +91,25 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_GetUsagePct_HandlesExceptionsGracefully()
     {
-        var monitor = new WddmGpuMonitor();
+        WddmGpuMonitor monitor = new();
         if (monitor.IsAvailable)
         {
             // Reset when available executes Init and debug log
             monitor.Reset();
             monitor.IsAvailable.Should().BeTrue();
 
-            var primedField = typeof(WddmGpuMonitor).GetField("_primed", BindingFlags.NonPublic | BindingFlags.Instance);
+            FieldInfo? primedField = typeof(WddmGpuMonitor).GetField("_primed", BindingFlags.NonPublic | BindingFlags.Instance);
             primedField!.SetValue(monitor, true);
 
             // FetchCounterArray failure path (counter handle = Zero)
-            var counterField = typeof(WddmGpuMonitor).GetField("_counter", BindingFlags.NonPublic | BindingFlags.Instance);
-            var origCounter = counterField!.GetValue(monitor);
+            FieldInfo? counterField = typeof(WddmGpuMonitor).GetField("_counter", BindingFlags.NonPublic | BindingFlags.Instance);
+            object? origCounter = counterField!.GetValue(monitor);
             counterField.SetValue(monitor, IntPtr.Zero);
             monitor.GetUsagePct().Should().Be(0f);
             counterField.SetValue(monitor, origCounter);
 
             // Exception in CalculateMaxEngineUsage (_engineSums is null)
-            var field = typeof(WddmGpuMonitor).GetField("_engineSums", BindingFlags.NonPublic | BindingFlags.Instance);
+            FieldInfo? field = typeof(WddmGpuMonitor).GetField("_engineSums", BindingFlags.NonPublic | BindingFlags.Instance);
             field!.SetValue(monitor, null);
             monitor.GetUsagePct().Should().Be(0f);
         }
@@ -122,9 +122,9 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_BufferParsing_SimulatedItems()
     {
-        using var monitor = new WddmGpuMonitor();
-        var bufferField = typeof(WddmGpuMonitor).GetField("_buffer", BindingFlags.NonPublic | BindingFlags.Instance);
-        var ensureBuffer = typeof(WddmGpuMonitor).GetMethod("EnsureBuffer", BindingFlags.NonPublic | BindingFlags.Instance);
+        using WddmGpuMonitor monitor = new();
+        FieldInfo? bufferField = typeof(WddmGpuMonitor).GetField("_buffer", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? ensureBuffer = typeof(WddmGpuMonitor).GetMethod("EnsureBuffer", BindingFlags.NonPublic | BindingFlags.Instance);
         bufferField.Should().NotBeNull();
         ensureBuffer.Should().NotBeNull();
 
@@ -147,7 +147,7 @@ public class WddmGpuMonitorTests
             Marshal.WriteInt64(buffer, 40, BitConverter.DoubleToInt64Bits(50.0));
 
             // Test ComputeEngineKey
-            var keyMethod = typeof(WddmGpuMonitor).GetMethod("ComputeEngineKey", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? keyMethod = typeof(WddmGpuMonitor).GetMethod("ComputeEngineKey", BindingFlags.NonPublic | BindingFlags.Static);
             int key = (int)keyMethod!.Invoke(null, [strName])!;
             key.Should().NotBe(0);
         }
@@ -160,26 +160,26 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_Reset_Reinitializes()
     {
-        using var monitor = new WddmGpuMonitor();
-        var act = () => monitor.Reset();
+        using WddmGpuMonitor monitor = new();
+        Action act = monitor.Reset;
         act.Should().NotThrow();
     }
 
     [Fact]
     public void WddmGpuMonitor_Reset_WhenDisposed_ReturnsEarly()
     {
-        using var monitor = new WddmGpuMonitor();
+        using WddmGpuMonitor monitor = new();
         typeof(WddmGpuMonitor).GetField("_disposed", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(monitor, true);
-        var act = () => monitor.Reset();
+        Action act = monitor.Reset;
         act.Should().NotThrow();
     }
 
     [Fact]
     public void WddmGpuMonitor_Reset_FreesAllocatedBuffer()
     {
-        using var monitor = new WddmGpuMonitor();
-        var ensureBuffer = typeof(WddmGpuMonitor).GetMethod("EnsureBuffer", BindingFlags.NonPublic | BindingFlags.Instance);
-        var bufferField = typeof(WddmGpuMonitor).GetField("_buffer", BindingFlags.NonPublic | BindingFlags.Instance);
+        using WddmGpuMonitor monitor = new();
+        MethodInfo? ensureBuffer = typeof(WddmGpuMonitor).GetMethod("EnsureBuffer", BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo? bufferField = typeof(WddmGpuMonitor).GetField("_buffer", BindingFlags.NonPublic | BindingFlags.Instance);
 
         ensureBuffer!.Invoke(monitor, [2048]);
         IntPtr buf = (IntPtr)bufferField!.GetValue(monitor)!;
@@ -194,7 +194,7 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_ConsecutiveErrors_TriggersReset()
     {
-        using var monitor = new WddmGpuMonitor();
+        using WddmGpuMonitor monitor = new();
         if (monitor.IsAvailable)
         {
             // Set invalid query handle to force PdhCollectQueryData failure
@@ -209,7 +209,7 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_CalculateMaxEngineUsage_CalculatesSumsAndMax()
     {
-        using var monitor = new WddmGpuMonitor();
+        using WddmGpuMonitor monitor = new();
 
         // Allocate a buffer for 4 items:
         // Item 0: Status 0, Value 30.0, Name "pid_100_eng_0_engtype_3D"
@@ -246,7 +246,7 @@ public class WddmGpuMonitorTests
 
             typeof(WddmGpuMonitor).GetField("_buffer", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(monitor, buffer);
 
-            var calcMethod = typeof(WddmGpuMonitor).GetMethod("CalculateMaxEngineUsage", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo calcMethod = typeof(WddmGpuMonitor).GetMethod("CalculateMaxEngineUsage", BindingFlags.NonPublic | BindingFlags.Instance)!;
             float maxUsage = (float)calcMethod.Invoke(monitor, [(uint)itemCount])!;
 
             // Should sum items 0 and 1 (30.0 + 25.0 = 55.0)
@@ -264,8 +264,8 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_Reset_And_ReInit_Coverage()
     {
-        using var monitor = new WddmGpuMonitor();
-        var actReset = () => monitor.Reset();
+        using WddmGpuMonitor monitor = new();
+        Action actReset = monitor.Reset;
         actReset.Should().NotThrow();
     }
 
@@ -275,42 +275,42 @@ public class WddmGpuMonitorTests
         try
         {
             // 1. PdhOpenQuery fails
-            WddmGpuMonitor.PdhOpenQueryFunc = (IntPtr ds, IntPtr ud, out IntPtr q) => { q = IntPtr.Zero; return 0x1234; };
-            using (var m1 = new WddmGpuMonitor())
+            WddmGpuMonitor.PdhOpenQueryFunc = (ds, ud, out q) => { q = IntPtr.Zero; return 0x1234; };
+            using (WddmGpuMonitor m1 = new())
             {
                 m1.IsAvailable.Should().BeFalse();
             }
 
             // 2. PdhAddEnglishCounter fails
-            WddmGpuMonitor.PdhOpenQueryFunc = (IntPtr ds, IntPtr ud, out IntPtr q) => { q = new IntPtr(100); return 0; };
-            WddmGpuMonitor.PdhAddEnglishCounterFunc = (IntPtr q, string cp, IntPtr ud, out IntPtr c) => { c = IntPtr.Zero; return 0x5678; };
+            WddmGpuMonitor.PdhOpenQueryFunc = (ds, ud, out q) => { q = new IntPtr(100); return 0; };
+            WddmGpuMonitor.PdhAddEnglishCounterFunc = (q, cp, ud, out c) => { c = IntPtr.Zero; return 0x5678; };
             bool closeCalled = false;
             WddmGpuMonitor.PdhCloseQueryFunc = q => { closeCalled = true; return 0; };
-            using (var m2 = new WddmGpuMonitor())
+            using (WddmGpuMonitor m2 = new())
             {
                 m2.IsAvailable.Should().BeFalse();
                 closeCalled.Should().BeTrue();
             }
 
             // 3. Initial PdhCollectQueryData fails
-            WddmGpuMonitor.PdhAddEnglishCounterFunc = (IntPtr q, string cp, IntPtr ud, out IntPtr c) => { c = new IntPtr(200); return 0; };
+            WddmGpuMonitor.PdhAddEnglishCounterFunc = (q, cp, ud, out c) => { c = new IntPtr(200); return 0; };
             WddmGpuMonitor.PdhCollectQueryDataFunc = q => 0x9ABC;
-            using (var m3 = new WddmGpuMonitor())
+            using (WddmGpuMonitor m3 = new())
             {
                 m3.IsAvailable.Should().BeFalse();
             }
 
             // 4. Exception in constructor catch block
-            WddmGpuMonitor.PdhOpenQueryFunc = (IntPtr ds, IntPtr ud, out IntPtr q) => throw new InvalidOperationException("PdhOpenQuery error");
-            using (var m4 = new WddmGpuMonitor())
+            WddmGpuMonitor.PdhOpenQueryFunc = (ds, ud, out q) => throw new InvalidOperationException("PdhOpenQuery error");
+            using (WddmGpuMonitor m4 = new())
             {
                 m4.IsAvailable.Should().BeFalse();
             }
 
             // 5. Exception during Reset
-            using var m5 = new WddmGpuMonitor();
-            WddmGpuMonitor.PdhOpenQueryFunc = (IntPtr ds, IntPtr ud, out IntPtr q) => throw new InvalidOperationException("Reset error");
-            var actReset = () => m5.Reset();
+            using WddmGpuMonitor m5 = new();
+            WddmGpuMonitor.PdhOpenQueryFunc = (ds, ud, out q) => throw new InvalidOperationException("Reset error");
+            Action actReset = m5.Reset;
             actReset.Should().NotThrow();
         }
         finally
@@ -322,7 +322,7 @@ public class WddmGpuMonitorTests
     [Fact]
     public void WddmGpuMonitor_GetSharedMemoryUsedMb_Behaviors()
     {
-        var monitor = new WddmGpuMonitor();
+        WddmGpuMonitor monitor = new();
         if (monitor.IsAvailable)
         {
             float sharedMb = monitor.GetSharedMemoryUsedMb();
@@ -338,8 +338,8 @@ public class WddmGpuMonitorTests
     {
         try
         {
-            var originalAddCounter = WddmGpuMonitor.PdhAddEnglishCounterFunc;
-            WddmGpuMonitor.PdhAddEnglishCounterFunc = (IntPtr q, string path, IntPtr ud, out IntPtr c) =>
+            WddmGpuMonitor.PdhAddEnglishCounterDelegate originalAddCounter = WddmGpuMonitor.PdhAddEnglishCounterFunc;
+            WddmGpuMonitor.PdhAddEnglishCounterFunc = (q, path, ud, out c) =>
             {
                 if (path.Contains("GPU Adapter Memory"))
                 {
@@ -349,7 +349,7 @@ public class WddmGpuMonitorTests
                 return originalAddCounter(q, path, ud, out c);
             };
 
-            using var monitor = new WddmGpuMonitor();
+            using WddmGpuMonitor monitor = new();
             if (monitor.IsAvailable)
             {
                 monitor.GetSharedMemoryUsedMb().Should().Be(0f);

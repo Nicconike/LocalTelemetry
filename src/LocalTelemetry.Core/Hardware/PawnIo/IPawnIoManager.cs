@@ -11,3 +11,4 @@ public interface IPawnIoManager
     byte[]? LoadResourceBytes(string resourceName);
     bool LoadModule(IPawnIoTransport device, byte[] blob);
 }
+

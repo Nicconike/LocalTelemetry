@@ -1,0 +1,24 @@
+<Solution>
+    <Folder Name="/src/">
+        <Project Path="src/LocalTelemetry.App/LocalTelemetry.App.csproj">
+            <Platform Project="x64" />
+        </Project>
+        <Project Path="src/LocalTelemetry.Core/LocalTelemetry.Core.csproj">
+            <Platform Project="x64" />
+        </Project>
+        <Project Path="src/LocalTelemetry.Notifier/LocalTelemetry.Notifier.csproj">
+            <Platform Project="x64" />
+        </Project>
+    </Folder>
+    <Folder Name="/tests/">
+        <Project Path="tests/LocalTelemetry.App.Tests/LocalTelemetry.App.Tests.csproj">
+            <Platform Project="x64" />
+        </Project>
+        <Project Path="tests/LocalTelemetry.Core.Tests/LocalTelemetry.Core.Tests.csproj">
+            <Platform Project="x64" />
+        </Project>
+        <Project Path="tests/LocalTelemetry.Notifier.Tests/LocalTelemetry.Notifier.Tests.csproj">
+            <Platform Project="x64" />
+        </Project>
+    </Folder>
+</Solution>

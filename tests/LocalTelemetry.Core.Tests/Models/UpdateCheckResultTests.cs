@@ -9,7 +9,7 @@ public class UpdateCheckResultTests
     [Fact]
     public void UpdateCheckResult_Properties_ReturnExpectedValues()
     {
-        var result = new UpdateCheckResult
+        UpdateCheckResult result = new()
         {
             IsUpdateAvailable = true,
             IsPrerelease = false,
@@ -34,7 +34,7 @@ public class UpdateCheckResultTests
     [Fact]
     public void UpdateCheckResult_Defaults_InitializeCorrectly()
     {
-        var result = new UpdateCheckResult();
+        UpdateCheckResult result = new();
 
         result.IsUpdateAvailable.Should().BeFalse();
         result.IsPrerelease.Should().BeFalse();

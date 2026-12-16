@@ -52,16 +52,20 @@ internal static partial class Program
         int parentPid = args.Length > 0 && int.TryParse(args[0], out int p) ? p : 0;
 
         if (parentPid > 0)
+        {
             NotifierLog.Info($"Started (parent PID: {parentPid})");
+        }
         else
+        {
             NotifierLog.Warn("Started without parent PID - standalone mode");
+        }
 
-        using var shutdownCts = new CancellationTokenSource();
+        using CancellationTokenSource shutdownCts = new();
 
         SetupParentMonitoring(parentPid, shutdownCts);
 
         // Hidden form to provide Windows message pump (required for WinForms/WPF)
-        using var hiddenForm = new HiddenForm();
+        using HiddenForm hiddenForm = new();
         hiddenForm.Load += (_, _) =>
         {
             _ = Task.Run(() => RunPipeServerAsync(shutdownCts, (title, body) =>
@@ -79,14 +83,17 @@ internal static partial class Program
 
     private static void SetupParentMonitoring(int parentPid, CancellationTokenSource shutdownCts)
     {
-        if (parentPid <= 0) return;
+        if (parentPid <= 0)
+        {
+            return;
+        }
 
         _ = Task.Run(() => MonitorParentProcessAsync(
             async () =>
             {
                 try
                 {
-                    using var parent = Process.GetProcessById(parentPid);
+                    using Process parent = Process.GetProcessById(parentPid);
                     await parent.WaitForExitAsync(shutdownCts.Token).ConfigureAwait(false);
                 }
                 catch (ArgumentException) { NotifierLog.Warn("Parent process not found (already exited)"); }
@@ -104,9 +111,13 @@ internal static partial class Program
         {
             shutdownCts.Token.WaitHandle.WaitOne();
             if (hiddenForm.IsHandleCreated)
+            {
                 hiddenForm.BeginInvoke(() => hiddenForm.Close());
+            }
             else
+            {
                 hiddenForm.Load += (_, _) => hiddenForm.Close();
+            }
         }, CancellationToken.None);
     }
 
@@ -140,13 +151,13 @@ internal static partial class Program
         {
             try
             {
-                using var server = CreatePipeServer();
+                using INotifierPipeServer server = CreatePipeServer();
 
                 NotifierLog.Debug("Waiting for connection...");
                 await server.WaitForConnectionAsync(ct);
                 NotifierLog.Debug("Client connected");
 
-                using var reader = new StreamReader(server.Stream, Encoding.UTF8);
+                using StreamReader reader = new(server.Stream, Encoding.UTF8);
                 await ProcessMessageStreamAsync(reader, cts, toastDispatcher);
 
                 NotifierLog.Debug("Client disconnected");
@@ -166,10 +177,9 @@ internal static partial class Program
 
     private static INotifierPipeServer CreatePipeServer()
     {
-        if (PipeServerFactory is not null)
-            return PipeServerFactory();
-
-        return new NamedPipeServerStreamWrapper(new NamedPipeServerStream(
+        return PipeServerFactory is not null
+            ? PipeServerFactory()
+            : new NamedPipeServerStreamWrapper(new NamedPipeServerStream(
             PipeName, PipeDirection.In, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly));
     }
 
@@ -180,17 +190,21 @@ internal static partial class Program
         Stream Stream { get; }
     }
 
-    private sealed class NamedPipeServerStreamWrapper : INotifierPipeServer
+    private sealed class NamedPipeServerStreamWrapper(NamedPipeServerStream inner) : INotifierPipeServer
     {
-        private readonly NamedPipeServerStream _inner;
-
-        public NamedPipeServerStreamWrapper(NamedPipeServerStream inner) => _inner = inner;
+        private readonly NamedPipeServerStream _inner = inner;
 
         public Stream Stream => _inner;
 
-        public Task WaitForConnectionAsync(CancellationToken ct) => _inner.WaitForConnectionAsync(ct);
+        public Task WaitForConnectionAsync(CancellationToken ct)
+        {
+            return _inner.WaitForConnectionAsync(ct);
+        }
 
-        public void Dispose() => _inner.Dispose();
+        public void Dispose()
+        {
+            _inner.Dispose();
+        }
     }
 
     internal static async Task ProcessMessageStreamAsync(TextReader reader, CancellationTokenSource cts, Action<string, string> toastHandler)
@@ -206,7 +220,7 @@ internal static partial class Program
 
             try
             {
-                var msg = JsonSerializer.Deserialize<NotificationMessage>(line);
+                NotificationMessage? msg = JsonSerializer.Deserialize<NotificationMessage>(line);
                 if (msg is null)
                 {
                     NotifierLog.Warn("Deserialized notification message was null");
@@ -240,7 +254,7 @@ internal static partial class Program
     {
         try
         {
-            var toast = ToastFactory(title, body);
+            ToastForm toast = ToastFactory(title, body);
             toast.Show();
         }
         catch (Exception ex)

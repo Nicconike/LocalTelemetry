@@ -54,20 +54,20 @@ public static class HardwareInventory
         stateFilePath ??= AppSettings.HardwareStatePath;
         HardwareState? previousState = ReadPreviousState(stateFilePath);
 
-        var (systemLine, osVersion, formFactor) = BuildSystemInfo(sysInfo);
+        (string? systemLine, string? osVersion, string? formFactor) = BuildSystemInfo(sysInfo);
         string motherboardLine = BuildMotherboardInfo(sysInfo);
         string processorLine = BuildProcessorInfo(sysInfo);
-        var gpuLines = BuildGpuInfo(sysInfo, previousState);
-        var (diskLines, primaryDiskType, diskCount) = BuildStorageInfo(sysInfo);
+        List<string> gpuLines = BuildGpuInfo(sysInfo, previousState);
+        (List<string>? diskLines, string? primaryDiskType, int diskCount) = BuildStorageInfo(sysInfo);
         string memoryLine = BuildMemoryInfo(sysInfo);
-        var (batteryLine, batteryFingerprint) = BuildBatteryInfo(sysInfo);
+        (string? batteryLine, string? batteryFingerprint) = BuildBatteryInfo(sysInfo);
 
         // Deterministic fingerprint (uses static battery design identity so dynamic wear/recalibration does not cause spurious hardware re-detection)
         string rawFingerprintData = $"{systemLine}|{osVersion}|{formFactor}|{motherboardLine}|{processorLine}|{string.Join(";", gpuLines)}|{string.Join(";", diskLines)}|{memoryLine}|{batteryFingerprint}";
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(rawFingerprintData));
         string fingerprint = Convert.ToHexString(hash);
 
-        var currentState = new HardwareState
+        HardwareState currentState = new()
         {
             Fingerprint = fingerprint,
             LastDetectedUtc = DateTime.UtcNow,
@@ -100,7 +100,7 @@ public static class HardwareInventory
         }
         else
         {
-            var logDetails = new HardwareLogDetails(
+            HardwareLogDetails logDetails = new(
                 systemLine,
                 osVersion,
                 formFactor,
@@ -136,9 +136,17 @@ public static class HardwareInventory
         string mbVer = sysInfo.GetMotherboardVersion();
         string biosVer = sysInfo.GetBiosVersion();
         bool isUefi = sysInfo.GetBiosIsUefi();
-        var mbParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(mbVer) && mbVer != "Default string") mbParts.Add($"version {mbVer}");
-        if (!string.IsNullOrWhiteSpace(biosVer)) mbParts.Add($"BIOS {biosVer}{(isUefi ? " [UEFI]" : "")}");
+        List<string> mbParts = [];
+        if (!string.IsNullOrWhiteSpace(mbVer) && mbVer != "Default string")
+        {
+            mbParts.Add($"version {mbVer}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(biosVer))
+        {
+            mbParts.Add($"BIOS {biosVer}{(isUefi ? " [UEFI]" : "")}");
+        }
+
         string mbDetails = mbParts.Count > 0 ? $" ({string.Join(", ", mbParts)})" : "";
         return $"{mbMfr} {mbProd}{mbDetails}".Trim();
     }
@@ -146,27 +154,39 @@ public static class HardwareInventory
     private static string BuildProcessorInfo(ISystemInfo sysInfo)
     {
         string cpuName = sysInfo.GetCpuName();
-        var cpuParts = new List<string>
-        {
+        List<string> cpuParts =
+        [
             $"{sysInfo.GetCpuCoreCount()} Cores",
             $"{sysInfo.GetCpuThreadCount()} Threads"
-        };
+        ];
         int baseMhz = sysInfo.GetCpuBaseSpeedMhz();
         int maxMhz = sysInfo.GetCpuMaxSpeedMhz();
-        if (baseMhz > 0) cpuParts.Add($"base {baseMhz} MHz");
-        if (maxMhz > 0 && maxMhz > baseMhz) cpuParts.Add($"max {maxMhz} MHz");
+        if (baseMhz > 0)
+        {
+            cpuParts.Add($"base {baseMhz} MHz");
+        }
+
+        if (maxMhz > 0 && maxMhz > baseMhz)
+        {
+            cpuParts.Add($"max {maxMhz} MHz");
+        }
+
         string socket = sysInfo.GetCpuSocket();
-        if (!string.IsNullOrWhiteSpace(socket) && socket != "Unknown") cpuParts.Add($"socket {socket}");
+        if (!string.IsNullOrWhiteSpace(socket) && socket != "Unknown")
+        {
+            cpuParts.Add($"socket {socket}");
+        }
+
         return $"{cpuName} ({string.Join(", ", cpuParts)})";
     }
 
     private static List<string> BuildGpuInfo(ISystemInfo sysInfo, HardwareState? previousState)
     {
-        var gpuList = sysInfo.GetGpus();
-        var gpuLines = new List<string>();
+        (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)[] gpuList = sysInfo.GetGpus();
+        List<string> gpuLines = [];
         if (gpuList != null)
         {
-            foreach (var g in gpuList)
+            foreach ((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g in gpuList)
             {
                 gpuLines.Add(FormatGpuLine(g));
             }
@@ -178,10 +198,10 @@ public static class HardwareInventory
 
     private static string FormatGpuLine((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g)
     {
-        var parts = new List<string>
-        {
+        List<string> parts =
+        [
             g.IsDedicated ? "Dedicated" : "Integrated"
-        };
+        ];
         if (g.VramBytes is > 0)
         {
             double vramGb = g.VramBytes.Value / (1024.0 * 1024.0 * 1024.0);
@@ -211,17 +231,29 @@ public static class HardwareInventory
 
     private static (List<string> DiskLines, string PrimaryDiskType, int DiskCount) BuildStorageInfo(ISystemInfo sysInfo)
     {
-        var diskInfos = sysInfo.GetAllDisks();
-        var diskLines = new List<string>();
+        List<DiskInfo> diskInfos = sysInfo.GetAllDisks();
+        List<string> diskLines = [];
         string primaryDiskType = diskInfos.Count > 0 ? (diskInfos[0].DisplayType ?? diskInfos[0].BusType ?? "DISK") : "DISK";
         for (int i = 0; i < diskInfos.Count; i++)
         {
-            var d = diskInfos[i];
-            var parts = new List<string>();
+            DiskInfo d = diskInfos[i];
+            List<string> parts = [];
             string typeStr = !string.IsNullOrWhiteSpace(d.DisplayType) ? d.DisplayType : d.BusType;
-            if (!string.IsNullOrWhiteSpace(typeStr)) parts.Add(typeStr);
-            if (!string.IsNullOrWhiteSpace(d.FormattedSize)) parts.Add(d.FormattedSize);
-            if (d.IsBootDrive) parts.Add("Boot Drive");
+            if (!string.IsNullOrWhiteSpace(typeStr))
+            {
+                parts.Add(typeStr);
+            }
+
+            if (!string.IsNullOrWhiteSpace(d.FormattedSize))
+            {
+                parts.Add(d.FormattedSize);
+            }
+
+            if (d.IsBootDrive)
+            {
+                parts.Add("Boot Drive");
+            }
+
             string details = parts.Count > 0 ? $" ({string.Join(", ", parts)})" : "";
             diskLines.Add($"Drive {i + 1} - {d.Model}{details}");
         }
@@ -234,8 +266,12 @@ public static class HardwareInventory
         string ramType = sysInfo.GetRamType();
         string ramSpeed = sysInfo.GetRamSpeed();
         int ramSlots = sysInfo.GetRamModuleCount();
-        var ramParts = new List<string>();
-        if (!string.IsNullOrWhiteSpace(ramType) && ramType != "Unknown") ramParts.Add($"type {ramType}");
+        List<string> ramParts = [];
+        if (!string.IsNullOrWhiteSpace(ramType) && ramType != "Unknown")
+        {
+            ramParts.Add($"type {ramType}");
+        }
+
         if (!string.IsNullOrWhiteSpace(ramSpeed) && ramSpeed != "0" && ramSpeed != "Unknown")
         {
             string speedFormatted = (ramSpeed.Contains("MT/s", StringComparison.OrdinalIgnoreCase) || ramSpeed.Contains("MHz", StringComparison.OrdinalIgnoreCase))
@@ -243,10 +279,14 @@ public static class HardwareInventory
                 : $"{ramSpeed} MHz";
             ramParts.Add($"speed {speedFormatted}");
         }
-        if (ramSlots > 0) ramParts.Add($"{ramSlots} modules");
+        if (ramSlots > 0)
+        {
+            ramParts.Add($"{ramSlots} modules");
+        }
+
         string ramDetails = ramParts.Count > 0 ? $" ({string.Join(", ", ramParts)})" : "";
 
-        var memStatus = new NativeMethods.MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
+        NativeMethods.MemoryStatusEx memStatus = new() { dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
         if (NativeMethods.GlobalMemoryStatusEx(ref memStatus) && memStatus.ullTotalPhys > 0)
         {
             double usableGb = memStatus.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
@@ -263,19 +303,39 @@ public static class HardwareInventory
             return (none, none);
         }
 
-        var bParts = new List<string>();
+        List<string> bParts = [];
         string mfr = sysInfo.GetBatteryManufacturer();
         string name = sysInfo.GetBatteryDeviceName();
         string design = sysInfo.GetBatteryDesignCapacity();
         string full = sysInfo.GetBatteryFullChargedCapacity();
         string identity = $"{mfr} {name}".Trim();
-        if (string.IsNullOrEmpty(identity)) identity = "Standard Battery";
-        if (!string.IsNullOrEmpty(design)) bParts.Add($"design capacity {design}");
-        if (!string.IsNullOrEmpty(full)) bParts.Add($"full charge {full}");
+        if (string.IsNullOrEmpty(identity))
+        {
+            identity = "Standard Battery";
+        }
+
+        if (!string.IsNullOrEmpty(design))
+        {
+            bParts.Add($"design capacity {design}");
+        }
+
+        if (!string.IsNullOrEmpty(full))
+        {
+            bParts.Add($"full charge {full}");
+        }
+
         int cycles = sysInfo.GetBatteryCycleCount();
-        if (cycles > 0) bParts.Add($"{cycles} cycles");
+        if (cycles > 0)
+        {
+            bParts.Add($"{cycles} cycles");
+        }
+
         double health = sysInfo.GetBatteryHealthPct();
-        if (health > 0) bParts.Add($"health {health:F1}%");
+        if (health > 0)
+        {
+            bParts.Add($"health {health:F1}%");
+        }
+
         string capInfo = bParts.Count > 0 ? $" ({string.Join(", ", bParts)})" : "";
         string batteryLine = $"{identity}{capInfo}";
         string batteryFingerprint = !string.IsNullOrEmpty(design) ? $"{identity} (design capacity {design})" : identity;
@@ -286,7 +346,9 @@ public static class HardwareInventory
     {
         stateFilePath ??= AppSettings.HardwareStatePath;
         if (string.IsNullOrEmpty(stateFilePath) || !File.Exists(stateFilePath))
+        {
             return null;
+        }
 
         try
         {
@@ -315,52 +377,52 @@ public static class HardwareInventory
 
     private static void LogHardwareDelta(HardwareState prev, HardwareState curr, string primaryDiskType, int diskCount)
     {
-        var sb = new StringBuilder();
+        StringBuilder sb = new();
         sb.AppendLine("Hardware change detected:");
 
         if (!string.Equals(prev.SystemModel, curr.SystemModel, StringComparison.Ordinal)
             || !string.Equals(prev.OsVersion, curr.OsVersion, StringComparison.Ordinal)
             || !string.Equals(prev.FormFactor, curr.FormFactor, StringComparison.Ordinal))
         {
-            sb.AppendLine($"  System: {curr.SystemModel}, OS {curr.OsVersion}, form factor {curr.FormFactor}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  System: {curr.SystemModel}, OS {curr.OsVersion}, form factor {curr.FormFactor}");
         }
 
         if (!string.Equals(prev.Motherboard, curr.Motherboard, StringComparison.Ordinal))
         {
-            sb.AppendLine($"  Motherboard: {curr.Motherboard}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Motherboard: {curr.Motherboard}");
         }
 
         if (!string.Equals(prev.Processor, curr.Processor, StringComparison.Ordinal))
         {
-            sb.AppendLine($"  Processor: {curr.Processor}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Processor: {curr.Processor}");
         }
 
         if (!prev.Graphics.SequenceEqual(curr.Graphics))
         {
-            foreach (var gpu in curr.Graphics)
+            foreach (string gpu in curr.Graphics)
             {
-                sb.AppendLine($"  Graphics: {gpu}");
+                sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Graphics: {gpu}");
             }
         }
 
         if (!prev.Storage.SequenceEqual(curr.Storage))
         {
-            sb.AppendLine($"  Storage: {diskCount} physical drive(s), primary {primaryDiskType}");
-            foreach (var disk in curr.Storage)
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Storage: {diskCount} physical drive(s), primary {primaryDiskType}");
+            foreach (string disk in curr.Storage)
             {
-                sb.AppendLine($"    {disk}");
+                sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"    {disk}");
             }
         }
 
         if (!string.Equals(prev.Memory, curr.Memory, StringComparison.Ordinal))
         {
-            sb.AppendLine($"  Memory: {curr.Memory}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Memory: {curr.Memory}");
         }
 
         if (!string.Equals(prev.Battery, curr.Battery, StringComparison.Ordinal)
             && !curr.Battery.StartsWith("None", StringComparison.OrdinalIgnoreCase))
         {
-            sb.AppendLine($"  Battery: {curr.Battery}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Battery: {curr.Battery}");
         }
 
         Log.Info(sb.ToString().TrimEnd());
@@ -368,33 +430,33 @@ public static class HardwareInventory
 
     private static void LogFullHardwareDetails(HardwareLogDetails details)
     {
-        var sb = new StringBuilder();
+        StringBuilder sb = new();
         sb.AppendLine("Hardware configuration detected:");
-        sb.AppendLine($"  System: {details.SystemLine}, OS {details.OsVersion}, form factor {details.FormFactor}");
+        sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  System: {details.SystemLine}, OS {details.OsVersion}, form factor {details.FormFactor}");
         if (!string.IsNullOrWhiteSpace(details.MotherboardLine))
         {
-            sb.AppendLine($"  Motherboard: {details.MotherboardLine}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Motherboard: {details.MotherboardLine}");
         }
         if (!string.IsNullOrWhiteSpace(details.ProcessorLine))
         {
-            sb.AppendLine($"  Processor: {details.ProcessorLine}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Processor: {details.ProcessorLine}");
         }
-        foreach (var gpu in details.GpuLines)
+        foreach (string gpu in details.GpuLines)
         {
-            sb.AppendLine($"  Graphics: {gpu}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Graphics: {gpu}");
         }
-        sb.AppendLine($"  Storage: {details.DiskCount} physical drive(s), primary {details.PrimaryDiskType}");
-        foreach (var disk in details.DiskLines)
+        sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Storage: {details.DiskCount} physical drive(s), primary {details.PrimaryDiskType}");
+        foreach (string disk in details.DiskLines)
         {
-            sb.AppendLine($"    {disk}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"    {disk}");
         }
         if (!string.IsNullOrWhiteSpace(details.MemoryLine))
         {
-            sb.AppendLine($"  Memory: {details.MemoryLine}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Memory: {details.MemoryLine}");
         }
         if (!string.IsNullOrWhiteSpace(details.BatteryLine) && !details.BatteryLine.StartsWith("None", StringComparison.OrdinalIgnoreCase))
         {
-            sb.AppendLine($"  Battery: {details.BatteryLine}");
+            sb.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  Battery: {details.BatteryLine}");
         }
 
         Log.Info(sb.ToString().TrimEnd());
@@ -402,12 +464,18 @@ public static class HardwareInventory
 
     private static void SaveStateQuietly(string? path, HardwareState state)
     {
-        if (string.IsNullOrEmpty(path)) return;
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
         try
         {
             string? dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+            {
                 Directory.CreateDirectory(dir);
+            }
 
             string json = JsonSerializer.Serialize(state, JsonOpts);
             File.WriteAllText(path, json);

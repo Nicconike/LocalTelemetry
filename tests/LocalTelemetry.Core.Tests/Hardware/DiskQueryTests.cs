@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using FluentAssertions;
 using LocalTelemetry.Core.Hardware;
+using Microsoft.Win32.SafeHandles;
 using Xunit;
 
 namespace LocalTelemetry.Core.Tests.Hardware;
@@ -11,17 +12,17 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_QueryAllDrives_ExecutesAndCaches()
     {
-        var drives = DiskQuery.QueryAllDrives();
+        List<DiskInfo> drives = DiskQuery.QueryAllDrives();
         drives.Should().NotBeNull();
 
-        var drivesCached = DiskQuery.QueryAllDrives();
+        List<DiskInfo> drivesCached = DiskQuery.QueryAllDrives();
         drivesCached.Should().BeEquivalentTo(drives);
 
         DiskQuery.RefreshDiskCache();
-        var drivesRefreshed = DiskQuery.QueryAllDrives();
+        List<DiskInfo> drivesRefreshed = DiskQuery.QueryAllDrives();
         drivesRefreshed.Should().NotBeNull();
 
-        var drive0 = DiskQuery.QueryPhysicalDrive0();
+        DiskInfo? drive0 = DiskQuery.QueryPhysicalDrive0();
         if (drivesRefreshed.Count > 0)
         {
             drive0.Should().NotBeNull();
@@ -32,7 +33,7 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_BusTypeFromPnpId_ParsesKeywordsCorrectly()
     {
-        var method = typeof(DiskQuery).GetMethod("BusTypeFromPnpId", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(DiskQuery).GetMethod("BusTypeFromPnpId", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         method.Invoke(null, ["SCSI\\DISK&VEN_NVME&PROD_SAMSUNG_SSD_980_PRO"]).Should().Be("NVMe");
@@ -45,7 +46,7 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_ExtractVendorFromModel_ParsesVendorsCorrectly()
     {
-        var method = typeof(DiskQuery).GetMethod("ExtractVendorFromModel", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(DiskQuery).GetMethod("ExtractVendorFromModel", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         method.Invoke(null, ["Samsung SSD 980 PRO 1TB"]).Should().Be("Samsung");
@@ -79,17 +80,17 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_QueryMsftMediaTypes_ExecutesSafely()
     {
-        var method = typeof(DiskQuery).GetMethod("QueryMsftMediaTypes", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(DiskQuery).GetMethod("QueryMsftMediaTypes", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
-        var result = (Dictionary<string, string>?)method.Invoke(null, null);
+        Dictionary<string, string>? result = (Dictionary<string, string>?)method.Invoke(null, null);
         result.Should().NotBeNull();
     }
 
     [Fact]
     public void DiskQuery_QueryBusTypeIoctl_InvalidDisk_ReturnsEmptyAndCaches()
     {
-        var method = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         method.Invoke(null, [999999]).Should().Be("");
@@ -147,9 +148,9 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_DetermineDisplayType_And_DetermineMediaType_Coverage()
     {
-        var displayMethod = typeof(DiskQuery).GetMethod("DetermineDisplayType", BindingFlags.NonPublic | BindingFlags.Static);
-        var mediaMethod = typeof(DiskQuery).GetMethod("DetermineMediaType", BindingFlags.NonPublic | BindingFlags.Static);
-        var excludedMethod = typeof(DiskQuery).GetMethod("IsExcludedDrive", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? displayMethod = typeof(DiskQuery).GetMethod("DetermineDisplayType", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mediaMethod = typeof(DiskQuery).GetMethod("DetermineMediaType", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? excludedMethod = typeof(DiskQuery).GetMethod("IsExcludedDrive", BindingFlags.NonPublic | BindingFlags.Static);
 
         displayMethod.Should().NotBeNull();
         mediaMethod.Should().NotBeNull();
@@ -164,7 +165,7 @@ public class DiskQueryTests
         ((string)displayMethod.Invoke(null, ["CUSTOM", "UNKNOWN"])!).Should().Be("CUSTOM");
 
         // DetermineMediaType branches
-        var msftDict = new Dictionary<string, string> { ["0"] = "HDD" };
+        Dictionary<string, string> msftDict = new() { ["0"] = "HDD" };
         ((string)mediaMethod.Invoke(null, [msftDict, 0, "SATA", "Model"])!).Should().Be("HDD");
         ((string)mediaMethod.Invoke(null, [msftDict, 1, "NVMe", "Model"])!).Should().Be("SSD");
         ((string)mediaMethod.Invoke(null, [msftDict, 1, "SATA", "Samsung SSD 870"])!).Should().Be("SSD");
@@ -184,7 +185,7 @@ public class DiskQueryTests
         ((bool)excludedMethod.Invoke(null, argsRemovable)!).Should().BeTrue();
 
         // DiskInfo properties & FormattedSize
-        var diskInfo = new DiskInfo
+        DiskInfo diskInfo = new()
         {
             Model = "Samsung 980",
             Vendor = "Samsung",
@@ -197,20 +198,20 @@ public class DiskQueryTests
         };
         diskInfo.FormattedSize.Should().BeEmpty();
 
-        var diskInfoWithSize = diskInfo with { SizeBytes = 1_000_000_000_000L };
+        DiskInfo diskInfoWithSize = diskInfo with { SizeBytes = 1_000_000_000_000L };
         diskInfoWithSize.FormattedSize.Should().Be("1 TB");
     }
 
     [Fact]
     public void DiskQuery_IsExcludedDrive_And_Cache_Branches()
     {
-        var excludedMethod = typeof(DiskQuery).GetMethod("IsExcludedDrive", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? excludedMethod = typeof(DiskQuery).GetMethod("IsExcludedDrive", BindingFlags.NonPublic | BindingFlags.Static);
         excludedMethod.Should().NotBeNull();
 
-        var cacheField = typeof(DiskQuery).GetField("_busTypeIoctlCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? cacheField = typeof(DiskQuery).GetField("_busTypeIoctlCache", BindingFlags.NonPublic | BindingFlags.Static);
         cacheField.Should().NotBeNull();
-        var cache = (Lazy<ConcurrentDictionary<int, string>>)cacheField.GetValue(null)!;
-        var dict = cache.Value;
+        Lazy<ConcurrentDictionary<int, string>> cache = (Lazy<ConcurrentDictionary<int, string>>)cacheField.GetValue(null)!;
+        ConcurrentDictionary<int, string> dict = cache.Value;
 
         // Virtual, SD, MMC, USB in ioctl cache
         dict[101] = "Virtual";
@@ -256,7 +257,7 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_BusTypeFromPnpId_FullKeywordCoverage()
     {
-        var method = typeof(DiskQuery).GetMethod("BusTypeFromPnpId", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(DiskQuery).GetMethod("BusTypeFromPnpId", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         ((string)method.Invoke(null, ["SCSI\\DISK&VEN_NVME_EX"])!).Should().Be("NVMe");
@@ -272,7 +273,7 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_DetermineDisplayType_FullBranchCoverage()
     {
-        var method = typeof(DiskQuery).GetMethod("DetermineDisplayType", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(DiskQuery).GetMethod("DetermineDisplayType", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         ((string)method.Invoke(null, ["NVMe", "SSD"])!).Should().Be("NVMe SSD");
@@ -288,10 +289,10 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_GetBootDriveIndex_ExecutesSafely()
     {
-        var method = typeof(DiskQuery).GetMethod("GetBootDriveIndex", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(DiskQuery).GetMethod("GetBootDriveIndex", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
-        var bootIndex = (int?)method.Invoke(null, null);
+        int? bootIndex = (int?)method.Invoke(null, null);
         // On Windows host with admin or standard rights, either succeeds (returning disk index >= 0) or returns fallback/null gracefully
         if (bootIndex.HasValue)
         {
@@ -303,15 +304,15 @@ public class DiskQueryTests
     public void DiskQuery_QueryBusTypeIoctl_Drive0_And_BytesToStruct_Coverage()
     {
         // 1. QueryBusTypeIoctl for Drive 0 (physical drive 0)
-        var ioctlMethod = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? ioctlMethod = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static);
         ioctlMethod.Should().NotBeNull();
-        var busType = (string?)ioctlMethod.Invoke(null, [0]);
+        string? busType = (string?)ioctlMethod.Invoke(null, [0]);
         busType.Should().NotBeNull();
 
         // 2. BytesToStruct with invalid buffer length triggers exception
-        var bytesMethod = typeof(DiskQuery).GetMethod("BytesToStruct", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? bytesMethod = typeof(DiskQuery).GetMethod("BytesToStruct", BindingFlags.NonPublic | BindingFlags.Static);
         bytesMethod.Should().NotBeNull();
-        var genericMethod = bytesMethod.MakeGenericMethod(typeof(Guid));
+        MethodInfo genericMethod = bytesMethod.MakeGenericMethod(typeof(Guid));
         Action act = () => genericMethod.Invoke(null, [new byte[2]]);
         act.Should().Throw<TargetInvocationException>();
     }
@@ -324,7 +325,7 @@ public class DiskQueryTests
         DiskQuery.FormatCommercialCapacity(-100).Should().BeEmpty();
 
         // 3. IsExcludedDrive all branches
-        var isExcluded = typeof(DiskQuery).GetMethod("IsExcludedDrive", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? isExcluded = typeof(DiskQuery).GetMethod("IsExcludedDrive", BindingFlags.NonPublic | BindingFlags.Static);
         isExcluded.Should().NotBeNull();
 
         object?[] argsUsb = ["USB", "", "", 0, ""];
@@ -356,10 +357,10 @@ public class DiskQueryTests
         ((string)argsEmpty[4]!).Should().Be("DISK");
 
         // 4. DetermineMediaType branches
-        var detMedia = typeof(DiskQuery).GetMethod("DetermineMediaType", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? detMedia = typeof(DiskQuery).GetMethod("DetermineMediaType", BindingFlags.NonPublic | BindingFlags.Static);
         detMedia.Should().NotBeNull();
 
-        var dict = new Dictionary<string, string> { ["0"] = "SSD" };
+        Dictionary<string, string> dict = new() { ["0"] = "SSD" };
         ((string)detMedia.Invoke(null, [dict, 0, "SATA", "Drive"])!).Should().Be("SSD");
         ((string)detMedia.Invoke(null, [dict, 1, "NVMe", "Drive"])!).Should().Be("SSD");
         ((string)detMedia.Invoke(null, [dict, 1, "SATA", "Samsung SSD 870"])!).Should().Be("SSD");
@@ -374,16 +375,16 @@ public class DiskQueryTests
     public void DiskQuery_BusType_And_MediaType_EdgeCases()
     {
         // 1. StorageAdapterDescriptor bus types
-        var descType = typeof(DiskQuery).Assembly.GetType("LocalTelemetry.Core.Hardware.DiskQuery+StorageAdapterDescriptor");
+        Type? descType = typeof(DiskQuery).Assembly.GetType("LocalTelemetry.Core.Hardware.DiskQuery+StorageAdapterDescriptor");
         descType.Should().NotBeNull();
 
         // 2. QueryBusTypeIoctl with out of range index
-        var queryBusMethod = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? queryBusMethod = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static);
         queryBusMethod.Should().NotBeNull();
         ((string)queryBusMethod.Invoke(null, [9999])!).Should().BeEmpty();
 
         // 3. DetermineDisplayType mapping
-        var detDisplay = typeof(DiskQuery).GetMethod("DetermineDisplayType", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? detDisplay = typeof(DiskQuery).GetMethod("DetermineDisplayType", BindingFlags.NonPublic | BindingFlags.Static);
         detDisplay.Should().NotBeNull();
 
         ((string)detDisplay.Invoke(null, ["NVMe", "SSD"])!).Should().Be("NVMe SSD");
@@ -398,15 +399,15 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_BytesToStruct_HandlesBuffers()
     {
-        var method = typeof(DiskQuery).GetMethod("BytesToStruct", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(DiskQuery).GetMethod("BytesToStruct", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
-        var targetType = typeof(DiskQuery).GetNestedType("StoragePropertyQuery", BindingFlags.NonPublic)!;
-        var generic = method.MakeGenericMethod(targetType);
+        Type targetType = typeof(DiskQuery).GetNestedType("StoragePropertyQuery", BindingFlags.NonPublic)!;
+        MethodInfo generic = method.MakeGenericMethod(targetType);
 
         int size = System.Runtime.InteropServices.Marshal.SizeOf(targetType);
         byte[] buf = new byte[size];
         buf[0] = 1;
-        var result = generic.Invoke(null, [buf]);
+        object? result = generic.Invoke(null, [buf]);
         result.Should().NotBeNull();
     }
 
@@ -434,9 +435,9 @@ public class DiskQueryTests
         DiskQuery.FormatCommercialCapacity((long)(7.36 * 1000 * 1_000_000_000L)).Should().Be("7.4 TB");
 
         // 2. GetBootDriveIndex reflection
-        var detBoot = typeof(DiskQuery).GetMethod("GetBootDriveIndex", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? detBoot = typeof(DiskQuery).GetMethod("GetBootDriveIndex", BindingFlags.NonPublic | BindingFlags.Static);
         detBoot.Should().NotBeNull();
-        var bootIdx = detBoot.Invoke(null, null);
+        object? bootIdx = detBoot.Invoke(null, null);
         if (bootIdx is int idx)
         {
             idx.Should().BeGreaterThanOrEqualTo(0);
@@ -447,21 +448,21 @@ public class DiskQueryTests
     public void DiskQuery_BusType_And_MediaTypes_Coverage()
     {
         // 1. QueryMsftMediaTypes
-        var msftMethod = typeof(DiskQuery).GetMethod("QueryMsftMediaTypes", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var mediaDict = (Dictionary<string, string>)msftMethod.Invoke(null, null)!;
+        MethodInfo msftMethod = typeof(DiskQuery).GetMethod("QueryMsftMediaTypes", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Dictionary<string, string> mediaDict = (Dictionary<string, string>)msftMethod.Invoke(null, null)!;
         mediaDict.Should().NotBeNull();
 
         // 2. QueryBusTypeIoctl with non-existent drive index (e.g. 9999)
-        var adapterMethod = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo adapterMethod = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static)!;
         string busType = (string)adapterMethod.Invoke(null, [9999])!;
         busType.Should().BeEmpty();
 
         // 3. QueryBusTypeIoctl on disk 0
-        var actBus0 = () => adapterMethod.Invoke(null, [0]);
+        Func<object?> actBus0 = () => adapterMethod.Invoke(null, [0]);
         actBus0.Should().NotThrow();
 
         // 4. FormatBusType coverage
-        var formatMethod = typeof(DiskQuery).GetMethod("FormatBusType", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo formatMethod = typeof(DiskQuery).GetMethod("FormatBusType", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((string)formatMethod.Invoke(null, [17u])!).Should().Be("NVMe");
         ((string)formatMethod.Invoke(null, [11u])!).Should().Be("SATA");
         ((string)formatMethod.Invoke(null, [10u])!).Should().Be("SAS");
@@ -477,7 +478,7 @@ public class DiskQueryTests
         ((string)formatMethod.Invoke(null, [999u])!).Should().Be("BusType999");
 
         // 5. IsExcludedDrive reflection coverage
-        var isExcludedMethod = typeof(DiskQuery).GetMethod("IsExcludedDrive", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo isExcludedMethod = typeof(DiskQuery).GetMethod("IsExcludedDrive", BindingFlags.NonPublic | BindingFlags.Static)!;
         object[] argsUsb = ["USB", "SCSI\\DISK", "Fixed hard disk media", 0, ""];
         ((bool)isExcludedMethod.Invoke(null, argsUsb)!).Should().BeTrue();
 
@@ -501,8 +502,8 @@ public class DiskQueryTests
         try
         {
             DiskQuery.SystemVolumePathOverride = @"\\.\NonExistentVolume_DiskQueryTest";
-            var detBoot = typeof(DiskQuery).GetMethod("GetBootDriveIndex", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var bootIdx = detBoot.Invoke(null, null);
+            MethodInfo detBoot = typeof(DiskQuery).GetMethod("GetBootDriveIndex", BindingFlags.NonPublic | BindingFlags.Static)!;
+            object? bootIdx = detBoot.Invoke(null, null);
             // On Windows 11 with WMI Win32_DiskPartition, this exercises the fallback searcher cleanly
             if (bootIdx is int idx)
             {
@@ -515,20 +516,20 @@ public class DiskQueryTests
         }
 
         // Test QueryMsftMediaTypes directly
-        var getMsftMethod = typeof(DiskQuery).GetMethod("QueryMsftMediaTypes", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? getMsftMethod = typeof(DiskQuery).GetMethod("QueryMsftMediaTypes", BindingFlags.NonPublic | BindingFlags.Static);
         if (getMsftMethod is not null)
         {
-            var res = getMsftMethod.Invoke(null, null);
+            object? res = getMsftMethod.Invoke(null, null);
             res.Should().NotBeNull();
         }
 
         // Test QueryBusTypeFromStorageQuery with an invalid handle
-        var queryBusMethod = typeof(DiskQuery).GetMethod("QueryBusTypeFromStorageQuery", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? queryBusMethod = typeof(DiskQuery).GetMethod("QueryBusTypeFromStorageQuery", BindingFlags.NonPublic | BindingFlags.Static);
         if (queryBusMethod is not null)
         {
-            using var invalidHandle = new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(-1), false);
-            var cache = new ConcurrentDictionary<int, string>();
-            var busRes = (string)queryBusMethod.Invoke(null, [invalidHandle, 999, cache])!;
+            using SafeFileHandle invalidHandle = new(new IntPtr(-1), false);
+            ConcurrentDictionary<int, string> cache = new();
+            string busRes = (string)queryBusMethod.Invoke(null, [invalidHandle, 999, cache])!;
             busRes.Should().BeEmpty();
             cache.Should().ContainKey(999);
         }
@@ -551,7 +552,7 @@ public class DiskQueryTests
     [Fact]
     public void DiskQuery_DeviceIoControlOverride_Coverage()
     {
-        var queryBusMethod = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryBusMethod = typeof(DiskQuery).GetMethod("QueryBusTypeIoctl", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         try
         {
@@ -567,7 +568,7 @@ public class DiskQueryTests
                 return true;
             };
 
-            var busRes = (string)queryBusMethod.Invoke(null, [10101])!;
+            string busRes = (string)queryBusMethod.Invoke(null, [10101])!;
             busRes.Should().Be("NVMe");
 
             // Case 2: BusType = 0 (Unknown)
@@ -610,8 +611,8 @@ public class DiskQueryTests
                 return false;
             };
 
-            var getBootMethod = typeof(DiskQuery).GetMethod("GetBootDriveIndex", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var bootResult = getBootMethod.Invoke(null, null);
+            MethodInfo getBootMethod = typeof(DiskQuery).GetMethod("GetBootDriveIndex", BindingFlags.NonPublic | BindingFlags.Static)!;
+            object? bootResult = getBootMethod.Invoke(null, null);
             bootResult.Should().Be(3);
 
             // Case 6: Boot drive extents IOCTL returns false
@@ -658,7 +659,7 @@ public class DiskQueryTests
                 return false;
             };
 
-            var smart = DiskQuery.QuerySmartTelemetry(0, "Healthy");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(0, "Healthy");
             smart.HealthStatus.Should().Be("Healthy");
             smart.TemperatureC.Should().Be(50);
             smart.RemainingLifePercent.Should().Be(99);
@@ -682,7 +683,10 @@ public class DiskQueryTests
             {
                 // NVMe query is checked first; let NVMe fail to allow ATA check
                 uint protoType = BitConverter.ToUInt32(inBuf, 8);
-                if (protoType == 3) return false;
+                if (protoType == 3)
+                {
+                    return false;
+                }
 
                 if (protoType == 1 && outBuf.Length >= 560)
                 {
@@ -709,7 +713,7 @@ public class DiskQueryTests
                 return false;
             };
 
-            var smart = DiskQuery.QuerySmartTelemetry(1, "Healthy");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(1, "Healthy");
             smart.HealthStatus.Should().Be("Healthy");
             smart.TemperatureC.Should().Be(36);
             smart.RemainingLifePercent.Should().Be(98);
@@ -728,7 +732,7 @@ public class DiskQueryTests
         try
         {
             DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(IntPtr.Zero, true);
-            var smart = DiskQuery.QuerySmartTelemetry(99, "Warning");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(99, "Warning");
             smart.HealthStatus.Should().Be("Warning");
             smart.TemperatureC.Should().BeNull();
             smart.RemainingLifePercent.Should().BeNull();
@@ -782,7 +786,10 @@ public class DiskQueryTests
             DiskQuery.DeviceIoControlOverride = (handle, ioctl, inBuf, outBuf) =>
             {
                 uint protoType = BitConverter.ToUInt32(inBuf, 8);
-                if (protoType == 3) return false;
+                if (protoType == 3)
+                {
+                    return false;
+                }
 
                 if (protoType == 1 && outBuf.Length >= 560)
                 {
@@ -805,7 +812,7 @@ public class DiskQueryTests
                 return false;
             };
 
-            var smart = DiskQuery.QuerySmartTelemetry(2, "Healthy");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(2, "Healthy");
             smart.HealthStatus.Should().Be("Warning");
             smart.TotalReadTb.Should().BeApproximately(4.7, 0.1);
         }
@@ -816,5 +823,3 @@ public class DiskQueryTests
         }
     }
 }
-
-

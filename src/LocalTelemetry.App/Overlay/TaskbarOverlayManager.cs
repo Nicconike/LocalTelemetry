@@ -30,9 +30,9 @@ public sealed class TaskbarOverlayManager : IDisposable
         {
             lock (_syncLock)
             {
-                if (!_overlays.TryGetValue(PrimaryDisplayId, out var overlay))
+                if (!_overlays.TryGetValue(PrimaryDisplayId, out TaskbarOverlay? overlay))
                 {
-                    var primaryDisplay = DisplayInfo.EnumerateDisplays().FirstOrDefault(d => d.IsPrimary)
+                    DisplayInfo primaryDisplay = DisplayInfo.EnumerateDisplays().FirstOrDefault(d => d.IsPrimary)
                         ?? new DisplayInfo { Id = PrimaryDisplayId, IsPrimary = true };
                     overlay = OverlayFactory is not null ? OverlayFactory(_cfg, primaryDisplay) : new TaskbarOverlay(_cfg, primaryDisplay);
                     WireOverlay(overlay, true);
@@ -86,7 +86,11 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         Log.Info("Display settings change detected; synchronizing overlay monitors");
         try
         {
@@ -113,7 +117,7 @@ public sealed class TaskbarOverlayManager : IDisposable
         _isVisible = false;
         lock (_syncLock)
         {
-            foreach (var overlay in _overlays.Values)
+            foreach (TaskbarOverlay overlay in _overlays.Values)
             {
                 try
                 {
@@ -130,11 +134,15 @@ public sealed class TaskbarOverlayManager : IDisposable
     /// <inheritdoc/>
     public void RefreshOverlays()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         SyncOverlays("Refresh request");
         lock (_syncLock)
         {
-            foreach (var overlay in _overlays.Values)
+            foreach (TaskbarOverlay overlay in _overlays.Values)
             {
                 try
                 {
@@ -151,10 +159,14 @@ public sealed class TaskbarOverlayManager : IDisposable
     /// <inheritdoc/>
     public void UpdateSnapshot(TelemetrySnapshot snap)
     {
-        if (_disposed || !_isVisible || !_cfg.Overlay.Visible) return;
+        if (_disposed || !_isVisible || !_cfg.Overlay.Visible)
+        {
+            return;
+        }
+
         lock (_syncLock)
         {
-            foreach (var overlay in _overlays.Values)
+            foreach (TaskbarOverlay overlay in _overlays.Values)
             {
                 try
                 {
@@ -171,11 +183,15 @@ public sealed class TaskbarOverlayManager : IDisposable
     /// <inheritdoc/>
     public void RecoverTaskbars(string reason)
     {
-        if (_disposed || !_cfg.Overlay.Visible) return;
+        if (_disposed || !_cfg.Overlay.Visible)
+        {
+            return;
+        }
+
         SyncOverlays($"Recovery: {reason}");
         lock (_syncLock)
         {
-            foreach (var overlay in _overlays.Values)
+            foreach (TaskbarOverlay overlay in _overlays.Values)
             {
                 try
                 {
@@ -194,7 +210,7 @@ public sealed class TaskbarOverlayManager : IDisposable
     {
         lock (_syncLock)
         {
-            foreach (var overlay in _overlays.Values)
+            foreach (TaskbarOverlay overlay in _overlays.Values)
             {
                 try
                 {
@@ -214,10 +230,13 @@ public sealed class TaskbarOverlayManager : IDisposable
     /// <param name="reason">Trigger reason for the synchronization.</param>
     public void SyncOverlays(string reason)
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
 
-        var displays = DisplayInfo.EnumerateDisplays();
-        var desiredDisplayIds = DetermineDesiredDisplayIds(displays);
+        List<DisplayInfo> displays = DisplayInfo.EnumerateDisplays();
+        HashSet<string> desiredDisplayIds = DetermineDesiredDisplayIds(displays);
 
         lock (_syncLock)
         {
@@ -232,10 +251,10 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     private void RemoveObsoleteOverlays(HashSet<string> desiredDisplayIds, string reason)
     {
-        var idsToRemove = _overlays.Keys.Where(k => !desiredDisplayIds.Contains(k)).ToList();
-        foreach (var id in idsToRemove)
+        List<string> idsToRemove = [.. _overlays.Keys.Where(k => !desiredDisplayIds.Contains(k))];
+        foreach (string id in idsToRemove)
         {
-            if (_overlays.Remove(id, out var removedOverlay))
+            if (_overlays.Remove(id, out TaskbarOverlay? removedOverlay))
             {
                 string displayLabel = removedOverlay.TargetDisplay?.FriendlyName ?? id;
                 Log.Info($"Removing overlay for display '{id}' ({displayLabel}) - reason: {reason}");
@@ -248,9 +267,9 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     private void EnsureDesiredOverlays(List<DisplayInfo> displays, HashSet<string> desiredDisplayIds)
     {
-        foreach (var display in displays.Where(d => desiredDisplayIds.Contains(d.Id)))
+        foreach (DisplayInfo? display in displays.Where(d => desiredDisplayIds.Contains(d.Id)))
         {
-            if (_overlays.TryGetValue(display.Id, out var existingOverlay))
+            if (_overlays.TryGetValue(display.Id, out TaskbarOverlay? existingOverlay))
             {
                 UpdateExistingOverlay(existingOverlay, display);
             }
@@ -268,7 +287,7 @@ public sealed class TaskbarOverlayManager : IDisposable
     private void AttachNewOverlay(DisplayInfo display)
     {
         Log.Info($"Creating overlay for display '{display.Id}' ({display.FriendlyName})");
-        var overlay = OverlayFactory is not null
+        TaskbarOverlay overlay = OverlayFactory is not null
             ? OverlayFactory(_cfg, display)
             : new TaskbarOverlay(_cfg, display);
 
@@ -279,10 +298,7 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     private static void UpdateExistingOverlay(TaskbarOverlay overlay, DisplayInfo display)
     {
-        if (overlay.TargetDisplay is not null)
-        {
-            overlay.TargetDisplay.TaskbarHwnd = display.TaskbarHwnd;
-        }
+        overlay.TargetDisplay?.TaskbarHwnd = display.TaskbarHwnd;
 
         if (!overlay.Visible)
         {
@@ -304,7 +320,7 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     private static HashSet<string> ResolveSecondaryDisplayIds(List<DisplayInfo> displays)
     {
-        var secondaries = displays.Where(d => !d.IsPrimary).Select(d => d.Id).ToList();
+        List<string> secondaries = [.. displays.Where(d => !d.IsPrimary).Select(d => d.Id)];
         if (secondaries.Count > 0)
         {
             return new HashSet<string>(secondaries, StringComparer.OrdinalIgnoreCase);
@@ -347,7 +363,7 @@ public sealed class TaskbarOverlayManager : IDisposable
     {
         lock (_syncLock)
         {
-            foreach (var overlay in _overlays.Values)
+            foreach (TaskbarOverlay overlay in _overlays.Values)
             {
                 overlay.PauseTimers();
             }
@@ -359,7 +375,7 @@ public sealed class TaskbarOverlayManager : IDisposable
     {
         lock (_syncLock)
         {
-            foreach (var overlay in _overlays.Values)
+            foreach (TaskbarOverlay overlay in _overlays.Values)
             {
                 overlay.ResumeTimers();
             }
@@ -368,7 +384,11 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
 
         if (!SkipDisplaySettingsChangedHookForTesting)
@@ -385,7 +405,7 @@ public sealed class TaskbarOverlayManager : IDisposable
 
         lock (_syncLock)
         {
-            foreach (var overlay in _overlays.Values)
+            foreach (TaskbarOverlay overlay in _overlays.Values)
             {
                 UnwireOverlay(overlay);
                 overlay.Dispose();

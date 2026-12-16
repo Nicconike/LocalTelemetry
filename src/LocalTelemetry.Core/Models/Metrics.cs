@@ -70,15 +70,15 @@ public static class Metrics
     /// <param name="label">Display label (e.g. "NVMe 1" or "DISK0").</param>
     public static void RegisterDisk(string id, string label)
     {
-        var list = new MetricDescriptor[]
-        {
+        MetricDescriptor[] list =
+        [
             new($"disk_{id}_read", label, $"{label} Read", "MB/s", "disk"),
             new($"disk_{id}_write", label, $"{label} Write", "MB/s", "disk"),
             new($"disk_{id}_temp", label, $"{label} Temp", "°C", "disk"),
-        };
-        foreach (var m in list)
+        ];
+        foreach (MetricDescriptor m in list)
         {
-            if (_allMetricsById.TryGetValue(m.Id, out var existing))
+            if (_allMetricsById.TryGetValue(m.Id, out MetricDescriptor? existing))
             {
                 int idx = AllMetrics.IndexOf(existing);
                 if (idx >= 0)
@@ -94,15 +94,18 @@ public static class Metrics
         }
     }
 
-    private static string FormatGpu(string id, TelemetrySnapshot s, bool useFahrenheit) => id switch
+    private static string FormatGpu(string id, TelemetrySnapshot s, bool useFahrenheit)
     {
-        GpuPct => $"{s.GpuUsagePct:F0}%",
-        GpuTemp => Temp(s.GpuTempC, useFahrenheit),
-        GpuVram => $"{s.GpuVramUsedMb:F0}MB",
-        GpuFreq => s.GpuFreqMHz > 0 ? $"{s.GpuFreqMHz:F0}MHz" : "--",
-        GpuPower => s.GpuPowerW > 0 ? $"{s.GpuPowerW:F0}W" : "--",
-        _ => "--",
-    };
+        return id switch
+        {
+            GpuPct => $"{s.GpuUsagePct:F0}%",
+            GpuTemp => Temp(s.GpuTempC, useFahrenheit),
+            GpuVram => $"{s.GpuVramUsedMb:F0}MB",
+            GpuFreq => s.GpuFreqMHz > 0 ? $"{s.GpuFreqMHz:F0}MHz" : "--",
+            GpuPower => s.GpuPowerW > 0 ? $"{s.GpuPowerW:F0}W" : "--",
+            _ => "--",
+        };
+    }
 
     /// <summary>Formats a snapshot value for display based on metric ID.</summary>
     /// <param name="id">Metric identifier constant.</param>
@@ -111,7 +114,9 @@ public static class Metrics
     /// <param name="useFahrenheit">If true, display temperatures in Fahrenheit.</param>
     /// <returns>Formatted display string (e.g. "45%", "3.5GHz", "1.2GB/s").</returns>
     public static string Format(
-        string id, TelemetrySnapshot s, bool useBits, bool useFahrenheit) => id switch
+        string id, TelemetrySnapshot s, bool useBits, bool useFahrenheit)
+    {
+        return id switch
         {
             CpuPct => $"{s.CpuUsagePct:F0}%",
             CpuTemp => Temp(s.CpuTempPackageC, useFahrenheit),
@@ -127,20 +132,36 @@ public static class Metrics
             BatteryRate => FormatBatteryRate(s.BatteryPct, s.BatteryChargeRateW),
             _ => DiskValue(id, s, useFahrenheit),
         };
+    }
 
     private static string FormatBatteryRate(float pct, float rateW)
     {
-        if (pct <= 0) return "--";
-        if (rateW == 0) return "Full";
+        if (pct <= 0)
+        {
+            return "--";
+        }
+
+        if (rateW == 0)
+        {
+            return "Full";
+        }
+
         string sign = rateW > 0 ? "+" : "";
         return $"{sign}{rateW:F1}W";
     }
 
-    private static string Temp(float c, bool f) => TempString(c, f);
+    private static string Temp(float c, bool f)
+    {
+        return TempString(c, f);
+    }
 
     private static string Net(double bps, bool bits)
     {
-        if (bits) bps *= 8;
+        if (bits)
+        {
+            bps *= 8;
+        }
+
         string u = bits ? "b" : "B";
         return bps switch
         {
@@ -166,7 +187,11 @@ public static class Metrics
     private static string DiskValue(string id, TelemetrySnapshot s, bool useFahrenheit)
     {
         int last = id.LastIndexOf('_');
-        if (last < 0 || last < 5) return "--";
+        if (last is < 0 or < 5)
+        {
+            return "--";
+        }
+
         string aspect = id[(last + 1)..];
         string rawId = id[5..last];
         DiskSnapshot? disk = null;
@@ -174,7 +199,11 @@ public static class Metrics
         {
             if (s.Disks[i].Id == rawId) { disk = s.Disks[i]; break; }
         }
-        if (disk is null) return "--";
+        if (disk is null)
+        {
+            return "--";
+        }
+
         if (aspect == "temp")
         {
             return disk.TemperatureC.HasValue ? Temp(disk.TemperatureC.Value, useFahrenheit) : "--";
@@ -208,22 +237,25 @@ public static class Metrics
     /// <param name="useBits">If true, reserve for network speeds in bits; otherwise bytes.</param>
     /// <param name="useFahrenheit">If true, reserve for Fahrenheit temperatures; otherwise Celsius.</param>
     /// <returns>The maximum-width formatted string for the metric.</returns>
-    public static string WidestValueString(string id, bool useBits, bool useFahrenheit) => id switch
+    public static string WidestValueString(string id, bool useBits, bool useFahrenheit)
     {
-        CpuPct or RamPct or GpuPct or BatteryPct => "100%",
-        CpuTemp or GpuTemp => useFahrenheit ? "212°F" : "100°C",
-        CpuFreq => "9.99GHz",
-        CpuPower or GpuPower => "999W",
-        RamUsed => "999.9GB",
-        GpuVram => "65535MB",
-        GpuFreq => "9999MHz",
-        NetDown or NetUp => useBits ? "9999.9Gb/s" : "999.9GB/s",
-        NetTotal => "999.99TB",
-        BatteryRate => "+999.9W",
-        _ when id.StartsWith("disk_", StringComparison.Ordinal) && id.EndsWith("_temp", StringComparison.Ordinal) => useFahrenheit ? "212°F" : "100°C",
-        _ when id.StartsWith("disk_", StringComparison.Ordinal) => "999.9GB/s",
-        _ => "9999",
-    };
+        return id switch
+        {
+            CpuPct or RamPct or GpuPct or BatteryPct => "100%",
+            CpuTemp or GpuTemp => useFahrenheit ? "212°F" : "100°C",
+            CpuFreq => "9.99GHz",
+            CpuPower or GpuPower => "999W",
+            RamUsed => "999.9GB",
+            GpuVram => "65535MB",
+            GpuFreq => "9999MHz",
+            NetDown or NetUp => useBits ? "9999.9Gb/s" : "999.9GB/s",
+            NetTotal => "999.99TB",
+            BatteryRate => "+999.9W",
+            _ when id.StartsWith("disk_", StringComparison.Ordinal) && id.EndsWith("_temp", StringComparison.Ordinal) => useFahrenheit ? "212°F" : "100°C",
+            _ when id.StartsWith("disk_", StringComparison.Ordinal) => "999.9GB/s",
+            _ => "9999",
+        };
+    }
 
     /// <summary>Formats a temperature value for display.</summary>
     /// <param name="c">Temperature in Celsius.</param>
@@ -231,7 +263,11 @@ public static class Metrics
     /// <returns>Formatted string (e.g. "45°C" or "113°F") or "--" if unavailable.</returns>
     public static string TempString(float c, bool f)
     {
-        if (c <= 0) return "--";
-        return f ? $"{c * 1.8f + 32f:F0}°F" : $"{c:F0}°C";
+        return (c <= 0, f) switch
+        {
+            (true, _) => "--",
+            (false, true) => $"{c * 1.8f + 32f:F0}°F",
+            (false, false) => $"{c:F0}°C",
+        };
     }
 }

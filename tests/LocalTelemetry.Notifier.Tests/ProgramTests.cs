@@ -11,7 +11,7 @@ namespace LocalTelemetry.Notifier.Tests;
 
 public class ProgramTests
 {
-    private static readonly string[] ParentPidArgs = [Environment.ProcessId.ToString()];
+    private static readonly string[] ParentPidArgs = [Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)];
 
     public ProgramTests()
     {
@@ -22,8 +22,8 @@ public class ProgramTests
     public async Task ProcessMessageStreamAsync_ProcessesShowToastAction()
     {
         string input = JsonSerializer.Serialize(new { Action = "ShowToast", Title = "CPU Warning", Body = "Usage at 98%" });
-        using var reader = new StringReader(input);
-        using var cts = new CancellationTokenSource();
+        using StringReader reader = new(input);
+        using CancellationTokenSource cts = new();
 
         string? receivedTitle = null;
         string? receivedBody = null;
@@ -43,8 +43,8 @@ public class ProgramTests
     public async Task ProcessMessageStreamAsync_ShowToastWithNullFields_UsesDefaultFallbackValues()
     {
         string input = JsonSerializer.Serialize(new Program.NotificationMessage { Action = "ShowToast", Title = null, Body = null });
-        using var reader = new StringReader(input);
-        using var cts = new CancellationTokenSource();
+        using StringReader reader = new(input);
+        using CancellationTokenSource cts = new();
 
         string? receivedTitle = null;
         string? receivedBody = null;
@@ -64,8 +64,8 @@ public class ProgramTests
     public async Task ProcessMessageStreamAsync_ProcessesShutdownAction()
     {
         string input = JsonSerializer.Serialize(new { Action = "Shutdown" });
-        using var reader = new StringReader(input);
-        using var cts = new CancellationTokenSource();
+        using StringReader reader = new(input);
+        using CancellationTokenSource cts = new();
 
         bool toastFired = false;
         await Program.ProcessMessageStreamAsync(reader, cts, (_, _) => toastFired = true);
@@ -81,14 +81,14 @@ public class ProgramTests
             JsonSerializer.Serialize(new { Action = "ShowToast", Title = "CPU Warning", Body = "Usage at 98%" }),
             JsonSerializer.Serialize(new { Action = "Shutdown" }));
 
-        using var stream = new MemoryStream();
-        using (var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true })
+        using MemoryStream stream = new();
+        using (StreamWriter writer = new(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true })
         {
             await writer.WriteAsync(payload);
         }
         stream.Position = 0;
 
-        var fake = Substitute.For<Program.INotifierPipeServer>();
+        Program.INotifierPipeServer fake = Substitute.For<Program.INotifierPipeServer>();
         fake.Stream.Returns(stream);
         fake.WaitForConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 
@@ -96,7 +96,7 @@ public class ProgramTests
         try
         {
             Program.PipeServerFactory = () => fake;
-            using var cts = new CancellationTokenSource();
+            using CancellationTokenSource cts = new();
 
             string? receivedTitle = null;
             string? receivedBody = null;
@@ -120,7 +120,7 @@ public class ProgramTests
     [Fact]
     public async Task MonitorParentProcessAsync_CancelsCtsAfterParentExit()
     {
-        using var cts = new CancellationTokenSource();
+        using CancellationTokenSource cts = new();
         bool waitInvoked = false;
 
         await Program.MonitorParentProcessAsync(() =>
@@ -160,24 +160,24 @@ public class ProgramTests
     [WpfFact]
     public void HiddenForm_InitializationAndCreateParams()
     {
-        using var form = new Program.HiddenForm();
+        using Program.HiddenForm form = new();
         form.Should().NotBeNull();
         form.WindowState.Should().Be(FormWindowState.Minimized);
         form.ShowInTaskbar.Should().BeFalse();
         form.FormBorderStyle.Should().Be(FormBorderStyle.None);
         form.Opacity.Should().Be(0);
 
-        var cpProperty = typeof(Program.HiddenForm).GetProperty("CreateParams", BindingFlags.NonPublic | BindingFlags.Instance);
+        PropertyInfo? cpProperty = typeof(Program.HiddenForm).GetProperty("CreateParams", BindingFlags.NonPublic | BindingFlags.Instance);
         cpProperty.Should().NotBeNull();
 
-        var cp = (CreateParams)cpProperty.GetValue(form)!;
+        CreateParams cp = (CreateParams)cpProperty.GetValue(form)!;
         (cp.ExStyle & 0x00000080).Should().Be(0x00000080); // WS_EX_TOOLWINDOW
     }
 
     [Fact]
     public void NotificationMessage_PropertiesSetAndGet()
     {
-        var msg = new Program.NotificationMessage
+        Program.NotificationMessage msg = new()
         {
             Action = "ShowToast",
             Title = "Title",
@@ -192,11 +192,11 @@ public class ProgramTests
     [Fact]
     public void NamedPipeServerStreamWrapper_ExercisesAllStreamMembers()
     {
-        var wrapperType = typeof(Program).GetNestedType("NamedPipeServerStreamWrapper", BindingFlags.NonPublic);
+        Type? wrapperType = typeof(Program).GetNestedType("NamedPipeServerStreamWrapper", BindingFlags.NonPublic);
         wrapperType.Should().NotBeNull();
 
-        using var pipe = new NamedPipeServerStream("TestPipeNotifierWrapper", PipeDirection.In, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous);
-        var wrapper = (Program.INotifierPipeServer)Activator.CreateInstance(wrapperType, [pipe])!;
+        using NamedPipeServerStream pipe = new("TestPipeNotifierWrapper", PipeDirection.In, 1, PipeTransmissionMode.Message, PipeOptions.Asynchronous);
+        Program.INotifierPipeServer wrapper = (Program.INotifierPipeServer)Activator.CreateInstance(wrapperType, [pipe])!;
 
         wrapper.Stream.Should().NotBeNull();
         wrapper.Dispose();
@@ -212,10 +212,10 @@ public class ProgramTests
             Program.PipeServerFactory = null;
             Program.PipeName = "LocalTelemetryTestPipe_" + Guid.NewGuid().ToString("N");
 
-            var createMethod = typeof(Program).GetMethod("CreatePipeServer", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? createMethod = typeof(Program).GetMethod("CreatePipeServer", BindingFlags.NonPublic | BindingFlags.Static);
             createMethod.Should().NotBeNull();
 
-            using var server = (Program.INotifierPipeServer)createMethod.Invoke(null, null)!;
+            using Program.INotifierPipeServer server = (Program.INotifierPipeServer)createMethod.Invoke(null, null)!;
             server.Should().NotBeNull();
             server.Stream.Should().NotBeNull();
         }
@@ -229,7 +229,7 @@ public class ProgramTests
     [Fact]
     public void Program_ResolveLogPath_ReturnsValidPath()
     {
-        var resolveMethod = typeof(Program).GetMethod("ResolveLogPath", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? resolveMethod = typeof(Program).GetMethod("ResolveLogPath", BindingFlags.NonPublic | BindingFlags.Static);
         resolveMethod.Should().NotBeNull();
         string logPath = (string)resolveMethod.Invoke(null, null)!;
         logPath.Should().NotBeNullOrEmpty();
@@ -240,24 +240,24 @@ public class ProgramTests
     public void Program_Main_ExecutesFullLifecycleInStandaloneMode()
     {
         Func<Program.INotifierPipeServer>? originalFactory = Program.PipeServerFactory;
-        using var stream = new MemoryStream();
-        using (var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true })
+        using MemoryStream stream = new();
+        using (StreamWriter writer = new(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true })
         {
             writer.Write(JsonSerializer.Serialize(new { Action = "Shutdown" }));
         }
         stream.Position = 0;
 
-        var mockServer = Substitute.For<Program.INotifierPipeServer>();
+        Program.INotifierPipeServer mockServer = Substitute.For<Program.INotifierPipeServer>();
         mockServer.Stream.Returns(stream);
         mockServer.WaitForConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 
         try
         {
             Program.PipeServerFactory = () => mockServer;
-            var mainMethod = typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? mainMethod = typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static);
             mainMethod.Should().NotBeNull();
 
-            var mainThread = new Thread(() => mainMethod.Invoke(null, [Array.Empty<string>()]));
+            Thread mainThread = new(() => mainMethod.Invoke(null, [Array.Empty<string>()]));
             mainThread.SetApartmentState(ApartmentState.STA);
             mainThread.Start();
 
@@ -274,24 +274,24 @@ public class ProgramTests
     public void Program_Main_ExecutesFullLifecycleWithParentPid()
     {
         Func<Program.INotifierPipeServer>? originalFactory = Program.PipeServerFactory;
-        using var stream = new MemoryStream();
-        using (var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true })
+        using MemoryStream stream = new();
+        using (StreamWriter writer = new(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true })
         {
             writer.Write(JsonSerializer.Serialize(new { Action = "Shutdown" }));
         }
         stream.Position = 0;
 
-        var mockServer = Substitute.For<Program.INotifierPipeServer>();
+        Program.INotifierPipeServer mockServer = Substitute.For<Program.INotifierPipeServer>();
         mockServer.Stream.Returns(stream);
         mockServer.WaitForConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 
         try
         {
             Program.PipeServerFactory = () => mockServer;
-            var mainMethod = typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? mainMethod = typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static);
             mainMethod.Should().NotBeNull();
 
-            var mainThread = new Thread(() => mainMethod.Invoke(null, [ParentPidArgs]));
+            Thread mainThread = new(() => mainMethod.Invoke(null, [ParentPidArgs]));
             mainThread.SetApartmentState(ApartmentState.STA);
             mainThread.Start();
 
@@ -307,7 +307,7 @@ public class ProgramTests
     [Fact]
     public void Program_ResolveLogPath_HandlesStandardAndPortableModes()
     {
-        var resolveLogPath = typeof(Program).GetMethod("ResolveLogPath", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? resolveLogPath = typeof(Program).GetMethod("ResolveLogPath", BindingFlags.NonPublic | BindingFlags.Static);
         resolveLogPath.Should().NotBeNull();
 
         string markerFile = Path.Combine(AppContext.BaseDirectory, "app.mode");
@@ -320,7 +320,7 @@ public class ProgramTests
                 createdMarker = true;
             }
 
-            var pathStandard = (string)resolveLogPath.Invoke(null, null)!;
+            string pathStandard = (string)resolveLogPath.Invoke(null, null)!;
             pathStandard.Should().EndWith("lt_notifier.log");
         }
         finally
@@ -331,25 +331,25 @@ public class ProgramTests
             }
         }
 
-        var pathPortable = (string)resolveLogPath.Invoke(null, null)!;
+        string pathPortable = (string)resolveLogPath.Invoke(null, null)!;
         pathPortable.Should().EndWith("lt_notifier.log");
     }
 
     [WpfFact]
     public void Program_SetupShutdownListener_WhenHandleNotCreated_HooksLoad()
     {
-        var setupListener = typeof(Program).GetMethod("SetupShutdownListener", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? setupListener = typeof(Program).GetMethod("SetupShutdownListener", BindingFlags.NonPublic | BindingFlags.Static);
         setupListener.Should().NotBeNull();
 
-        var hiddenForm = new Program.HiddenForm();
-        using var cts = new CancellationTokenSource();
+        Program.HiddenForm hiddenForm = new();
+        using CancellationTokenSource cts = new();
 
         // Signal shutdown before handle is created
         cts.Cancel();
         setupListener.Invoke(null, [hiddenForm, cts]);
 
         // Simulating form load trigger
-        var onLoad = typeof(Form).GetMethod("OnLoad", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? onLoad = typeof(Form).GetMethod("OnLoad", BindingFlags.NonPublic | BindingFlags.Instance);
         onLoad?.Invoke(hiddenForm, [EventArgs.Empty]);
 
         hiddenForm.Dispose();
@@ -358,17 +358,17 @@ public class ProgramTests
     [Fact]
     public async Task ProcessMessageStreamAsync_HandlesUnknownActionAndInvalidJson()
     {
-        using var cts = new CancellationTokenSource();
+        using CancellationTokenSource cts = new();
 
         // 1. Unknown action
         string unknownInput = JsonSerializer.Serialize(new { Action = "UnknownAction123" });
-        using (var reader = new StringReader(unknownInput))
+        using (StringReader reader = new(unknownInput))
         {
             await Program.ProcessMessageStreamAsync(reader, cts, (_, _) => { });
         }
 
         // 2. Invalid JSON string
-        using (var reader = new StringReader("THIS IS NOT VALID JSON"))
+        using (StringReader reader = new("THIS IS NOT VALID JSON"))
         {
             await Program.ProcessMessageStreamAsync(reader, cts, (_, _) => { });
         }
@@ -383,7 +383,7 @@ public class ProgramTests
         try
         {
             Program.ToastFactory = (_, _) => throw new InvalidOperationException("Simulated toast failure");
-            var act = () => Program.ShowToast("Test Title", "Test Body");
+            Action act = () => Program.ShowToast("Test Title", "Test Body");
             act.Should().NotThrow();
         }
         finally
@@ -413,7 +413,9 @@ public class ProgramTests
             try
             {
                 if (Directory.Exists(tempDir))
+                {
                     Directory.Delete(tempDir, true);
+                }
             }
             catch (IOException ex)
             {
@@ -433,8 +435,8 @@ public class ProgramTests
             JsonSerializer.Serialize(new { Action = "UnknownCustomAction" }),
             JsonSerializer.Serialize(new { Action = "Shutdown" }));
 
-        using var reader = new StringReader(input);
-        using var cts = new CancellationTokenSource();
+        using StringReader reader = new(input);
+        using CancellationTokenSource cts = new();
 
         await Program.ProcessMessageStreamAsync(reader, cts, (_, _) => { });
 
@@ -450,14 +452,13 @@ public class ProgramTests
         try
         {
             int attempts = 0;
-            var fakeServer = Substitute.For<Program.INotifierPipeServer>();
+            Program.INotifierPipeServer fakeServer = Substitute.For<Program.INotifierPipeServer>();
             fakeServer.WaitForConnectionAsync(Arg.Any<CancellationToken>()).Returns(_ =>
             {
                 attempts++;
-                if (attempts == 1)
-                    throw new IOException("Simulated network/pipe failure");
-
-                return Task.FromException(new OperationCanceledException());
+                return attempts == 1
+                    ? throw new IOException("Simulated network/pipe failure")
+                    : Task.FromException(new OperationCanceledException());
             });
 
             Func<Program.INotifierPipeServer>? originalFactory = Program.PipeServerFactory;
@@ -465,9 +466,9 @@ public class ProgramTests
 
             try
             {
-                using var cts = new CancellationTokenSource();
-                var runTask = Program.RunPipeServerAsync(cts, (_, _) => { });
-                var act = async () => await runTask;
+                using CancellationTokenSource cts = new();
+                Task runTask = Program.RunPipeServerAsync(cts, (_, _) => { });
+                Func<Task> act = async () => await runTask;
                 await act.Should().ThrowAsync<OperationCanceledException>();
                 attempts.Should().BeGreaterThanOrEqualTo(2);
             }
@@ -485,24 +486,24 @@ public class ProgramTests
     [Fact]
     public async Task NamedPipeServerStreamWrapper_WaitForConnectionAsync_Coverage()
     {
-        var wrapperType = typeof(Program).Assembly.GetType("LocalTelemetry.Notifier.Program+NamedPipeServerStreamWrapper");
+        Type? wrapperType = typeof(Program).Assembly.GetType("LocalTelemetry.Notifier.Program+NamedPipeServerStreamWrapper");
         wrapperType.Should().NotBeNull();
 
-        using var pipeServer = new NamedPipeServerStream(
+        using NamedPipeServerStream pipeServer = new(
             "TestPipe_" + Guid.NewGuid().ToString("N"),
             PipeDirection.In,
             1,
             PipeTransmissionMode.Message,
             PipeOptions.Asynchronous);
 
-        var wrapper = (Program.INotifierPipeServer)Activator.CreateInstance(wrapperType, pipeServer)!;
+        Program.INotifierPipeServer wrapper = (Program.INotifierPipeServer)Activator.CreateInstance(wrapperType, pipeServer)!;
         using (wrapper)
         {
             wrapper.Stream.Should().NotBeNull();
-            using var cts = new CancellationTokenSource();
+            using CancellationTokenSource cts = new();
             await cts.CancelAsync();
 
-            var act = async () => await wrapper.WaitForConnectionAsync(cts.Token);
+            Func<Task> act = async () => await wrapper.WaitForConnectionAsync(cts.Token);
             await act.Should().ThrowAsync<OperationCanceledException>();
         }
     }
@@ -510,7 +511,7 @@ public class ProgramTests
     [Fact]
     public async Task MonitorParentProcessAsync_ArgumentException_LogsWarning()
     {
-        using var cts = new CancellationTokenSource();
+        using CancellationTokenSource cts = new();
         await Program.MonitorParentProcessAsync(() => throw new ArgumentException("Parent PID missing"), cts);
         cts.IsCancellationRequested.Should().BeTrue();
     }
@@ -518,13 +519,13 @@ public class ProgramTests
     [Fact]
     public async Task SetupParentMonitoring_NonExistentPid_Coverage()
     {
-        var method = typeof(Program).GetMethod("SetupParentMonitoring", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(Program).GetMethod("SetupParentMonitoring", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
-        using var cts = new CancellationTokenSource();
+        using CancellationTokenSource cts = new();
         method.Invoke(null, [99999999, cts]);
 
-        using var waitToken = new CancellationTokenSource(2000);
+        using CancellationTokenSource waitToken = new(2000);
         while (!cts.IsCancellationRequested && !waitToken.IsCancellationRequested)
         {
             await Task.Delay(10, TestContext.Current.CancellationToken);
@@ -536,20 +537,20 @@ public class ProgramTests
     [Fact]
     public async Task SetupParentMonitoring_RealExitingProcess_Coverage()
     {
-        var method = typeof(Program).GetMethod("SetupParentMonitoring", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(Program).GetMethod("SetupParentMonitoring", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
-        using var dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0")
+        using Process? dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0")
         {
             CreateNoWindow = true,
             UseShellExecute = false
         });
         dummyProc.Should().NotBeNull();
 
-        using var cts = new CancellationTokenSource();
+        using CancellationTokenSource cts = new();
         method.Invoke(null, [dummyProc.Id, cts]);
 
-        using var waitToken = new CancellationTokenSource(3000);
+        using CancellationTokenSource waitToken = new(3000);
         while (!cts.IsCancellationRequested && !waitToken.IsCancellationRequested)
         {
             await Task.Delay(20, TestContext.Current.CancellationToken);
@@ -561,10 +562,10 @@ public class ProgramTests
     [Fact]
     public void Program_UnhandledExceptionHandler_Coverage()
     {
-        var actEx = () => Program.OnUnhandledException(null, new UnhandledExceptionEventArgs(new InvalidOperationException("Test crash"), false));
+        Action actEx = () => Program.OnUnhandledException(null, new UnhandledExceptionEventArgs(new InvalidOperationException("Test crash"), false));
         actEx.Should().NotThrow();
 
-        var actNonEx = () => Program.OnUnhandledException(null, new UnhandledExceptionEventArgs("Not an exception", false));
+        Action actNonEx = () => Program.OnUnhandledException(null, new UnhandledExceptionEventArgs("Not an exception", false));
         actNonEx.Should().NotThrow();
     }
 
@@ -572,22 +573,25 @@ public class ProgramTests
     public void Program_Main_WithLockedLogFile_ExecutesErrorBranch()
     {
         Func<Program.INotifierPipeServer>? originalFactory = Program.PipeServerFactory;
-        using var stream = new MemoryStream();
-        using (var writer = new StreamWriter(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true })
+        using MemoryStream stream = new();
+        using (StreamWriter writer = new(stream, Encoding.UTF8, leaveOpen: true) { AutoFlush = true })
         {
             writer.Write(JsonSerializer.Serialize(new { Action = "Shutdown" }));
         }
         stream.Position = 0;
 
-        var mockServer = Substitute.For<Program.INotifierPipeServer>();
+        Program.INotifierPipeServer mockServer = Substitute.For<Program.INotifierPipeServer>();
         mockServer.Stream.Returns(stream);
         mockServer.WaitForConnectionAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
 
-        var resolveLogMethod = typeof(Program).GetMethod("ResolveLogPath", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? resolveLogMethod = typeof(Program).GetMethod("ResolveLogPath", BindingFlags.NonPublic | BindingFlags.Static);
         resolveLogMethod.Should().NotBeNull();
         string logPath = (string)resolveLogMethod.Invoke(null, null)!;
         string? dir = Path.GetDirectoryName(logPath);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
 
         FileStream? lockStream = null;
         try
@@ -595,10 +599,10 @@ public class ProgramTests
             lockStream = new FileStream(logPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             Program.PipeServerFactory = () => mockServer;
 
-            var mainMethod = typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? mainMethod = typeof(Program).GetMethod("Main", BindingFlags.NonPublic | BindingFlags.Static);
             mainMethod.Should().NotBeNull();
 
-            var mainThread = new Thread(() => mainMethod.Invoke(null, [Array.Empty<string>()]));
+            Thread mainThread = new(() => mainMethod.Invoke(null, [Array.Empty<string>()]));
             mainThread.SetApartmentState(ApartmentState.STA);
             mainThread.Start();
 
@@ -613,4 +617,3 @@ public class ProgramTests
         }
     }
 }
-

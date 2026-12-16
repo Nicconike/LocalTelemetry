@@ -132,14 +132,23 @@ public sealed partial class WddmGpuMonitor : IDisposable
     /// </summary>
     public void Reset()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         IsAvailable = false;
         _primed = false;
         _consecutiveErrors = 0;
 
         if (_query != IntPtr.Zero)
         {
-            PdhCloseQuery(_query);
+            int status = PdhCloseQuery(_query);
+            if (status != 0)
+            {
+                Diagnostics.Log.Debug($"PdhCloseQuery returned 0x{status:X8}");
+            }
+
             _query = IntPtr.Zero;
             _counter = IntPtr.Zero;
             _sharedMemCounter = IntPtr.Zero;
@@ -157,7 +166,9 @@ public sealed partial class WddmGpuMonitor : IDisposable
         {
             Init();
             if (IsAvailable)
+            {
                 Log.Debug("WDDM GPU monitor successfully re-initialized after reset");
+            }
         }
         catch (Exception ex)
         {
@@ -172,7 +183,10 @@ public sealed partial class WddmGpuMonitor : IDisposable
     /// </summary>
     public float GetUsagePct()
     {
-        if (!IsAvailable || _disposed) return 0f;
+        if (!IsAvailable || _disposed)
+        {
+            return 0f;
+        }
 
         try
         {
@@ -191,12 +205,7 @@ public sealed partial class WddmGpuMonitor : IDisposable
                 return 0f;
             }
 
-            if (!FetchCounterArray(_counter, out uint itemCount))
-            {
-                return 0f;
-            }
-
-            return CalculateMaxEngineUsage(itemCount);
+            return !FetchCounterArray(_counter, out uint itemCount) ? 0f : CalculateMaxEngineUsage(itemCount);
         }
         catch (Exception ex)
         {
@@ -211,18 +220,29 @@ public sealed partial class WddmGpuMonitor : IDisposable
     /// </summary>
     public float GetGpuMemoryUsedMb(string? luidFilter = null)
     {
-        if (!IsAvailable || _disposed) return 0f;
+        if (!IsAvailable || _disposed)
+        {
+            return 0f;
+        }
 
         IntPtr counter = _committedMemCounter != IntPtr.Zero ? _committedMemCounter : _sharedMemCounter;
-        if (counter == IntPtr.Zero) return 0f;
+        if (counter == IntPtr.Zero)
+        {
+            return 0f;
+        }
 
         try
         {
             if (!FetchCounterArray(counter, out uint itemCount))
+            {
                 return 0f;
+            }
 
             long totalRamBytes = SystemInfo.GetTotalRamBytes();
-            if (totalRamBytes <= 0) totalRamBytes = 128L * 1024 * 1024 * 1024;
+            if (totalRamBytes <= 0)
+            {
+                totalRamBytes = 128L * 1024 * 1024 * 1024;
+            }
 
             double chosenBytes = SelectAdapterMemoryBytes(itemCount, luidFilter, totalRamBytes);
             return (float)(chosenBytes / (1024.0 * 1024.0));
@@ -242,7 +262,9 @@ public sealed partial class WddmGpuMonitor : IDisposable
         for (uint i = 0; i < itemCount; i++)
         {
             if (!TryReadItemBytes((int)i * ItemStride, totalRamBytes, out double bytes, out string? instanceName))
+            {
                 continue;
+            }
 
             if (MatchesLuid(instanceName, luidFilter))
             {
@@ -251,7 +273,9 @@ public sealed partial class WddmGpuMonitor : IDisposable
             }
 
             if (bytes > maxFallbackBytes)
+            {
                 maxFallbackBytes = bytes;
+            }
         }
 
         return matchedBytes > 0.0 ? matchedBytes : maxFallbackBytes;
@@ -263,11 +287,16 @@ public sealed partial class WddmGpuMonitor : IDisposable
         instanceName = null;
 
         uint cStatus = unchecked((uint)Marshal.ReadInt32(_buffer, offset + CStatusOffset));
-        if (cStatus != 0) return false;
+        if (cStatus != 0)
+        {
+            return false;
+        }
 
         bytes = BitConverter.Int64BitsToDouble(Marshal.ReadInt64(_buffer, offset + ValueOffset));
         if (bytes <= 0.0 || bytes >= totalRamBytes || double.IsNaN(bytes) || double.IsInfinity(bytes))
+        {
             return false;
+        }
 
         IntPtr namePtr = Marshal.ReadIntPtr(_buffer, offset + NameOffset);
         instanceName = namePtr != IntPtr.Zero ? Marshal.PtrToStringUni(namePtr) : null;
@@ -284,7 +313,10 @@ public sealed partial class WddmGpuMonitor : IDisposable
     /// <summary>
     /// Legacy overload for backward compatibility with existing callers and tests.
     /// </summary>
-    public float GetSharedMemoryUsedMb() => GetGpuMemoryUsedMb();
+    public float GetSharedMemoryUsedMb()
+    {
+        return GetGpuMemoryUsedMb();
+    }
 
     private void HandleQueryError()
     {
@@ -303,7 +335,10 @@ public sealed partial class WddmGpuMonitor : IDisposable
         int status = PdhGetFormattedCounterArrayFunc(
             counterHandle, PdhFmtDouble, ref bufSize, ref itemCount, IntPtr.Zero);
 
-        if (itemCount == 0 || status != PdhMoreData) return false;
+        if (itemCount == 0 || status != PdhMoreData)
+        {
+            return false;
+        }
 
         EnsureBuffer((int)bufSize);
 
@@ -321,11 +356,17 @@ public sealed partial class WddmGpuMonitor : IDisposable
         {
             int offset = (int)i * ItemStride;
             uint cStatus = unchecked((uint)Marshal.ReadInt32(_buffer, offset + CStatusOffset));
-            if (cStatus != 0) continue;
+            if (cStatus != 0)
+            {
+                continue;
+            }
 
             double value = BitConverter.Int64BitsToDouble(
                 Marshal.ReadInt64(_buffer, offset + ValueOffset));
-            if (value <= 0.0) continue;
+            if (value <= 0.0)
+            {
+                continue;
+            }
 
             IntPtr namePtr = Marshal.ReadIntPtr(_buffer, offset + NameOffset);
             int engineKey = ComputeEngineKey(namePtr);
@@ -334,7 +375,10 @@ public sealed partial class WddmGpuMonitor : IDisposable
             sum += (float)value;
             _engineSums[engineKey] = sum;
 
-            if (sum > maxPct) maxPct = sum;
+            if (sum > maxPct)
+            {
+                maxPct = sum;
+            }
         }
 
         return Math.Clamp(maxPct, 0f, 100f);
@@ -348,17 +392,32 @@ public sealed partial class WddmGpuMonitor : IDisposable
     /// </summary>
     private static int ComputeEngineKey(IntPtr namePtr)
     {
-        if (namePtr == IntPtr.Zero) return 0;
+        if (namePtr == IntPtr.Zero)
+        {
+            return 0;
+        }
+
         string? name = Marshal.PtrToStringUni(namePtr);
-        if (string.IsNullOrEmpty(name)) return 0;
+        if (string.IsNullOrEmpty(name))
+        {
+            return 0;
+        }
 
         ReadOnlySpan<char> span = name.AsSpan();
         if (span.StartsWith("pid_", StringComparison.Ordinal))
         {
             span = span[4..];
             int idx = 0;
-            while (idx < span.Length && char.IsAsciiDigit(span[idx])) idx++;
-            if (idx < span.Length && span[idx] == '_') idx++;
+            while (idx < span.Length && char.IsAsciiDigit(span[idx]))
+            {
+                idx++;
+            }
+
+            if (idx < span.Length && span[idx] == '_')
+            {
+                idx++;
+            }
+
             span = span[idx..];
         }
 
@@ -377,8 +436,15 @@ public sealed partial class WddmGpuMonitor : IDisposable
     // Buffer management
     private void EnsureBuffer(int requiredSize)
     {
-        if (_bufferCapacity >= requiredSize) return;
-        if (_buffer != IntPtr.Zero) Marshal.FreeHGlobal(_buffer);
+        if (_bufferCapacity >= requiredSize)
+        {
+            return;
+        }
+
+        if (_buffer != IntPtr.Zero)
+        {
+            Marshal.FreeHGlobal(_buffer);
+        }
 
         // Over-allocate by 50% to reduce future reallocs from instance churn
         int newSize = requiredSize + requiredSize / 2;
@@ -390,12 +456,24 @@ public sealed partial class WddmGpuMonitor : IDisposable
     /// <summary>Releases PDH query handle and unmanaged buffer.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
         IsAvailable = false;
 
-        if (_query != IntPtr.Zero) PdhCloseQueryFunc(_query);
-        if (_buffer != IntPtr.Zero) Marshal.FreeHGlobal(_buffer);
+        if (_query != IntPtr.Zero)
+        {
+            PdhCloseQueryFunc(_query);
+        }
+
+        if (_buffer != IntPtr.Zero)
+        {
+            Marshal.FreeHGlobal(_buffer);
+        }
+
         _query = IntPtr.Zero;
         _counter = IntPtr.Zero;
         _sharedMemCounter = IntPtr.Zero;
@@ -478,13 +556,15 @@ public sealed partial class WddmGpuMonitor : IDisposable
         {
             Guid factoryGuid = new("7b7166ec-21c7-44ae-b21a-c9ae321ae369");
             if (CreateDXGIFactory1(ref factoryGuid, out IntPtr factoryPtr) != 0 || factoryPtr == IntPtr.Zero)
+            {
                 return null;
+            }
 
             try
             {
                 IntPtr factoryVtable = Marshal.ReadIntPtr(factoryPtr);
                 IntPtr enumPtr = Marshal.ReadIntPtr(factoryVtable, 12 * IntPtr.Size);
-                var enumAdapters1 = Marshal.GetDelegateForFunctionPointer<EnumAdapters1Delegate>(enumPtr);
+                EnumAdapters1Delegate enumAdapters1 = Marshal.GetDelegateForFunctionPointer<EnumAdapters1Delegate>(enumPtr);
 
                 uint i = 0;
                 string? firstHardwareLuid = null;
@@ -495,7 +575,7 @@ public sealed partial class WddmGpuMonitor : IDisposable
                     {
                         IntPtr vtable = Marshal.ReadIntPtr(adapterPtr);
                         IntPtr getDesc1Ptr = Marshal.ReadIntPtr(vtable, 10 * IntPtr.Size);
-                        var getDesc1 = Marshal.GetDelegateForFunctionPointer<GetDesc1Delegate>(getDesc1Ptr);
+                        GetDesc1Delegate getDesc1 = Marshal.GetDelegateForFunctionPointer<GetDesc1Delegate>(getDesc1Ptr);
                         getDesc1(adapterPtr, out DxgiAdapterDesc1 desc);
 
                         // Skip software renderers (DXGI_ADAPTER_FLAG_SOFTWARE = 2)

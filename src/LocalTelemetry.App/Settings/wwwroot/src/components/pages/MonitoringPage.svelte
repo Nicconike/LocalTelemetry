@@ -160,8 +160,10 @@
                                             $settings.monitoring[cat.logKey] =
                                                 i;
                                             onModeChange(cat.key, i);
-                                        }}>{label}</button
+                                        }}
                                     >
+                                        {label}
+                                    </button>
                                 {/each}
                             </div>
                         </div>
@@ -183,8 +185,10 @@
                             class:active={$settings.systemLogLevel === lvl}
                             onclick={() => {
                                 $settings.systemLogLevel = lvl;
-                            }}>{lvl}</button
+                            }}
                         >
+                            {lvl}
+                        </button>
                     {/each}
                 </div>
             </div>

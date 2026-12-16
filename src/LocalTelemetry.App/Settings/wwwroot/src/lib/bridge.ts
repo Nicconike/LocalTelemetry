@@ -9,8 +9,14 @@ function formatErrorDetail(error?: unknown): string | undefined {
     if (error instanceof Error) {
         return `${error.name}: ${error.message}\n${error.stack ?? ''}`;
     }
+    if (typeof error === 'string' || typeof error === 'number' || typeof error === 'boolean' || typeof error === 'bigint' || typeof error === 'symbol') {
+        return String(error);
+    }
+    if (typeof error === 'function') {
+        return error.name ? `[Function: ${error.name}]` : '[Function]';
+    }
     if (error !== undefined && error !== null) {
-        return typeof error === 'object' ? JSON.stringify(error) : String(error);
+        return JSON.stringify(error);
     }
     return undefined;
 }

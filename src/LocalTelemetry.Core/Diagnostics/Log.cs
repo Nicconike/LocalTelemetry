@@ -85,7 +85,10 @@ public static class Log
     }
 
     /// <summary>Resets the session deduplication cache. Primarily used for unit testing.</summary>
-    public static void ResetDeduplication() => _loggedMessages.Clear();
+    public static void ResetDeduplication()
+    {
+        _loggedMessages.Clear();
+    }
 
     /// <summary>Records the last error encountered during logger initialization, if any.</summary>
     public static Exception? LastInitError { get; internal set; }
@@ -131,7 +134,7 @@ public static class Log
                 RotateSystemLog(systemLogPath);
                 try
                 {
-                    var fs = new FileStream(systemLogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                    FileStream fs = new(systemLogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
                     _sysWriter = new StreamWriter(fs) { AutoFlush = true };
                 }
                 catch (Exception ex)
@@ -153,7 +156,11 @@ public static class Log
 
     private static void DeleteArchiveIfExists(string path)
     {
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path))
+        {
+            return;
+        }
+
         try { File.Delete(path); }
         catch (Exception ex)
         {
@@ -164,7 +171,11 @@ public static class Log
 
     private static void ShiftArchiveIfExists(string currentPath, string nextPath)
     {
-        if (!File.Exists(currentPath)) return;
+        if (!File.Exists(currentPath))
+        {
+            return;
+        }
+
         try { File.Move(currentPath, nextPath, overwrite: true); }
         catch (Exception ex)
         {
@@ -177,9 +188,16 @@ public static class Log
     {
         try
         {
-            if (MaxSystemLogBytes <= 0) return;
-            var fi = new FileInfo(systemLogPath);
-            if (!fi.Exists || fi.Length < MaxSystemLogBytes) return;
+            if (MaxSystemLogBytes <= 0)
+            {
+                return;
+            }
+
+            FileInfo fi = new(systemLogPath);
+            if (!fi.Exists || fi.Length < MaxSystemLogBytes)
+            {
+                return;
+            }
 
             string dir = fi.DirectoryName ?? string.Empty;
             string baseName = Path.GetFileNameWithoutExtension(systemLogPath);
@@ -211,7 +229,7 @@ public static class Log
     {
         try
         {
-            var fs = new FileStream(_metricsPath!, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            FileStream fs = new(_metricsPath!, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
             _metricWriter = new StreamWriter(fs) { AutoFlush = true };
         }
         catch (Exception ex)
@@ -227,7 +245,11 @@ public static class Log
     {
         lock (_lock)
         {
-            if (enabled == _metricsEnabled) return;
+            if (enabled == _metricsEnabled)
+            {
+                return;
+            }
+
             _metricsEnabled = enabled;
             if (!enabled && _metricWriter is not null)
             {
@@ -298,18 +320,25 @@ public static class Log
 
     private static string ModuleName(string? callerPath)
     {
-        if (string.IsNullOrEmpty(callerPath)) return "?";
+        if (string.IsNullOrEmpty(callerPath))
+        {
+            return "?";
+        }
 
         string normalized = callerPath.Replace('\\', '/');
 
-        foreach (var (pattern, module) in ModuleMappings)
+        foreach ((string? pattern, string? module) in ModuleMappings)
         {
             if (normalized.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+            {
                 return module;
+            }
         }
 
         if (normalized.EndsWith("/App.xaml.cs", StringComparison.OrdinalIgnoreCase) || normalized.EndsWith("/App.cs", StringComparison.OrdinalIgnoreCase))
+        {
             return "App";
+        }
 
         string fileName = Path.GetFileNameWithoutExtension(callerPath);
         return string.IsNullOrEmpty(fileName) ? "System" : fileName;
@@ -371,13 +400,20 @@ public static class Log
 
     private static void Write(StreamWriter? writer, Level level, string message, string? callerPath, Exception? ex)
     {
-        if (writer is null) return;
+        if (writer is null)
+        {
+            return;
+        }
 
         // Check if we are writing to the metrics log or system log and filter based on respective levels
         bool isMetrics = ReferenceEquals(writer, _metricWriter);
         Level activeFilter = isMetrics ? MetricsLevel : SystemLevel;
 
-        if (level > activeFilter || activeFilter == Level.Off) return;
+        if (level > activeFilter || activeFilter == Level.Off)
+        {
+            return;
+        }
+
         string module = ModuleName(callerPath);
         string cleanMessage = StripRedundantPrefixes(message, module);
 
@@ -386,7 +422,10 @@ public static class Log
         if (!isMetricData)
         {
             string dedupKey = $"{level}|{module}|{cleanMessage}|{ex?.GetType().FullName}";
-            if (!_loggedMessages.TryAdd(dedupKey, 0)) return;
+            if (!_loggedMessages.TryAdd(dedupKey, 0))
+            {
+                return;
+            }
         }
 
         string levelStr = level switch
@@ -397,7 +436,7 @@ public static class Log
             _ => "INFO"
         };
 
-        string timestamp = DateTime.Now.ToString("dd-MM-yyyy hh:mm:ss.fff tt");
+        string timestamp = DateTime.Now.ToString("dd-MM-yyyy hh:mm:ss.fff tt", System.Globalization.CultureInfo.InvariantCulture);
 
         string line = ex is null
             ? $"{timestamp} [{levelStr}] {module}: {cleanMessage}"
@@ -409,7 +448,10 @@ public static class Log
 
             // Re-resolve writer in case rollover updated the metric writer
             StreamWriter? targetWriter = isMetrics ? _metricWriter : _sysWriter;
-            if (targetWriter is null) return;
+            if (targetWriter is null)
+            {
+                return;
+            }
 
             try
             {
@@ -431,8 +473,11 @@ public static class Log
 
     private static void CheckMidnightRollover()
     {
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        if (today == _currentDate) return;
+        DateOnly today = DateOnly.FromDateTime(DateTime.Today);
+        if (today == _currentDate)
+        {
+            return;
+        }
 
         _currentDate = today;
 
@@ -441,7 +486,7 @@ public static class Log
         {
             try
             {
-                string dateStr = today.ToString("dd-MM-yyyy");
+                string dateStr = today.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
                 WriteLineAtomic(_sysWriter, $"---------------------------------- {dateStr} ----------------------------------");
             }
             catch (Exception ex)
@@ -479,7 +524,11 @@ public static class Log
 
     private static void CheckLiveSystemLogRoll()
     {
-        if (_sysWriter is null || _systemLogPath is null) return;
+        if (_sysWriter is null || _systemLogPath is null)
+        {
+            return;
+        }
+
         try
         {
             if (_sysWriter.BaseStream.Length >= MaxSystemLogBytes)
@@ -536,7 +585,7 @@ public static class Log
     {
         try
         {
-            var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+            FileStream fs = new(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
             _sysWriter = new StreamWriter(fs) { AutoFlush = true };
         }
         catch (Exception ex)
@@ -548,14 +597,18 @@ public static class Log
     }
 
     /// <summary>Writes an unmistakable visual header denoting the start of an application session.</summary>
-    public static void SessionStart(string version, bool isAdmin, string configPath, string mode, string? osName = null)
+    public static void SessionStart(string version, bool isAdmin, string mode)
     {
         lock (_lock)
         {
-            if (_sysWriter is null) return;
+            if (_sysWriter is null)
+            {
+                return;
+            }
+
             try
             {
-                string timestamp = DateTime.Now.ToString("dd-MM-yyyy hh:mm:ss.fff tt");
+                string timestamp = DateTime.Now.ToString("dd-MM-yyyy hh:mm:ss.fff tt", System.Globalization.CultureInfo.InvariantCulture);
                 string divider = new('-', 80);
 
                 WriteLineAtomic(_sysWriter, divider);
@@ -574,11 +627,15 @@ public static class Log
     {
         lock (_lock)
         {
-            if (_sysWriter is null || _sessionEnded) return;
+            if (_sysWriter is null || _sessionEnded)
+            {
+                return;
+            }
+
             _sessionEnded = true;
             try
             {
-                string timestamp = DateTime.Now.ToString("dd-MM-yyyy hh:mm:ss.fff tt");
+                string timestamp = DateTime.Now.ToString("dd-MM-yyyy hh:mm:ss.fff tt", System.Globalization.CultureInfo.InvariantCulture);
                 string uptimeStr = uptime.TotalHours >= 1
                     ? $"{(int)uptime.TotalHours}h {uptime.Minutes}m {uptime.Seconds}s"
                     : $"{uptime.Minutes}m {uptime.Seconds}s";
@@ -632,11 +689,17 @@ public static class Log
     // Callers MUST check per-category log mode before calling these methods.
     private static void EnsureMetricWriter()
     {
-        if (_metricWriter is not null) return;
+        if (_metricWriter is not null)
+        {
+            return;
+        }
+
         lock (_lock)
         {
             if (_metricWriter is null && _metricsEnabled)
+            {
                 OpenMetricsWriter();
+            }
         }
     }
 

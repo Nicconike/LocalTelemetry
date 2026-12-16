@@ -22,7 +22,7 @@ public class MetricsTests
     [Fact]
     public void Metrics_Format_AllCpuAndRamMetrics()
     {
-        var s = new TelemetrySnapshot
+        TelemetrySnapshot s = new()
         {
             CpuUsagePct = 45.2f,
             CpuTempPackageC = 65.0f,
@@ -36,15 +36,15 @@ public class MetricsTests
         Metrics.Format(Metrics.CpuTemp, s, false, false).Should().Be("65°C");
         Metrics.Format(Metrics.CpuTemp, s, false, true).Should().Be("149°F");
 
-        var sNoTemp = s with { CpuTempPackageC = 0f };
+        TelemetrySnapshot sNoTemp = s with { CpuTempPackageC = 0f };
         Metrics.Format(Metrics.CpuTemp, sNoTemp, false, false).Should().Be("--");
 
         Metrics.Format(Metrics.CpuFreq, s, false, false).Should().Be("4.20GHz");
-        var sNoFreq = s with { CpuFreqGhz = 0f };
+        TelemetrySnapshot sNoFreq = s with { CpuFreqGhz = 0f };
         Metrics.Format(Metrics.CpuFreq, sNoFreq, false, false).Should().Be("--");
 
         Metrics.Format(Metrics.CpuPower, s, false, false).Should().Be("85W");
-        var sNoPower = s with { CpuPackagePowerW = 0f };
+        TelemetrySnapshot sNoPower = s with { CpuPackagePowerW = 0f };
         Metrics.Format(Metrics.CpuPower, sNoPower, false, false).Should().Be("--");
 
         Metrics.Format(Metrics.RamPct, s, false, false).Should().Be("60%");
@@ -54,7 +54,7 @@ public class MetricsTests
     [Fact]
     public void Metrics_Format_AllGpuMetrics()
     {
-        var s = new TelemetrySnapshot
+        TelemetrySnapshot s = new()
         {
             GpuUsagePct = 95.0f,
             GpuTempC = 72.0f,
@@ -74,7 +74,7 @@ public class MetricsTests
     [Fact]
     public void Metrics_Format_AllNetworkMetrics()
     {
-        var s = new TelemetrySnapshot
+        TelemetrySnapshot s = new()
         {
             NetDownBps = 10_000_000_000,
             NetUpBps = 50_000_000,
@@ -84,34 +84,34 @@ public class MetricsTests
         Metrics.Format(Metrics.NetDown, s, false, false).Should().Be("10.0GB/s");
         Metrics.Format(Metrics.NetDown, s, true, false).Should().Be("80.0Gb/s");
 
-        var sMb = s with { NetDownBps = 5_000_000 };
+        TelemetrySnapshot sMb = s with { NetDownBps = 5_000_000 };
         Metrics.Format(Metrics.NetDown, sMb, false, false).Should().Be("5.0MB/s");
 
-        var sKb = s with { NetDownBps = 2_000 };
+        TelemetrySnapshot sKb = s with { NetDownBps = 2_000 };
         Metrics.Format(Metrics.NetDown, sKb, false, false).Should().Be("2.0KB/s");
 
-        var sB = s with { NetDownBps = 500 };
+        TelemetrySnapshot sB = s with { NetDownBps = 500 };
         Metrics.Format(Metrics.NetDown, sB, false, false).Should().Be("500B/s");
 
         Metrics.Format(Metrics.NetTotal, s, false, false).Should().Be("1.50TB");
 
-        var sGbTot = s with { NetTotalBytes = 2_500_000_000 };
+        TelemetrySnapshot sGbTot = s with { NetTotalBytes = 2_500_000_000 };
         Metrics.Format(Metrics.NetTotal, sGbTot, false, false).Should().Be("2.50GB");
 
-        var sMbTot = s with { NetTotalBytes = 15_000_000 };
+        TelemetrySnapshot sMbTot = s with { NetTotalBytes = 15_000_000 };
         Metrics.Format(Metrics.NetTotal, sMbTot, false, false).Should().Be("15.00MB");
 
-        var sKbTot = s with { NetTotalBytes = 50_000 };
+        TelemetrySnapshot sKbTot = s with { NetTotalBytes = 50_000 };
         Metrics.Format(Metrics.NetTotal, sKbTot, false, false).Should().Be("50.00KB");
 
-        var sBTot = s with { NetTotalBytes = 800 };
+        TelemetrySnapshot sBTot = s with { NetTotalBytes = 800 };
         Metrics.Format(Metrics.NetTotal, sBTot, false, false).Should().Be("800B");
 
-        var sOffline = new TelemetrySnapshot { NetDownBps = 0, NetUpBps = 0, NetInterfaceName = "" };
+        TelemetrySnapshot sOffline = new() { NetDownBps = 0, NetUpBps = 0, NetInterfaceName = "" };
         Metrics.Format(Metrics.NetDown, sOffline, false, false).Should().Be("--");
         Metrics.Format(Metrics.NetUp, sOffline, false, false).Should().Be("--");
 
-        var sConnectedIdle = new TelemetrySnapshot { NetDownBps = 0, NetUpBps = 0, NetInterfaceName = "Ethernet" };
+        TelemetrySnapshot sConnectedIdle = new() { NetDownBps = 0, NetUpBps = 0, NetInterfaceName = "Ethernet" };
         Metrics.Format(Metrics.NetDown, sConnectedIdle, false, false).Should().Be("0B/s");
         Metrics.Format(Metrics.NetUp, sConnectedIdle, false, false).Should().Be("0B/s");
     }
@@ -119,7 +119,7 @@ public class MetricsTests
     [Fact]
     public void Metrics_Format_AllBatteryMetrics()
     {
-        var s = new TelemetrySnapshot
+        TelemetrySnapshot s = new()
         {
             BatteryPct = 85.0f,
             BatteryChargeRateW = 45.0f,
@@ -128,13 +128,13 @@ public class MetricsTests
         Metrics.Format(Metrics.BatteryPct, s, false, false).Should().Be("85%");
         Metrics.Format(Metrics.BatteryRate, s, false, false).Should().Be("+45.0W");
 
-        var sDischarge = s with { BatteryChargeRateW = -15.0f };
+        TelemetrySnapshot sDischarge = s with { BatteryChargeRateW = -15.0f };
         Metrics.Format(Metrics.BatteryRate, sDischarge, false, false).Should().Be("-15.0W");
 
-        var sFull = s with { BatteryChargeRateW = 0f };
+        TelemetrySnapshot sFull = s with { BatteryChargeRateW = 0f };
         Metrics.Format(Metrics.BatteryRate, sFull, false, false).Should().Be("Full");
 
-        var sNoBat = s with { BatteryPct = 0f };
+        TelemetrySnapshot sNoBat = s with { BatteryPct = 0f };
         Metrics.Format(Metrics.BatteryPct, sNoBat, false, false).Should().Be("--");
         Metrics.Format(Metrics.BatteryRate, sNoBat, false, false).Should().Be("--");
     }
@@ -142,7 +142,7 @@ public class MetricsTests
     [Fact]
     public void Metrics_Format_DiskMetrics()
     {
-        var disk = new DiskSnapshot
+        DiskSnapshot disk = new()
         {
             Id = "disk0",
             ReadMBps = 1500.0f,
@@ -150,7 +150,7 @@ public class MetricsTests
             TemperatureC = 48,
         };
 
-        var s = new TelemetrySnapshot
+        TelemetrySnapshot s = new()
         {
             Disks = [disk]
         };
@@ -160,12 +160,12 @@ public class MetricsTests
         Metrics.Format("disk_disk0_temp", s, false, false).Should().Be("48°C");
         Metrics.Format("disk_disk0_temp", s, false, true).Should().Be("118°F");
 
-        var diskNoTemp = disk with { TemperatureC = null };
-        var sNoTemp = s with { Disks = [diskNoTemp] };
+        DiskSnapshot diskNoTemp = disk with { TemperatureC = null };
+        TelemetrySnapshot sNoTemp = s with { Disks = [diskNoTemp] };
         Metrics.Format("disk_disk0_temp", sNoTemp, false, false).Should().Be("--");
 
-        var diskKb = disk with { WriteMBps = 0.5f };
-        var sKb = s with { Disks = [diskKb] };
+        DiskSnapshot diskKb = disk with { WriteMBps = 0.5f };
+        TelemetrySnapshot sKb = s with { Disks = [diskKb] };
         Metrics.Format("disk_disk0_write", sKb, false, false).Should().Be("500KB/s");
 
         Metrics.Format("disk_nonexistent_read", s, false, false).Should().Be("--");

@@ -1,7 +1,7 @@
 using System.Net;
-using System.Net.Http;
 using LocalTelemetry.App.Services;
 using LocalTelemetry.Core.Config;
+using LocalTelemetry.Core.Models;
 using Xunit;
 
 namespace LocalTelemetry.App.Tests.Services;
@@ -55,30 +55,30 @@ public class UpdateCheckServiceTests
     public async Task CheckForUpdatesAsync_NewerReleaseAvailable_ReturnsUpdateAvailable()
     {
         string json = """
-        [
-          {
-            "tag_name": "v99.0.0",
-            "html_url": "https://github.com/Nicconike/LocalTelemetry/releases/tag/v99.0.0",
-            "body": "New release features",
-            "published_at": "2026-08-15T00:00:00Z",
-            "prerelease": false,
-            "draft": false
-          }
-        ]
-        """;
+    [
+      {
+        "tag_name": "v99.0.0",
+        "html_url": "https://github.com/Nicconike/LocalTelemetry/releases/tag/v99.0.0",
+        "body": "New release features",
+        "published_at": "2026-08-15T00:00:00Z",
+        "prerelease": false,
+        "draft": false
+      }
+    ]
+    """;
 
-        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        HttpResponseMessage response = new(HttpStatusCode.OK)
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
         };
 
-        var handler = new MockHttpMessageHandler(response);
-        using var client = new HttpClient(handler);
+        MockHttpMessageHandler handler = new(response);
+        using HttpClient client = new(handler);
 
-        var cfg = new AppSettings();
-        var service = new UpdateCheckService(cfg, client);
+        AppSettings cfg = new();
+        UpdateCheckService service = new(cfg, client);
 
-        var result = await service.CheckForUpdatesAsync(force: true);
+        UpdateCheckResult result = await service.CheckForUpdatesAsync(force: true);
 
         Assert.True(result.IsUpdateAvailable);
         Assert.False(result.IsPrerelease);
@@ -90,42 +90,42 @@ public class UpdateCheckServiceTests
     public async Task CheckForUpdatesAsync_Prerelease_FiltersCorrectly()
     {
         string json = """
-        [
-          {
-            "tag_name": "v99.0.0-beta.1",
-            "html_url": "https://github.com/Nicconike/LocalTelemetry/releases/tag/v99.0.0-beta.1",
-            "body": "Beta release",
-            "published_at": "2026-08-15T00:00:00Z",
-            "prerelease": true,
-            "draft": false
-          }
-        ]
-        """;
+    [
+      {
+        "tag_name": "v99.0.0-beta.1",
+        "html_url": "https://github.com/Nicconike/LocalTelemetry/releases/tag/v99.0.0-beta.1",
+        "body": "Beta release",
+        "published_at": "2026-08-15T00:00:00Z",
+        "prerelease": true,
+        "draft": false
+      }
+    ]
+    """;
 
-        var handlerNoPre = new MockHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK)
+        MockHttpMessageHandler handlerNoPre = new(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
         });
-        using var clientNoPre = new HttpClient(handlerNoPre);
+        using HttpClient clientNoPre = new(handlerNoPre);
 
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Updates.IncludePrereleases = false;
-        var serviceNoPre = new UpdateCheckService(cfg, clientNoPre);
+        UpdateCheckService serviceNoPre = new(cfg, clientNoPre);
 
-        var resultNoPre = await serviceNoPre.CheckForUpdatesAsync(force: true);
+        UpdateCheckResult resultNoPre = await serviceNoPre.CheckForUpdatesAsync(force: true);
         Assert.False(resultNoPre.IsUpdateAvailable);
         Assert.Equal("No stable release found", resultNoPre.ErrorMessage);
 
-        var handlerPre = new MockHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK)
+        MockHttpMessageHandler handlerPre = new(new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
         });
-        using var clientPre = new HttpClient(handlerPre);
+        using HttpClient clientPre = new(handlerPre);
 
         cfg.Updates.IncludePrereleases = true;
-        var servicePre = new UpdateCheckService(cfg, clientPre);
+        UpdateCheckService servicePre = new(cfg, clientPre);
 
-        var resultPre = await servicePre.CheckForUpdatesAsync(force: true);
+        UpdateCheckResult resultPre = await servicePre.CheckForUpdatesAsync(force: true);
         Assert.True(resultPre.IsUpdateAvailable);
         Assert.True(resultPre.IsPrerelease);
     }
@@ -134,25 +134,25 @@ public class UpdateCheckServiceTests
     public async Task CheckForUpdatesAsync_EmptyReleasesOrInvalidTag_ReturnsError()
     {
         string jsonEmpty = "[]";
-        var responseEmpty = new HttpResponseMessage(HttpStatusCode.OK)
+        HttpResponseMessage responseEmpty = new(HttpStatusCode.OK)
         {
             Content = new StringContent(jsonEmpty, System.Text.Encoding.UTF8, "application/json")
         };
-        var clientEmpty = new HttpClient(new MockHttpMessageHandler(responseEmpty));
+        HttpClient clientEmpty = new(new MockHttpMessageHandler(responseEmpty));
 
-        var cfg = new AppSettings();
-        var serviceEmpty = new UpdateCheckService(cfg, clientEmpty);
-        var resEmpty = await serviceEmpty.CheckForUpdatesAsync(force: true);
+        AppSettings cfg = new();
+        UpdateCheckService serviceEmpty = new(cfg, clientEmpty);
+        UpdateCheckResult resEmpty = await serviceEmpty.CheckForUpdatesAsync(force: true);
         Assert.Equal("No releases found", resEmpty.ErrorMessage);
 
         string jsonNullTag = """[ { "tag_name": "", "prerelease": false, "draft": false } ]""";
-        var responseNullTag = new HttpResponseMessage(HttpStatusCode.OK)
+        HttpResponseMessage responseNullTag = new(HttpStatusCode.OK)
         {
             Content = new StringContent(jsonNullTag, System.Text.Encoding.UTF8, "application/json")
         };
-        var clientNullTag = new HttpClient(new MockHttpMessageHandler(responseNullTag));
-        var serviceNullTag = new UpdateCheckService(cfg, clientNullTag);
-        var resNullTag = await serviceNullTag.CheckForUpdatesAsync(force: true);
+        HttpClient clientNullTag = new(new MockHttpMessageHandler(responseNullTag));
+        UpdateCheckService serviceNullTag = new(cfg, clientNullTag);
+        UpdateCheckResult resNullTag = await serviceNullTag.CheckForUpdatesAsync(force: true);
         Assert.Equal("No release version found", resNullTag.ErrorMessage);
     }
 
@@ -161,30 +161,30 @@ public class UpdateCheckServiceTests
     {
         string currentVer = UpdateCheckService.GetCurrentVersionString();
         string json = $$"""
-        [
-          {
-            "tag_name": "v{{currentVer}}",
-            "html_url": "https://github.com/Nicconike/LocalTelemetry/releases/tag/v{{currentVer}}",
-            "body": "Same release",
-            "published_at": "2026-08-15T00:00:00Z",
-            "prerelease": false,
-            "draft": false
-          }
-        ]
-        """;
+    [
+      {
+        "tag_name": "v{{currentVer}}",
+        "html_url": "https://github.com/Nicconike/LocalTelemetry/releases/tag/v{{currentVer}}",
+        "body": "Same release",
+        "published_at": "2026-08-15T00:00:00Z",
+        "prerelease": false,
+        "draft": false
+      }
+    ]
+    """;
 
-        var response = new HttpResponseMessage(HttpStatusCode.OK)
+        HttpResponseMessage response = new(HttpStatusCode.OK)
         {
             Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
         };
 
-        var handler = new MockHttpMessageHandler(response);
-        using var client = new HttpClient(handler);
+        MockHttpMessageHandler handler = new(response);
+        using HttpClient client = new(handler);
 
-        var cfg = new AppSettings();
-        var service = new UpdateCheckService(cfg, client);
+        AppSettings cfg = new();
+        UpdateCheckService service = new(cfg, client);
 
-        var result = await service.CheckForUpdatesAsync(force: true);
+        UpdateCheckResult result = await service.CheckForUpdatesAsync(force: true);
 
         Assert.False(result.IsUpdateAvailable);
         Assert.Equal(currentVer, result.LatestVersion);
@@ -194,14 +194,14 @@ public class UpdateCheckServiceTests
     [Fact]
     public async Task CheckForUpdatesAsync_HttpError_ReturnsErrorMessage()
     {
-        var response = new HttpResponseMessage(HttpStatusCode.NotFound);
-        var handler = new MockHttpMessageHandler(response);
-        using var client = new HttpClient(handler);
+        HttpResponseMessage response = new(HttpStatusCode.NotFound);
+        MockHttpMessageHandler handler = new(response);
+        using HttpClient client = new(handler);
 
-        var cfg = new AppSettings();
-        var service = new UpdateCheckService(cfg, client);
+        AppSettings cfg = new();
+        UpdateCheckService service = new(cfg, client);
 
-        var result = await service.CheckForUpdatesAsync(force: true);
+        UpdateCheckResult result = await service.CheckForUpdatesAsync(force: true);
 
         Assert.False(result.IsUpdateAvailable);
         Assert.NotNull(result.ErrorMessage);
@@ -210,13 +210,13 @@ public class UpdateCheckServiceTests
     [Fact]
     public async Task CheckForUpdatesAsync_ThrowsException_HandledGracefully()
     {
-        var handler = new MockHttpMessageHandler(_ => throw new HttpRequestException("Network failure"));
-        using var client = new HttpClient(handler);
+        MockHttpMessageHandler handler = new(_ => throw new HttpRequestException("Network failure"));
+        using HttpClient client = new(handler);
 
-        var cfg = new AppSettings();
-        var service = new UpdateCheckService(cfg, client);
+        AppSettings cfg = new();
+        UpdateCheckService service = new(cfg, client);
 
-        var result = await service.CheckForUpdatesAsync(force: true);
+        UpdateCheckResult result = await service.CheckForUpdatesAsync(force: true);
 
         Assert.False(result.IsUpdateAvailable);
         Assert.Equal("Could not connect to GitHub.", result.ErrorMessage);
@@ -225,12 +225,12 @@ public class UpdateCheckServiceTests
     [Fact]
     public async Task CheckForUpdatesAsync_BackgroundNotDue_SkipsCheck()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Updates.CheckFrequency = "weekly";
         cfg.Updates.LastCheckUtc = DateTime.UtcNow;
 
-        var service = new UpdateCheckService(cfg);
-        var result = await service.CheckForUpdatesAsync(force: false);
+        UpdateCheckService service = new(cfg);
+        UpdateCheckResult result = await service.CheckForUpdatesAsync(force: false);
 
         Assert.False(result.IsUpdateAvailable);
         Assert.Null(result.ErrorMessage);
@@ -239,12 +239,12 @@ public class UpdateCheckServiceTests
     [Fact]
     public void IsCheckDue_EvaluatesFrequencyCorrectly()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
 
         // Weekly with MinValue last check
         cfg.Updates.CheckFrequency = "weekly";
         cfg.Updates.LastCheckUtc = DateTime.MinValue;
-        var service = new UpdateCheckService(cfg);
+        UpdateCheckService service = new(cfg);
         Assert.True(service.IsCheckDue());
 
         // Weekly due (8 days ago) vs not due (2 days ago)

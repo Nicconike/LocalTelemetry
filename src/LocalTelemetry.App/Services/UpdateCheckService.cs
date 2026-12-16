@@ -1,5 +1,4 @@
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Reflection;
 using System.Runtime.Versioning;
 using System.Text.Json.Serialization;
@@ -23,8 +22,10 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
 
     private static HttpClient CreateDefaultHttpClient()
     {
-        var client = new HttpClient();
-        client.Timeout = TimeSpan.FromSeconds(8);
+        HttpClient client = new()
+        {
+            Timeout = TimeSpan.FromSeconds(8)
+        };
         client.DefaultRequestHeaders.Add("User-Agent", "LocalTelemetry-App");
         client.DefaultRequestHeaders.Add("Accept", "application/vnd.github.v3+json");
         return client;
@@ -36,10 +37,16 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
     public bool IsCheckDue()
     {
         string freq = _cfg.Updates.CheckFrequency?.ToLowerInvariant() ?? "weekly";
-        if (freq == "manual") return false;
+        if (freq == "manual")
+        {
+            return false;
+        }
 
         DateTime last = _cfg.Updates.LastCheckUtc;
-        if (last == DateTime.MinValue) return true;
+        if (last == DateTime.MinValue)
+        {
+            return true;
+        }
 
         TimeSpan elapsed = DateTime.UtcNow - last;
         return freq switch
@@ -58,9 +65,13 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
         string currentVer = GetCurrentVersionString();
 
         if (force)
+        {
             Log.Info($"Manual update check requested by user (Current: v{currentVer})");
+        }
         else
+        {
             Log.Debug($"Background update check initiating (Current: v{currentVer})");
+        }
 
         if (!force && !IsCheckDue())
         {
@@ -79,7 +90,7 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
             _cfg.Updates.LastCheckUtc = DateTime.UtcNow;
             _cfg.Save();
 
-            using var response = await _httpClient.GetAsync(GitHubReleasesUrl).ConfigureAwait(false);
+            using HttpResponseMessage response = await _httpClient.GetAsync(GitHubReleasesUrl).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 string statusMsg = $"GitHub API returned HTTP {(int)response.StatusCode} ({response.StatusCode})";
@@ -92,7 +103,7 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
                 };
             }
 
-            var releases = await response.Content.ReadFromJsonAsync<List<GitHubReleaseDto>>().ConfigureAwait(false);
+            List<GitHubReleaseDto>? releases = await response.Content.ReadFromJsonAsync<List<GitHubReleaseDto>>().ConfigureAwait(false);
             if (releases is null || releases.Count == 0)
             {
                 Log.Warn("No releases found on GitHub repository");
@@ -105,7 +116,7 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
             }
 
             bool includePrereleases = _cfg.Updates.IncludePrereleases;
-            var targetRelease = includePrereleases
+            GitHubReleaseDto? targetRelease = includePrereleases
                 ? releases.FirstOrDefault(r => !r.Draft)
                 : releases.FirstOrDefault(r => !r.Draft && !r.Prerelease);
 
@@ -166,14 +177,16 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
     /// </summary>
     public static string GetCurrentVersionString()
     {
-        var asm = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
-        var infoAttr = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+        Assembly asm = Assembly.GetEntryAssembly() ?? Assembly.GetExecutingAssembly();
+        AssemblyInformationalVersionAttribute? infoAttr = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>();
         string ver = infoAttr?.InformationalVersion ?? asm.GetName().Version?.ToString() ?? "0.1.0";
 
         // Strip commit hash suffix e.g. "0.1.0+a3f910b" -> "0.1.0"
         int plusIdx = ver.IndexOf('+');
         if (plusIdx > 0)
+        {
             ver = ver[..plusIdx];
+        }
 
         return ver.TrimStart('v', 'V');
     }
@@ -186,7 +199,7 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
     public static bool IsPrereleaseVersion(string? version = null)
     {
         string ver = version ?? GetCurrentVersionString();
-        return TryParseSemVer(ver, out var parsed) ? parsed.Prerelease is not null : ver.Contains('-');
+        return TryParseSemVer(ver, out ParsedSemVer parsed) ? parsed.Prerelease is not null : ver.Contains('-');
     }
 
     /// <summary>
@@ -194,8 +207,8 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
     /// </summary>
     public static bool IsVersionNewer(string currentVerStr, string latestVerStr)
     {
-        if (TryParseSemVer(currentVerStr, out var currentVer) &&
-            TryParseSemVer(latestVerStr, out var latestVer))
+        if (TryParseSemVer(currentVerStr, out ParsedSemVer currentVer) &&
+            TryParseSemVer(latestVerStr, out ParsedSemVer latestVer))
         {
             return CompareSemVer(latestVer, currentVer) > 0;
         }
@@ -203,13 +216,10 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
         string cleanCurrent = CleanVersionForParsing(currentVerStr);
         string cleanLatest = CleanVersionForParsing(latestVerStr);
 
-        if (Version.TryParse(cleanCurrent, out var cVer) &&
-            Version.TryParse(cleanLatest, out var lVer))
-        {
-            return lVer > cVer;
-        }
-
-        return string.Compare(latestVerStr, currentVerStr, StringComparison.OrdinalIgnoreCase) > 0;
+        return Version.TryParse(cleanCurrent, out Version? cVer) &&
+            Version.TryParse(cleanLatest, out Version? lVer)
+            ? lVer > cVer
+            : string.Compare(latestVerStr, currentVerStr, StringComparison.OrdinalIgnoreCase) > 0;
     }
 
     private readonly record struct ParsedSemVer(int Major, int Minor, int Patch, string? Prerelease);
@@ -221,10 +231,14 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
 
         int plusIdx = ver.IndexOf('+');
         if (plusIdx >= 0)
+        {
             ver = ver[..plusIdx];
+        }
 
         if (string.IsNullOrWhiteSpace(ver))
+        {
             return false;
+        }
 
         string? prerelease = null;
         int dashIdx = ver.IndexOf('-');
@@ -234,17 +248,23 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
             ver = ver[..dashIdx];
         }
 
-        var parts = ver.Split('.');
-        if (parts.Length < 2 || parts.Length > 4)
+        string[] parts = ver.Split('.');
+        if (parts.Length is < 2 or > 4)
+        {
             return false;
+        }
 
         if (!int.TryParse(parts[0], out int major) ||
             !int.TryParse(parts[1], out int minor))
+        {
             return false;
+        }
 
         int patch = 0;
         if (parts.Length >= 3 && !int.TryParse(parts[2], out patch))
+        {
             return false;
+        }
 
         parsed = new ParsedSemVer(major, minor, patch, prerelease);
         return true;
@@ -252,28 +272,44 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
 
     private static int CompareSemVer(ParsedSemVer a, ParsedSemVer b)
     {
-        if (a.Major != b.Major) return a.Major.CompareTo(b.Major);
-        if (a.Minor != b.Minor) return a.Minor.CompareTo(b.Minor);
-        if (a.Patch != b.Patch) return a.Patch.CompareTo(b.Patch);
+        if (a.Major != b.Major)
+        {
+            return a.Major.CompareTo(b.Major);
+        }
+
+        if (a.Minor != b.Minor)
+        {
+            return a.Minor.CompareTo(b.Minor);
+        }
+
+        if (a.Patch != b.Patch)
+        {
+            return a.Patch.CompareTo(b.Patch);
+        }
 
         // A stable release without a prerelease has higher precedence than a prerelease build
-        if (a.Prerelease is null && b.Prerelease is not null) return 1;
-        if (a.Prerelease is not null && b.Prerelease is null) return -1;
-        if (a.Prerelease is null && b.Prerelease is null) return 0;
-
-        return ComparePrereleaseSegments(a.Prerelease!, b.Prerelease!);
+        return (a.Prerelease, b.Prerelease) switch
+        {
+            (null, not null) => 1,
+            (not null, null) => -1,
+            (null, null) => 0,
+            (string ap, string bp) => ComparePrereleaseSegments(ap, bp),
+        };
     }
 
     private static int ComparePrereleaseSegments(string aPrerelease, string bPrerelease)
     {
-        var aParts = aPrerelease.Split('.');
-        var bParts = bPrerelease.Split('.');
+        string[] aParts = aPrerelease.Split('.');
+        string[] bParts = bPrerelease.Split('.');
         int minLen = Math.Min(aParts.Length, bParts.Length);
 
         for (int i = 0; i < minLen; i++)
         {
             int cmp = CompareIdentifier(aParts[i], bParts[i]);
-            if (cmp != 0) return cmp;
+            if (cmp != 0)
+            {
+                return cmp;
+            }
         }
 
         return aParts.Length.CompareTo(bParts.Length);
@@ -284,11 +320,17 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
         bool aIsNum = int.TryParse(aPart, out int aNum);
         bool bIsNum = int.TryParse(bPart, out int bNum);
 
-        if (aIsNum && bIsNum) return aNum.CompareTo(bNum);
-        if (aIsNum) return -1; // Numeric identifiers have lower precedence than non-numeric
-        if (bIsNum) return 1;
+        if (aIsNum && bIsNum)
+        {
+            return aNum.CompareTo(bNum);
+        }
 
-        return string.Compare(aPart, bPart, StringComparison.OrdinalIgnoreCase);
+        if (aIsNum)
+        {
+            return -1; // Numeric identifiers have lower precedence than non-numeric
+        }
+
+        return bIsNum ? 1 : string.Compare(aPart, bPart, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string CleanVersionForParsing(string ver)
@@ -296,10 +338,16 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
         ver = ver.TrimStart('v', 'V');
         int dashIdx = ver.IndexOf('-');
         if (dashIdx > 0)
+        {
             ver = ver[..dashIdx];
+        }
+
         int plusIdx = ver.IndexOf('+');
         if (plusIdx > 0)
+        {
             ver = ver[..plusIdx];
+        }
+
         return ver;
     }
 

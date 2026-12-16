@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.NetworkInformation;
 using System.Reflection;
 using FluentAssertions;
 using LocalTelemetry.Core.Hardware;
@@ -11,7 +12,7 @@ public class WindowsNetworkUsageProviderTests
     [Fact]
     public void WindowsNetworkUsageProvider_GetWindowsInstallDate_ReturnsValidDate()
     {
-        var installDate = WindowsNetworkUsageProvider.GetWindowsInstallDate();
+        DateTime installDate = WindowsNetworkUsageProvider.GetWindowsInstallDate();
         installDate.Should().BeBefore(DateTime.UtcNow);
         installDate.Year.Should().BeGreaterThan(2000);
     }
@@ -20,7 +21,7 @@ public class WindowsNetworkUsageProviderTests
     [Fact]
     public void WindowsNetworkUsageRecord_PropertiesSetAndGet()
     {
-        var rec = new WindowsNetworkUsageRecord
+        WindowsNetworkUsageRecord rec = new()
         {
             Date = "01-08-2026",
             InterfaceType = "Ethernet",
@@ -37,7 +38,7 @@ public class WindowsNetworkUsageProviderTests
     [Fact]
     public void WindowsNetworkUsageProvider_ResolveAdapterInterfaceName_ResolvesCorrectly()
     {
-        var method = typeof(WindowsNetworkUsageProvider).GetMethod("ResolveAdapterInterfaceName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(WindowsNetworkUsageProvider).GetMethod("ResolveAdapterInterfaceName", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         // Non-existent GUID tests fallback logic
@@ -51,10 +52,10 @@ public class WindowsNetworkUsageProviderTests
     [Fact]
     public async Task WindowsNetworkUsageProvider_ImportDateRangeAsync_And_MergeHistoricalRecord()
     {
-        var mergeRecord = typeof(WindowsNetworkUsageProvider).GetMethod("MergeHistoricalRecord", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mergeRecord = typeof(WindowsNetworkUsageProvider).GetMethod("MergeHistoricalRecord", BindingFlags.NonPublic | BindingFlags.Static);
 
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficImport_{Guid.NewGuid():N}.dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile historyFile = new(tempPath);
 
         try
         {
@@ -62,29 +63,29 @@ public class WindowsNetworkUsageProviderTests
             DateTime tenDaysAgo = DateTime.Today.AddDays(-10);
 
             // 1. Inverted date range -> returns failure
-            var invertedResult = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, yesterday, tenDaysAgo, TestContext.Current.CancellationToken);
+            WindowsUsageImportResult invertedResult = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, yesterday, tenDaysAgo, TestContext.Current.CancellationToken);
             invertedResult.Success.Should().BeFalse();
             invertedResult.ErrorMessage.Should().Contain("Start date must be before or equal to End date");
 
             // 2. Merge tests
-            var invalidFormat = new WindowsNetworkUsageRecord { Date = "invalid", InterfaceType = "Ethernet" };
+            WindowsNetworkUsageRecord invalidFormat = new() { Date = "invalid", InterfaceType = "Ethernet" };
             ((bool)mergeRecord!.Invoke(null, [historyFile, invalidFormat, DateTime.Today])!).Should().BeFalse();
 
             // Same day as today -> skipped
-            var todayRec = new WindowsNetworkUsageRecord { Date = DateTime.Today.ToString("dd-MM-yyyy"), InterfaceType = "Ethernet" };
+            WindowsNetworkUsageRecord todayRec = new() { Date = DateTime.Today.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture), InterfaceType = "Ethernet" };
             ((bool)mergeRecord.Invoke(null, [historyFile, todayRec, DateTime.Today])!).Should().BeFalse();
 
             // Historical record with higher bytes -> merged
-            var higherRec = new WindowsNetworkUsageRecord { Date = yesterday.ToString("dd-MM-yyyy"), InterfaceType = "Ethernet", DownBytes = 5000, UpBytes = 5000 };
+            WindowsNetworkUsageRecord higherRec = new() { Date = yesterday.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture), InterfaceType = "Ethernet", DownBytes = 5000, UpBytes = 5000 };
             ((bool)mergeRecord.Invoke(null, [historyFile, higherRec, DateTime.Today])!).Should().BeTrue();
 
             // Historical record with lower bytes -> skipped
-            var lowerRec = new WindowsNetworkUsageRecord { Date = yesterday.ToString("dd-MM-yyyy"), InterfaceType = "Ethernet", DownBytes = 10, UpBytes = 10 };
+            WindowsNetworkUsageRecord lowerRec = new() { Date = yesterday.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture), InterfaceType = "Ethernet", DownBytes = 10, UpBytes = 10 };
             ((bool)mergeRecord.Invoke(null, [historyFile, lowerRec, DateTime.Today])!).Should().BeFalse();
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -92,14 +93,14 @@ public class WindowsNetworkUsageProviderTests
     public async Task WindowsNetworkUsageProvider_Logging_InstallDate_And_ImportFlows()
     {
         // 1. GetWindowsInstallDate
-        var installDate = WindowsNetworkUsageProvider.GetWindowsInstallDate();
+        DateTime installDate = WindowsNetworkUsageProvider.GetWindowsInstallDate();
         installDate.Should().BeBefore(DateTime.UtcNow.AddDays(1));
 
         // 3. ImportAndSaveHistoryAsync with up to date history file
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficHistory_Import_{Guid.NewGuid():N}.json");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile historyFile = new(tempPath);
             DateTime yesterday = DateTime.Today.AddDays(-1);
             historyFile.SetDay(yesterday.Year, yesterday.Month, yesterday.Day, 1000, 2000, "Ethernet", "Test");
 
@@ -107,19 +108,19 @@ public class WindowsNetworkUsageProviderTests
             await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, TestContext.Current.CancellationToken);
 
             // ImportTodayBaselineAsync via reflection with empty vs existing
-            var importToday = typeof(WindowsNetworkUsageProvider).GetMethod("ImportTodayBaselineAsync", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? importToday = typeof(WindowsNetworkUsageProvider).GetMethod("ImportTodayBaselineAsync", BindingFlags.NonPublic | BindingFlags.Static);
             importToday.Should().NotBeNull();
-            var taskEmpty = (Task<bool>)importToday.Invoke(null, [historyFile, DateTime.Today, CancellationToken.None])!;
+            Task<bool> taskEmpty = (Task<bool>)importToday.Invoke(null, [historyFile, DateTime.Today, CancellationToken.None])!;
             await taskEmpty;
 
             // With cancellation token to hit cancelled path
-            using var cts = new CancellationTokenSource();
+            using CancellationTokenSource cts = new();
             await cts.CancelAsync();
             await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, cts.Token);
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -129,18 +130,18 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficHistory_Refresh_{Guid.NewGuid():N}.json");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
-            var act = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile);
+            TrafficHistoryFile historyFile = new(tempPath);
+            Func<Task> act = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile);
             await act.Should().NotThrowAsync();
 
-            using var cts = new CancellationTokenSource();
+            using CancellationTokenSource cts = new();
             await cts.CancelAsync();
-            var actCanceled = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, cts.Token);
+            Func<Task> actCanceled = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, cts.Token);
             await actCanceled.Should().NotThrowAsync();
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -150,23 +151,23 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficHistory_Future_{Guid.NewGuid():N}.json");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile historyFile = new(tempPath);
             DateTime startDate = DateTime.Today.AddDays(-2);
             DateTime futureDate = DateTime.Today.AddDays(10);
 
-            var result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, futureDate, TestContext.Current.CancellationToken);
+            WindowsUsageImportResult result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, futureDate, TestContext.Current.CancellationToken);
             result.Should().NotBeNull();
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [Fact]
     public void WindowsUsageImportResult_Properties_SetAndGet()
     {
-        var res = new WindowsUsageImportResult
+        WindowsUsageImportResult res = new()
         {
             Success = true,
             DaysImported = 5,
@@ -190,21 +191,21 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficHistory_Hist_{Guid.NewGuid():N}.json");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
-            var importHist = typeof(WindowsNetworkUsageProvider).GetMethod("ImportHistoricalRecordsAsync", BindingFlags.NonPublic | BindingFlags.Static);
+            TrafficHistoryFile historyFile = new(tempPath);
+            MethodInfo? importHist = typeof(WindowsNetworkUsageProvider).GetMethod("ImportHistoricalRecordsAsync", BindingFlags.NonPublic | BindingFlags.Static);
             importHist.Should().NotBeNull();
 
             DateTime start = DateTime.Today.AddDays(-3);
             DateTime end = DateTime.Today.AddDays(-1);
             DateTime today = DateTime.Today;
 
-            var task = (Task<int>)importHist.Invoke(null, [historyFile, start, end, today, CancellationToken.None])!;
+            Task<int> task = (Task<int>)importHist.Invoke(null, [historyFile, start, end, today, CancellationToken.None])!;
             int count = await task;
             count.Should().BeGreaterThanOrEqualTo(0);
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -212,15 +213,15 @@ public class WindowsNetworkUsageProviderTests
     public async Task WindowsNetworkUsageProvider_GetUsageAsync_SingleDay_And_HistoricalRange_Coverage()
     {
         // 1. Single day (start == end)
-        var singleDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
+        List<WindowsNetworkUsageRecord> singleDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
         singleDay.Should().NotBeNull();
 
         // 2. Historical chunk range (different dates)
-        var multiDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-3), DateTime.Today.AddDays(-1), TestContext.Current.CancellationToken);
+        List<WindowsNetworkUsageRecord> multiDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-3), DateTime.Today.AddDays(-1), TestContext.Current.CancellationToken);
         multiDay.Should().NotBeNull();
 
         // 3. With cancelled token
-        using var cts = new CancellationTokenSource();
+        using CancellationTokenSource cts = new();
         await cts.CancelAsync();
         Func<Task> act = async () => await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-3), DateTime.Today.AddDays(-1), cts.Token);
         await act.Should().ThrowAsync<OperationCanceledException>();
@@ -232,15 +233,15 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficDistinct_{Guid.NewGuid():N}.jsonl");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile historyFile = new(tempPath);
             DateTime yesterday = DateTime.Today.AddDays(-1);
-            string yesterdayStr = yesterday.ToString("dd-MM-yyyy");
+            string yesterdayStr = yesterday.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
 
-            var mergeRecord = typeof(WindowsNetworkUsageProvider).GetMethod(
+            MethodInfo mergeRecord = typeof(WindowsNetworkUsageProvider).GetMethod(
                 "MergeHistoricalRecord", BindingFlags.NonPublic | BindingFlags.Static)!;
 
-            var wifi = new WindowsNetworkUsageRecord { Date = yesterdayStr, InterfaceType = "WiFi", DownBytes = 1000, UpBytes = 500 };
-            var ethernet = new WindowsNetworkUsageRecord { Date = yesterdayStr, InterfaceType = "Ethernet", DownBytes = 2000, UpBytes = 1000 };
+            WindowsNetworkUsageRecord wifi = new() { Date = yesterdayStr, InterfaceType = "WiFi", DownBytes = 1000, UpBytes = 500 };
+            WindowsNetworkUsageRecord ethernet = new() { Date = yesterdayStr, InterfaceType = "Ethernet", DownBytes = 2000, UpBytes = 1000 };
 
             ((bool)mergeRecord.Invoke(null, [historyFile, wifi, DateTime.Today])!).Should().BeTrue();
             ((bool)mergeRecord.Invoke(null, [historyFile, ethernet, DateTime.Today])!).Should().BeTrue();
@@ -250,14 +251,14 @@ public class WindowsNetworkUsageProviderTests
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [Fact]
     public void WindowsNetworkUsageProvider_InstallDate_Parsers_Coverage()
     {
-        var parseTimeMethod = typeof(WindowsNetworkUsageProvider).GetMethod(
+        MethodInfo? parseTimeMethod = typeof(WindowsNetworkUsageProvider).GetMethod(
             "TryParseInstallTime", BindingFlags.NonPublic | BindingFlags.Static);
         parseTimeMethod.Should().NotBeNull();
 
@@ -270,7 +271,7 @@ public class WindowsNetworkUsageProviderTests
         ((DateTime?)parseTimeMethod.Invoke(null, [validFileTime])).Should().NotBeNull();
 
         // 2. TryParseInstallDate
-        var parseDateMethod = typeof(WindowsNetworkUsageProvider).GetMethod(
+        MethodInfo? parseDateMethod = typeof(WindowsNetworkUsageProvider).GetMethod(
             "TryParseInstallDate", BindingFlags.NonPublic | BindingFlags.Static);
         parseDateMethod.Should().NotBeNull();
 
@@ -300,7 +301,7 @@ public class WindowsNetworkUsageProviderTests
     [Fact]
     public void WindowsNetworkUsageProvider_ClampImportRange_ValidatesBoundaries()
     {
-        var clampMethod = typeof(WindowsNetworkUsageProvider).GetMethod(
+        MethodInfo? clampMethod = typeof(WindowsNetworkUsageProvider).GetMethod(
             "ClampImportRange", BindingFlags.NonPublic | BindingFlags.Static);
         clampMethod.Should().NotBeNull();
 
@@ -308,17 +309,17 @@ public class WindowsNetworkUsageProviderTests
         DateTime past100Days = today.AddDays(-100);
         DateTime future10Days = today.AddDays(10);
 
-        var clampedObj = clampMethod.Invoke(null, [past100Days, future10Days]);
+        object? clampedObj = clampMethod.Invoke(null, [past100Days, future10Days]);
         clampedObj.Should().NotBeNull();
-        var tuple = ((DateTime Start, DateTime End))clampedObj;
+        (DateTime Start, DateTime End) = ((DateTime Start, DateTime End))clampedObj;
 
-        tuple.Start.Should().Be(today.AddDays(-60));
-        tuple.End.Should().Be(today);
+        Start.Should().Be(today.AddDays(-60));
+        End.Should().Be(today);
 
         DateTime inRangeStart = today.AddDays(-20);
         DateTime inRangeEnd = today.AddDays(-5);
-        var inRangeObj = clampMethod.Invoke(null, [inRangeStart, inRangeEnd]);
-        var inRangeTuple = ((DateTime Start, DateTime End))inRangeObj!;
+        object? inRangeObj = clampMethod.Invoke(null, [inRangeStart, inRangeEnd]);
+        (DateTime Start, DateTime End) inRangeTuple = ((DateTime Start, DateTime End))inRangeObj!;
 
         inRangeTuple.Start.Should().Be(inRangeStart);
         inRangeTuple.End.Should().Be(inRangeEnd);
@@ -330,30 +331,30 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficInvalid_{Guid.NewGuid():N}.dat");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
-            var mergeRecord = typeof(WindowsNetworkUsageProvider).GetMethod(
+            TrafficHistoryFile historyFile = new(tempPath);
+            MethodInfo mergeRecord = typeof(WindowsNetworkUsageProvider).GetMethod(
                 "MergeHistoricalRecord", BindingFlags.NonPublic | BindingFlags.Static)!;
 
             // Non-three-part strings
-            var twoParts = new WindowsNetworkUsageRecord { Date = "01-08", InterfaceType = "Ethernet" };
+            WindowsNetworkUsageRecord twoParts = new() { Date = "01-08", InterfaceType = "Ethernet" };
             ((bool)mergeRecord.Invoke(null, [historyFile, twoParts, DateTime.Today])!).Should().BeFalse();
 
-            var fourParts = new WindowsNetworkUsageRecord { Date = "01-08-2026-00", InterfaceType = "Ethernet" };
+            WindowsNetworkUsageRecord fourParts = new() { Date = "01-08-2026-00", InterfaceType = "Ethernet" };
             ((bool)mergeRecord.Invoke(null, [historyFile, fourParts, DateTime.Today])!).Should().BeFalse();
 
             // Non-numeric tokens
-            var badDay = new WindowsNetworkUsageRecord { Date = "xx-08-2026", InterfaceType = "Ethernet" };
+            WindowsNetworkUsageRecord badDay = new() { Date = "xx-08-2026", InterfaceType = "Ethernet" };
             ((bool)mergeRecord.Invoke(null, [historyFile, badDay, DateTime.Today])!).Should().BeFalse();
 
-            var badMonth = new WindowsNetworkUsageRecord { Date = "01-yy-2026", InterfaceType = "Ethernet" };
+            WindowsNetworkUsageRecord badMonth = new() { Date = "01-yy-2026", InterfaceType = "Ethernet" };
             ((bool)mergeRecord.Invoke(null, [historyFile, badMonth, DateTime.Today])!).Should().BeFalse();
 
-            var badYear = new WindowsNetworkUsageRecord { Date = "01-08-zzzz", InterfaceType = "Ethernet" };
+            WindowsNetworkUsageRecord badYear = new() { Date = "01-08-zzzz", InterfaceType = "Ethernet" };
             ((bool)mergeRecord.Invoke(null, [historyFile, badYear, DateTime.Today])!).Should().BeFalse();
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -363,31 +364,31 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficMerge_{Guid.NewGuid():N}.dat");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
-            var mergeRecords = typeof(WindowsNetworkUsageProvider).GetMethod(
+            TrafficHistoryFile historyFile = new(tempPath);
+            MethodInfo? mergeRecords = typeof(WindowsNetworkUsageProvider).GetMethod(
                 "MergeRecords", BindingFlags.NonPublic | BindingFlags.Static);
             mergeRecords.Should().NotBeNull();
 
             DateTime yesterday = DateTime.Today.AddDays(-1);
             DateTime twoDaysAgo = DateTime.Today.AddDays(-2);
 
-            var zeroTraffic = new WindowsNetworkUsageRecord { Date = yesterday.ToString("dd-MM-yyyy"), InterfaceType = "Ethernet", DownBytes = 0, UpBytes = 0 };
-            var validTraffic1 = new WindowsNetworkUsageRecord { Date = yesterday.ToString("dd-MM-yyyy"), InterfaceType = "Ethernet", DownBytes = 4000, UpBytes = 2000 };
-            var validTraffic2 = new WindowsNetworkUsageRecord { Date = twoDaysAgo.ToString("dd-MM-yyyy"), InterfaceType = "WiFi", DownBytes = 6000, UpBytes = 3000 };
-            var invalidDateTraffic = new WindowsNetworkUsageRecord { Date = "invalid-date", InterfaceType = "Ethernet", DownBytes = 500, UpBytes = 250 };
+            WindowsNetworkUsageRecord zeroTraffic = new() { Date = yesterday.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture), InterfaceType = "Ethernet", DownBytes = 0, UpBytes = 0 };
+            WindowsNetworkUsageRecord validTraffic1 = new() { Date = yesterday.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture), InterfaceType = "Ethernet", DownBytes = 4000, UpBytes = 2000 };
+            WindowsNetworkUsageRecord validTraffic2 = new() { Date = twoDaysAgo.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture), InterfaceType = "WiFi", DownBytes = 6000, UpBytes = 3000 };
+            WindowsNetworkUsageRecord invalidDateTraffic = new() { Date = "invalid-date", InterfaceType = "Ethernet", DownBytes = 500, UpBytes = 250 };
 
-            var uniqueDays = new HashSet<string>();
-            var resultObj = mergeRecords.Invoke(null, [historyFile, new List<WindowsNetworkUsageRecord> { zeroTraffic, validTraffic1, validTraffic2, invalidDateTraffic }, uniqueDays]);
+            HashSet<string> uniqueDays = [];
+            object? resultObj = mergeRecords.Invoke(null, [historyFile, new List<WindowsNetworkUsageRecord> { zeroTraffic, validTraffic1, validTraffic2, invalidDateTraffic }, uniqueDays]);
             resultObj.Should().NotBeNull();
 
-            var tuple = ((long TotalDown, long TotalUp))resultObj;
-            tuple.TotalDown.Should().Be(10000);
-            tuple.TotalUp.Should().Be(5000);
+            (long TotalDown, long TotalUp) = ((long TotalDown, long TotalUp))resultObj;
+            TotalDown.Should().Be(10000);
+            TotalUp.Should().Be(5000);
             uniqueDays.Should().HaveCount(2);
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -401,7 +402,7 @@ public class WindowsNetworkUsageProviderTests
         WindowsNetworkUsageProvider.ResolveAdapterInterfaceName(unknownGuid, 999).Should().Be("IanaType999");
 
         // Real interface lookup if any present
-        var firstNic = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault();
+        NetworkInterface? firstNic = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces().FirstOrDefault();
         if (firstNic != null && !string.IsNullOrEmpty(firstNic.Name))
         {
             string cleanId = firstNic.Id?.Trim("{}".ToCharArray()) ?? string.Empty;
@@ -412,9 +413,9 @@ public class WindowsNetworkUsageProviderTests
     [Fact]
     public void WindowsNetworkUsageProvider_TryParseInstallTime_And_TryParseInstallDate_Coverage()
     {
-        var parseTime = typeof(WindowsNetworkUsageProvider).GetMethod(
+        MethodInfo parseTime = typeof(WindowsNetworkUsageProvider).GetMethod(
             "TryParseInstallTime", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var parseDate = typeof(WindowsNetworkUsageProvider).GetMethod(
+        MethodInfo parseDate = typeof(WindowsNetworkUsageProvider).GetMethod(
             "TryParseInstallDate", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         // TryParseInstallTime
@@ -425,8 +426,8 @@ public class WindowsNetworkUsageProviderTests
         parseTime.Invoke(null, [new DateTime(1990, 1, 1, 0, 0, 0, DateTimeKind.Utc).ToFileTimeUtc()]).Should().BeNull();
         parseTime.Invoke(null, [DateTime.UtcNow.AddYears(2).ToFileTimeUtc()]).Should().BeNull();
 
-        var validTime = DateTime.UtcNow.AddYears(-1);
-        var resTime = (DateTime?)parseTime.Invoke(null, [validTime.ToFileTimeUtc()]);
+        DateTime validTime = DateTime.UtcNow.AddYears(-1);
+        DateTime? resTime = (DateTime?)parseTime.Invoke(null, [validTime.ToFileTimeUtc()]);
         resTime.Should().NotBeNull();
         resTime.Value.Year.Should().Be(validTime.Year);
 
@@ -438,13 +439,13 @@ public class WindowsNetworkUsageProviderTests
         parseDate.Invoke(null, [(int)DateTimeOffset.Parse("1990-01-01", CultureInfo.InvariantCulture).ToUnixTimeSeconds()]).Should().BeNull();
         parseDate.Invoke(null, [DateTimeOffset.UtcNow.AddYears(2).ToUnixTimeSeconds()]).Should().BeNull();
 
-        var validSecondsInt = (int)DateTimeOffset.UtcNow.AddYears(-1).ToUnixTimeSeconds();
-        var resDateInt = (DateTime?)parseDate.Invoke(null, [validSecondsInt]);
+        int validSecondsInt = (int)DateTimeOffset.UtcNow.AddYears(-1).ToUnixTimeSeconds();
+        DateTime? resDateInt = (DateTime?)parseDate.Invoke(null, [validSecondsInt]);
         resDateInt.Should().NotBeNull();
         resDateInt.Value.Year.Should().Be(validTime.Year);
 
-        var validSecondsLong = DateTimeOffset.UtcNow.AddYears(-1).ToUnixTimeSeconds();
-        var resDateLong = (DateTime?)parseDate.Invoke(null, [validSecondsLong]);
+        long validSecondsLong = DateTimeOffset.UtcNow.AddYears(-1).ToUnixTimeSeconds();
+        DateTime? resDateLong = (DateTime?)parseDate.Invoke(null, [validSecondsLong]);
         resDateLong.Should().NotBeNull();
         resDateLong.Value.Year.Should().Be(validTime.Year);
     }
@@ -455,23 +456,23 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficDetail_{Guid.NewGuid():N}.json");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile historyFile = new(tempPath);
             DateTime startDate = DateTime.Today.AddDays(-5);
             DateTime endDate = DateTime.Today.AddDays(-1);
 
             // Import past range
-            var result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, endDate, TestContext.Current.CancellationToken);
+            WindowsUsageImportResult result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, endDate, TestContext.Current.CancellationToken);
             result.Success.Should().BeTrue();
             result.DaysImported.Should().BeGreaterThanOrEqualTo(0);
 
             // Re-import same range -> days imported should be 0 and message indicates up-to-date or no activity
-            var reimport = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, endDate, TestContext.Current.CancellationToken);
+            WindowsUsageImportResult reimport = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, startDate, endDate, TestContext.Current.CancellationToken);
             reimport.Success.Should().BeTrue();
             reimport.Message.Should().NotBeNullOrEmpty();
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -481,24 +482,24 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficHistBase_{Guid.NewGuid():N}.json");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
-            var importHist = typeof(WindowsNetworkUsageProvider).GetMethod("ImportHistoricalRecordsAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+            TrafficHistoryFile historyFile = new(tempPath);
+            MethodInfo importHist = typeof(WindowsNetworkUsageProvider).GetMethod("ImportHistoricalRecordsAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
 
             // Import across valid past date range
             DateTime start = DateTime.Today.AddDays(-4);
             DateTime end = DateTime.Today.AddDays(-1);
-            var task = (Task<int>)importHist.Invoke(null, [historyFile, start, end, DateTime.Today, CancellationToken.None])!;
+            Task<int> task = (Task<int>)importHist.Invoke(null, [historyFile, start, end, DateTime.Today, CancellationToken.None])!;
             int added = await task;
             added.Should().BeGreaterThanOrEqualTo(0);
 
             // Import today baseline
-            var importToday = typeof(WindowsNetworkUsageProvider).GetMethod("ImportTodayBaselineAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var todayTask = (Task<bool>)importToday.Invoke(null, [historyFile, DateTime.Today, CancellationToken.None])!;
+            MethodInfo importToday = typeof(WindowsNetworkUsageProvider).GetMethod("ImportTodayBaselineAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+            Task<bool> todayTask = (Task<bool>)importToday.Invoke(null, [historyFile, DateTime.Today, CancellationToken.None])!;
             await todayTask;
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -508,21 +509,21 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficImportSave_{Guid.NewGuid():N}.json");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile historyFile = new(tempPath);
 
             // 1. Initial run without historical data
-            var act = async () => await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, CancellationToken.None);
+            Func<Task> act = async () => await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, CancellationToken.None);
             await act.Should().NotThrowAsync();
 
             // 2. Cancellation handling
-            using var cts = new CancellationTokenSource();
+            using CancellationTokenSource cts = new();
             await cts.CancelAsync();
-            var actCancel = async () => await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, cts.Token);
+            Func<Task> actCancel = async () => await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, cts.Token);
             await actCancel.Should().NotThrowAsync();
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -532,21 +533,21 @@ public class WindowsNetworkUsageProviderTests
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficRefresh_{Guid.NewGuid():N}.json");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile historyFile = new(tempPath);
 
             // Normal refresh
-            var act = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, CancellationToken.None);
+            Func<Task> act = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, CancellationToken.None);
             await act.Should().NotThrowAsync();
 
             // Cancelled refresh
-            using var cts = new CancellationTokenSource();
+            using CancellationTokenSource cts = new();
             await cts.CancelAsync();
-            var actCancel = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, cts.Token);
+            Func<Task> actCancel = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, cts.Token);
             await actCancel.Should().NotThrowAsync();
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -554,25 +555,25 @@ public class WindowsNetworkUsageProviderTests
     public async Task WindowsNetworkUsageProvider_GetUsageAsync_CancellationAndPastDate_Coverage()
     {
         // 1. Single-day query
-        var singleDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, CancellationToken.None);
+        List<WindowsNetworkUsageRecord> singleDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, CancellationToken.None);
         singleDay.Should().NotBeNull();
 
         // 2. Multi-day historical chunks query
-        var multiDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-3), DateTime.Today, CancellationToken.None);
+        List<WindowsNetworkUsageRecord> multiDay = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-3), DateTime.Today, CancellationToken.None);
         multiDay.Should().NotBeNull();
 
         // 3. Pre-cancelled query handles cancellation safely
-        using var cts = new CancellationTokenSource();
+        using CancellationTokenSource cts = new();
         await cts.CancelAsync();
-        var cancelAct = async () => await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-10), DateTime.Today, cts.Token);
+        Func<Task<List<WindowsNetworkUsageRecord>>> cancelAct = async () => await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-10), DateTime.Today, cts.Token);
         await cancelAct.Should().ThrowAsync<OperationCanceledException>();
     }
 
     [Fact]
     public void WindowsNetworkUsageProvider_TryParseInstallTime_And_InstallDate_EdgeCases()
     {
-        var parseInstallTime = typeof(WindowsNetworkUsageProvider).GetMethod("TryParseInstallTime", BindingFlags.NonPublic | BindingFlags.Static);
-        var parseInstallDate = typeof(WindowsNetworkUsageProvider).GetMethod("TryParseInstallDate", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? parseInstallTime = typeof(WindowsNetworkUsageProvider).GetMethod("TryParseInstallTime", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? parseInstallDate = typeof(WindowsNetworkUsageProvider).GetMethod("TryParseInstallDate", BindingFlags.NonPublic | BindingFlags.Static);
 
         // TryParseInstallTime
         ((DateTime?)parseInstallTime!.Invoke(null, [-1L])).Should().BeNull();
@@ -603,26 +604,26 @@ public class WindowsNetworkUsageProviderTests
     [Fact]
     public void WindowsNetworkUsageProvider_ClampImportRange_EdgeCases()
     {
-        var clampMethod = typeof(WindowsNetworkUsageProvider).GetMethod("ClampImportRange", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? clampMethod = typeof(WindowsNetworkUsageProvider).GetMethod("ClampImportRange", BindingFlags.NonPublic | BindingFlags.Static);
         clampMethod.Should().NotBeNull();
 
         // 1. Future end date gets clamped to DateTime.Today
-        var futureEnd = DateTime.Today.AddDays(5);
-        var resFuture = clampMethod.Invoke(null, [DateTime.Today.AddDays(-10), futureEnd]);
-        var (_, end1) = ((DateTime, DateTime))resFuture!;
+        DateTime futureEnd = DateTime.Today.AddDays(5);
+        object? resFuture = clampMethod.Invoke(null, [DateTime.Today.AddDays(-10), futureEnd]);
+        (DateTime _, DateTime end1) = ((DateTime, DateTime))resFuture!;
         end1.Should().Be(DateTime.Today);
 
         // 2. Start date earlier than 60 days ago gets clamped
-        var oldStart = DateTime.Today.AddDays(-100);
-        var resOld = clampMethod.Invoke(null, [oldStart, DateTime.Today.AddDays(-5)]);
-        var (start2, _) = ((DateTime, DateTime))resOld!;
+        DateTime oldStart = DateTime.Today.AddDays(-100);
+        object? resOld = clampMethod.Invoke(null, [oldStart, DateTime.Today.AddDays(-5)]);
+        (DateTime start2, DateTime _) = ((DateTime, DateTime))resOld!;
         start2.Should().Be(DateTime.Today.AddDays(-60));
 
         // 3. Normal range inside bounds stays unchanged
-        var normalStart = DateTime.Today.AddDays(-15);
-        var normalEnd = DateTime.Today.AddDays(-2);
-        var resNormal = clampMethod.Invoke(null, [normalStart, normalEnd]);
-        var (start3, end3) = ((DateTime, DateTime))resNormal!;
+        DateTime normalStart = DateTime.Today.AddDays(-15);
+        DateTime normalEnd = DateTime.Today.AddDays(-2);
+        object? resNormal = clampMethod.Invoke(null, [normalStart, normalEnd]);
+        (DateTime start3, DateTime end3) = ((DateTime, DateTime))resNormal!;
         start3.Should().Be(normalStart);
         end3.Should().Be(normalEnd);
     }
@@ -631,7 +632,7 @@ public class WindowsNetworkUsageProviderTests
     public async Task WindowsNetworkUsageProvider_GetUsageAsync_Direct_Coverage()
     {
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficRefresh_{Guid.NewGuid():N}.dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile historyFile = new(tempPath);
 
         try
         {
@@ -639,12 +640,12 @@ public class WindowsNetworkUsageProviderTests
             await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, CancellationToken.None);
 
             // Execute GetUsageAsync directly
-            var actUsage = async () => await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Now, CancellationToken.None);
+            Func<Task<List<WindowsNetworkUsageRecord>>> actUsage = async () => await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Now, CancellationToken.None);
             await actUsage.Should().NotThrowAsync();
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -655,27 +656,27 @@ public class WindowsNetworkUsageProviderTests
         {
             // 1. Null adapter
             WindowsNetworkUsageProvider.AdapterFactory = () => null;
-            var nullRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> nullRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             nullRes.Should().BeEmpty();
 
             // 2. Non-physical IANA type
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockNonPhysical", "guid-nonphys", 99u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([]));
-            var nonPhysRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> nonPhysRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             nonPhysRes.Should().BeEmpty();
 
             // 3. Single day query success
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockEthernet", "guid-eth", 6u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(1000UL, 500UL), (200UL, 100UL)]));
-            var singleRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> singleRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             singleRes.Should().ContainSingle(r => r.DownBytes == 1200 && r.UpBytes == 600);
 
             // 4. Single day query throws exception
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockThrow", "guid-throw", 6u, (_, _, _) => throw new InvalidOperationException("API failure"));
-            var throwRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> throwRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             throwRes.Should().BeEmpty();
 
             // 5. Multi-day 35-day query success
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockMulti", "guid-multi", 71u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(500UL, 250UL)]));
-            var multiRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-35), DateTime.Today, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> multiRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-35), DateTime.Today, TestContext.Current.CancellationToken);
             multiRes.Should().NotBeEmpty();
 
             // 6. Multi-day query with 30-day failure falling back to 7-day slices
@@ -683,15 +684,16 @@ public class WindowsNetworkUsageProviderTests
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockFallback", "guid-fallback", 6u, (_, _, _) =>
             {
                 callCount++;
-                if (callCount == 1) throw new InvalidOperationException("30-day query failed");
-                return Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(300UL, 150UL)]);
+                return callCount == 1
+                    ? throw new InvalidOperationException("30-day query failed")
+                    : Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(300UL, 150UL)]);
             });
-            var fallbackRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-14), DateTime.Today, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> fallbackRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-14), DateTime.Today, TestContext.Current.CancellationToken);
             fallbackRes.Should().NotBeEmpty();
 
             // 7. Multi-day slice query throwing on all attempts
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter("MockSliceThrow", "guid-fail", 6u, (_, _, _) => throw new InvalidOperationException("Slice failure"));
-            var allFailRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-5), DateTime.Today, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> allFailRes = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today.AddDays(-5), DateTime.Today, TestContext.Current.CancellationToken);
             allFailRes.Should().BeEmpty();
         }
         finally
@@ -704,7 +706,7 @@ public class WindowsNetworkUsageProviderTests
     public async Task WindowsNetworkUsageProvider_TodayBaseline_And_CatchPaths_Coverage()
     {
         string tempPath = Path.Combine(Path.GetTempPath(), $"Traffic_Baseline_{Guid.NewGuid():N}.dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile historyFile = new(tempPath);
 
         try
         {
@@ -712,7 +714,7 @@ public class WindowsNetworkUsageProviderTests
                 "MockEth", "guid-today", 6u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(1000UL, 500UL)]));
 
             // 1. ImportTodayBaselineAsync when history does NOT have today
-            var baselineMethod = typeof(WindowsNetworkUsageProvider).GetMethod("ImportTodayBaselineAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo baselineMethod = typeof(WindowsNetworkUsageProvider).GetMethod("ImportTodayBaselineAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
             bool updated = await (Task<bool>)baselineMethod.Invoke(null, [historyFile, DateTime.Today, CancellationToken.None])!;
             updated.Should().BeTrue();
 
@@ -720,26 +722,26 @@ public class WindowsNetworkUsageProviderTests
             await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, TestContext.Current.CancellationToken);
 
             // 3. Catch path in RefreshTodayUsageAsync
-            var actRefreshThrow = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(null!);
+            Func<Task> actRefreshThrow = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(null!);
             await actRefreshThrow.Should().NotThrowAsync();
 
             // 4. Catch path in ImportAndSaveHistoryAsync
-            var actImportSaveThrow = async () => await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(null!);
+            Func<Task> actImportSaveThrow = async () => await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(null!);
             await actImportSaveThrow.Should().NotThrowAsync();
 
             // 5. Catch path in ImportDateRangeAsync
-            var resultRange = await WindowsNetworkUsageProvider.ImportDateRangeAsync(null!, DateTime.Today.AddDays(-2), DateTime.Today, TestContext.Current.CancellationToken);
+            WindowsUsageImportResult resultRange = await WindowsNetworkUsageProvider.ImportDateRangeAsync(null!, DateTime.Today.AddDays(-2), DateTime.Today, TestContext.Current.CancellationToken);
             resultRange.Success.Should().BeFalse();
 
             // 6. ImportHistoricalRecordsAsync when history is already up to date
-            var histMethod = typeof(WindowsNetworkUsageProvider).GetMethod("ImportHistoricalRecordsAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo histMethod = typeof(WindowsNetworkUsageProvider).GetMethod("ImportHistoricalRecordsAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
             int count = await (Task<int>)histMethod.Invoke(null, [historyFile, DateTime.Today.AddDays(-2), DateTime.Today.AddDays(-1), DateTime.Today, CancellationToken.None])!;
             count.Should().BeGreaterThanOrEqualTo(0);
         }
         finally
         {
             WindowsNetworkUsageProvider.AdapterFactory = null;
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -754,42 +756,44 @@ public class WindowsNetworkUsageProviderTests
         public string AdapterId => adapterId;
         public uint IanaInterfaceType => ianaType;
         public Task<IReadOnlyList<(ulong BytesReceived, ulong BytesSent)>> GetNetworkUsageAsync(
-            DateTimeOffset start, DateTimeOffset end, Windows.Networking.Connectivity.DataUsageGranularity granularity) =>
-            usageFunc(start, end, granularity);
+            DateTimeOffset start, DateTimeOffset end, Windows.Networking.Connectivity.DataUsageGranularity granularity)
+        {
+            return usageFunc(start, end, granularity);
+        }
     }
 
     [Fact]
     public void WindowsNetworkUsageProvider_ClampImportRange_And_MergeRecords_Coverage()
     {
         // 1. ClampImportRange reflection
-        var clampMethod = typeof(WindowsNetworkUsageProvider).GetMethod("ClampImportRange", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo clampMethod = typeof(WindowsNetworkUsageProvider).GetMethod("ClampImportRange", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         // Future date clamped to today, older date clamped to 60 days
-        var future = DateTime.Today.AddDays(10);
-        var ancient = DateTime.Today.AddDays(-100);
-        var (start, end) = ((DateTime, DateTime))clampMethod.Invoke(null, [ancient, future])!;
+        DateTime future = DateTime.Today.AddDays(10);
+        DateTime ancient = DateTime.Today.AddDays(-100);
+        (DateTime start, DateTime end) = ((DateTime, DateTime))clampMethod.Invoke(null, [ancient, future])!;
         start.Should().Be(DateTime.Today.AddDays(-60));
         end.Should().Be(DateTime.Today);
 
         // 2. MergeRecords with zero and non-zero records
-        var mergeMethod = typeof(WindowsNetworkUsageProvider).GetMethod("MergeRecords", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo mergeMethod = typeof(WindowsNetworkUsageProvider).GetMethod("MergeRecords", BindingFlags.NonPublic | BindingFlags.Static)!;
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficMerge_{Guid.NewGuid():N}.dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile historyFile = new(tempPath);
 
         try
         {
-            var zeroRec = new WindowsNetworkUsageRecord { Date = "01-08-2026", InterfaceType = "Ethernet", DownBytes = 0, UpBytes = 0 };
-            var nonZeroRec = new WindowsNetworkUsageRecord { Date = "02-08-2026", InterfaceType = "WiFi", DownBytes = 2048, UpBytes = 1024 };
-            var daysSet = new HashSet<string>();
+            WindowsNetworkUsageRecord zeroRec = new() { Date = "01-08-2026", InterfaceType = "Ethernet", DownBytes = 0, UpBytes = 0 };
+            WindowsNetworkUsageRecord nonZeroRec = new() { Date = "02-08-2026", InterfaceType = "WiFi", DownBytes = 2048, UpBytes = 1024 };
+            HashSet<string> daysSet = [];
 
-            var (down, up) = ((long, long))mergeMethod.Invoke(null, [historyFile, new List<WindowsNetworkUsageRecord> { zeroRec, nonZeroRec }, daysSet])!;
+            (long down, long up) = ((long, long))mergeMethod.Invoke(null, [historyFile, new List<WindowsNetworkUsageRecord> { zeroRec, nonZeroRec }, daysSet])!;
             down.Should().Be(2048);
             up.Should().Be(1024);
             daysSet.Should().Contain("02-08-2026");
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -797,14 +801,14 @@ public class WindowsNetworkUsageProviderTests
     public async Task WindowsNetworkUsageProvider_GetDefaultAdapter_And_TodayNewEntry_Coverage()
     {
         // 1. GetDefaultAdapter reflection
-        var getDefault = typeof(WindowsNetworkUsageProvider).GetMethod("GetDefaultAdapter", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var actDefault = () => getDefault.Invoke(null, null);
+        MethodInfo getDefault = typeof(WindowsNetworkUsageProvider).GetMethod("GetDefaultAdapter", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Func<object?> actDefault = () => getDefault.Invoke(null, null);
         actDefault.Should().NotThrow();
 
         // 2. ImportTodayBaselineAsync on empty history file (line 492: !curToday.HasValue)
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficTodayNew_{Guid.NewGuid():N}.dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
-        var origFactory = WindowsNetworkUsageProvider.AdapterFactory;
+        TrafficHistoryFile historyFile = new(tempPath);
+        Func<WindowsNetworkUsageProvider.INetworkUsageAdapter?>? origFactory = WindowsNetworkUsageProvider.AdapterFactory;
 
         try
         {
@@ -813,19 +817,19 @@ public class WindowsNetworkUsageProviderTests
 
             await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, CancellationToken.None);
 
-            var entry = historyFile.Find(DateTime.Today.Year, DateTime.Today.Month, DateTime.Today.Day, "Ethernet");
+            DailyRecord? entry = historyFile.Find(DateTime.Today.Year, DateTime.Today.Month, DateTime.Today.Day, "Ethernet");
             entry.Should().NotBeNull();
             entry.Value.DownBytes.Should().Be(5_000_000);
             entry.Value.UpBytes.Should().Be(2_000_000);
 
             // Test catch block in RefreshTodayUsageAsync when historyFile throws
-            var actThrow = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(null!, CancellationToken.None);
+            Func<Task> actThrow = async () => await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(null!, CancellationToken.None);
             await actThrow.Should().NotThrowAsync();
         }
         finally
         {
             WindowsNetworkUsageProvider.AdapterFactory = origFactory;
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -833,8 +837,8 @@ public class WindowsNetworkUsageProviderTests
     public async Task WindowsNetworkUsageProvider_ImportHistoricalZero_Coverage()
     {
         string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficZero_{Guid.NewGuid():N}.dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
-        var origFactory = WindowsNetworkUsageProvider.AdapterFactory;
+        TrafficHistoryFile historyFile = new(tempPath);
+        Func<WindowsNetworkUsageProvider.INetworkUsageAdapter?>? origFactory = WindowsNetworkUsageProvider.AdapterFactory;
 
         try
         {
@@ -842,7 +846,7 @@ public class WindowsNetworkUsageProviderTests
             DateTime end = DateTime.Today.AddDays(-1);
 
             // Pre-populate historyFile with large byte values so all records are skipped as already up to date
-            for (var d = start; d <= end; d = d.AddDays(1))
+            for (DateTime d = start; d <= end; d = d.AddDays(1))
             {
                 historyFile.SetDay(d.Year, d.Month, d.Day, 1_000_000_000_000L, 1_000_000_000_000L, "Ethernet", "test");
                 historyFile.SetDay(d.Year, d.Month, d.Day, 1_000_000_000_000L, 1_000_000_000_000L, "WiFi", "test");
@@ -851,27 +855,27 @@ public class WindowsNetworkUsageProviderTests
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter(
                 "MockEth", Guid.NewGuid().ToString("D"), 6u, (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([]));
 
-            var res = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end, TestContext.Current.CancellationToken);
+            WindowsUsageImportResult res = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end, TestContext.Current.CancellationToken);
             res.Success.Should().BeTrue();
             res.DaysImported.Should().Be(0);
         }
         finally
         {
             WindowsNetworkUsageProvider.AdapterFactory = origFactory;
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [Fact]
     public async Task WindowsNetworkUsageProvider_ErrorPaths_And_TodayBaselineInitial_Coverage()
     {
-        var origFactory = WindowsNetworkUsageProvider.AdapterFactory;
+        Func<WindowsNetworkUsageProvider.INetworkUsageAdapter?>? origFactory = WindowsNetworkUsageProvider.AdapterFactory;
         try
         {
             // Test ThrowInGetDefaultAdapterForTesting
             WindowsNetworkUsageProvider.ThrowInGetDefaultAdapterForTesting = true;
             WindowsNetworkUsageProvider.AdapterFactory = null;
-            var usage = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> usage = await WindowsNetworkUsageProvider.GetUsageAsync(DateTime.Today, DateTime.Today, TestContext.Current.CancellationToken);
             usage.Should().BeEmpty();
         }
         finally
@@ -896,7 +900,7 @@ public class WindowsNetworkUsageProviderTests
         {
             // Test ThrowInGetInstallDateForTesting
             WindowsNetworkUsageProvider.ThrowInGetInstallDateForTesting = true;
-            var dt = WindowsNetworkUsageProvider.GetWindowsInstallDate();
+            DateTime dt = WindowsNetworkUsageProvider.GetWindowsInstallDate();
             dt.Should().Be(DateTime.Today.AddDays(-30));
         }
         finally
@@ -908,7 +912,7 @@ public class WindowsNetworkUsageProviderTests
         try
         {
             // Test RefreshTodayUsageAsync on empty file where today's record doesn't exist yet (lines 492-496)
-            var historyFile = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile historyFile = new(tempPath);
             WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter(
                 "MockAdapter",
                 Guid.NewGuid().ToString("D"),
@@ -916,8 +920,8 @@ public class WindowsNetworkUsageProviderTests
                 (_, _, _) => Task.FromResult<IReadOnlyList<(ulong, ulong)>>([(5000UL, 3000UL)]));
 
             await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile, TestContext.Current.CancellationToken);
-            var today = DateTime.Today;
-            var entry = historyFile.Find(today.Year, today.Month, today.Day, "Ethernet");
+            DateTime today = DateTime.Today;
+            DailyRecord? entry = historyFile.Find(today.Year, today.Month, today.Day, "Ethernet");
             entry.HasValue.Should().BeTrue();
             if (entry is { } val)
             {
@@ -932,7 +936,7 @@ public class WindowsNetworkUsageProviderTests
         finally
         {
             WindowsNetworkUsageProvider.AdapterFactory = origFactory;
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 }

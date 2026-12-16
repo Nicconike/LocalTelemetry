@@ -9,7 +9,7 @@ public class SystemInfoWrapperTests
     [Fact]
     public void SystemInfoWrapper_CallsDelegateMethods()
     {
-        var wrapper = new SystemInfoWrapper();
+        SystemInfoWrapper wrapper = new();
 
         wrapper.GetCpuSocket().Should().NotBeNull();
         wrapper.GetCpuName().Should().NotBeNull();

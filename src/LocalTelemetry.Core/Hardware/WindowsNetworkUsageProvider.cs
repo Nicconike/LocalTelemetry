@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Runtime.Versioning;
 using LocalTelemetry.Core.Models;
+using Microsoft.Win32;
 using Windows.Networking.Connectivity;
 
 namespace LocalTelemetry.Core.Hardware;
@@ -11,7 +13,7 @@ namespace LocalTelemetry.Core.Hardware;
 /// data (bypassing the ~30-day PerDay limit of the WinRT API) and the
 /// <c>Windows.Networking.Connectivity</c> API for today's partial-day data.
 /// </summary>
-[SupportedOSPlatform("windows")]
+[SupportedOSPlatform("windows10.0.10240.0")]
 public static class WindowsNetworkUsageProvider
 {
 
@@ -44,10 +46,13 @@ public static class WindowsNetworkUsageProvider
         public async Task<IReadOnlyList<(ulong BytesReceived, ulong BytesSent)>> GetNetworkUsageAsync(
             DateTimeOffset start, DateTimeOffset end, DataUsageGranularity granularity)
         {
-            var list = await profile.GetNetworkUsageAsync(start, end, granularity, new NetworkUsageStates());
-            var res = new List<(ulong BytesReceived, ulong BytesSent)>();
-            foreach (var u in list)
+            IReadOnlyList<NetworkUsage> list = await profile.GetNetworkUsageAsync(start, end, granularity, new NetworkUsageStates());
+            List<(ulong BytesReceived, ulong BytesSent)> res = [];
+            foreach (NetworkUsage? u in list)
+            {
                 res.Add((u.BytesReceived, u.BytesSent));
+            }
+
             return res;
         }
     }
@@ -57,8 +62,11 @@ public static class WindowsNetworkUsageProvider
         try
         {
             if (ThrowInGetDefaultAdapterForTesting)
+            {
                 throw new InvalidOperationException("Simulated WinRT failure");
-            var profile = NetworkInformation.GetInternetConnectionProfile();
+            }
+
+            ConnectionProfile profile = NetworkInformation.GetInternetConnectionProfile();
             return profile?.NetworkAdapter is not null ? new WinRtNetworkUsageAdapter(profile) : null;
         }
         catch (Exception ex)
@@ -76,14 +84,18 @@ public static class WindowsNetworkUsageProvider
     /// </summary>
     public static async Task<List<WindowsNetworkUsageRecord>> GetUsageAsync(DateTime start, DateTime end, CancellationToken ct = default)
     {
-        var results = new List<WindowsNetworkUsageRecord>();
-        var adapter = AdapterFactory is not null ? AdapterFactory() : GetDefaultAdapter();
+        List<WindowsNetworkUsageRecord> results = [];
+        INetworkUsageAdapter? adapter = AdapterFactory is not null ? AdapterFactory() : GetDefaultAdapter();
         if (adapter is null)
+        {
             return results;
+        }
 
         uint ianaType = adapter.IanaInterfaceType;
         if (!PhysicalIanaTypes.Contains(ianaType))
+        {
             return results;
+        }
 
         string interfaceType = ResolveAdapterInterfaceName(adapter.AdapterId, ianaType);
 
@@ -102,12 +114,17 @@ public static class WindowsNetworkUsageProvider
         try
         {
             if (ThrowInResolveAdapterForTesting)
+            {
                 throw new InvalidOperationException("Simulated network query failure");
-            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            }
+
+            foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
             {
                 string id = ni.Id?.Trim("{}".ToCharArray()) ?? string.Empty;
                 if (id.Equals(adapterGuid, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(ni.Name))
+                {
                     return ni.Name;
+                }
             }
         }
         catch (Exception ex)
@@ -128,13 +145,13 @@ public static class WindowsNetworkUsageProvider
     {
         try
         {
-            var usageList = await adapter.GetNetworkUsageAsync(
+            IReadOnlyList<(ulong BytesReceived, ulong BytesSent)> usageList = await adapter.GetNetworkUsageAsync(
                 start.ToUniversalTime(),
                 end.ToUniversalTime(),
                 DataUsageGranularity.Total);
 
             long down = 0, up = 0;
-            foreach (var (bytesReceived, bytesSent) in usageList)
+            foreach ((ulong bytesReceived, ulong bytesSent) in usageList)
             {
                 down += (long)bytesReceived;
                 up += (long)bytesSent;
@@ -142,7 +159,7 @@ public static class WindowsNetworkUsageProvider
 
             results.Add(new WindowsNetworkUsageRecord
             {
-                Date = start.ToString("dd-MM-yyyy"),
+                Date = start.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
                 InterfaceType = interfaceType,
                 DownBytes = down,
                 UpBytes = up,
@@ -157,23 +174,29 @@ public static class WindowsNetworkUsageProvider
     private static async Task QueryHistoricalChunksAsync(
         INetworkUsageAdapter adapter, DateTime start, DateTime end, string interfaceType, List<WindowsNetworkUsageRecord> results, CancellationToken ct)
     {
-        var chunkStart = start;
+        DateTime chunkStart = start;
         while (chunkStart < end)
         {
             ct.ThrowIfCancellationRequested();
-            var chunkEnd = chunkStart.AddDays(30);
-            if (chunkEnd > end) chunkEnd = end;
+            DateTime chunkEnd = chunkStart.AddDays(30);
+            if (chunkEnd > end)
+            {
+                chunkEnd = end;
+            }
 
             bool success = await QueryChunkSliceAsync(adapter, chunkStart, chunkEnd, interfaceType, results, ct);
             if (!success)
             {
                 // Fallback to 7-day slices if the 30-day query failed
-                var subStart = chunkStart;
+                DateTime subStart = chunkStart;
                 while (subStart < chunkEnd)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var subEnd = subStart.AddDays(7);
-                    if (subEnd > chunkEnd) subEnd = chunkEnd;
+                    DateTime subEnd = subStart.AddDays(7);
+                    if (subEnd > chunkEnd)
+                    {
+                        subEnd = chunkEnd;
+                    }
 
                     await QueryChunkSliceAsync(adapter, subStart, subEnd, interfaceType, results, ct);
                     subStart = subEnd;
@@ -190,17 +213,17 @@ public static class WindowsNetworkUsageProvider
         try
         {
             ct.ThrowIfCancellationRequested();
-            var usageList = await adapter.GetNetworkUsageAsync(
+            IReadOnlyList<(ulong BytesReceived, ulong BytesSent)> usageList = await adapter.GetNetworkUsageAsync(
                 sliceStart.ToUniversalTime(),
                 sliceEnd.ToUniversalTime(),
                 DataUsageGranularity.PerDay);
 
             int dayOffset = 0;
-            foreach (var (bytesReceived, bytesSent) in usageList)
+            foreach ((ulong bytesReceived, ulong bytesSent) in usageList)
             {
                 results.Add(new WindowsNetworkUsageRecord
                 {
-                    Date = sliceStart.AddDays(dayOffset).ToString("dd-MM-yyyy"),
+                    Date = sliceStart.AddDays(dayOffset).ToString("dd-MM-yyyy", CultureInfo.InvariantCulture),
                     InterfaceType = interfaceType,
                     DownBytes = (long)bytesReceived,
                     UpBytes = (long)bytesSent,
@@ -216,14 +239,20 @@ public static class WindowsNetworkUsageProvider
         }
     }
 
-    private static bool IsValidInstallDate(DateTime dt) => dt.Year >= 2000 && dt <= DateTime.Today;
+    private static bool IsValidInstallDate(DateTime dt)
+    {
+        return dt.Year >= 2000 && dt <= DateTime.Today;
+    }
 
     private static DateTime? TryParseInstallTime(object? val)
     {
         if (val is long fileTime && fileTime > 0)
         {
-            var dt = DateTime.FromFileTimeUtc(fileTime).ToLocalTime().Date;
-            if (IsValidInstallDate(dt)) return dt;
+            DateTime dt = DateTime.FromFileTimeUtc(fileTime).ToLocalTime().Date;
+            if (IsValidInstallDate(dt))
+            {
+                return dt;
+            }
         }
         return null;
     }
@@ -239,8 +268,11 @@ public static class WindowsNetworkUsageProvider
 
         if (unixSeconds.HasValue)
         {
-            var dt = DateTimeOffset.FromUnixTimeSeconds(unixSeconds.Value).LocalDateTime.Date;
-            if (IsValidInstallDate(dt)) return dt;
+            DateTime dt = DateTimeOffset.FromUnixTimeSeconds(unixSeconds.Value).LocalDateTime.Date;
+            if (IsValidInstallDate(dt))
+            {
+                return dt;
+            }
         }
         return null;
     }
@@ -252,14 +284,20 @@ public static class WindowsNetworkUsageProvider
         try
         {
             if (ThrowInGetInstallDateForTesting)
+            {
                 throw new InvalidOperationException("Simulated registry failure");
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+            }
+
+            using RegistryKey? key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
                 @"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
             if (key is not null)
             {
-                var dt = TryParseInstallTime(key.GetValue("InstallTime"))
+                DateTime? dt = TryParseInstallTime(key.GetValue("InstallTime"))
                     ?? TryParseInstallDate(key.GetValue("InstallDate"));
-                if (dt.HasValue) return dt.Value;
+                if (dt.HasValue)
+                {
+                    return dt.Value;
+                }
             }
         }
         catch (Exception ex)
@@ -289,7 +327,9 @@ public static class WindowsNetworkUsageProvider
                 DateTime start = GetWindowsInstallDate().Date;
                 DateTime maxRetentionStart = todayDate.AddDays(-60);
                 if (start < maxRetentionStart)
+                {
                     start = maxRetentionStart;
+                }
 
                 if (start <= yesterday)
                 {
@@ -347,7 +387,7 @@ public static class WindowsNetworkUsageProvider
     private static async Task<List<WindowsNetworkUsageRecord>> FetchRangeRecordsAsync(
         DateTime start, DateTime end, CancellationToken ct)
     {
-        var records = await EseNetworkUsageReader.ReadUsageAsync(start, end, ct);
+        List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageAsync(start, end, ct);
         return records.Count > 0 ? records : await GetUsageAsync(start, end, ct);
     }
 
@@ -356,13 +396,17 @@ public static class WindowsNetworkUsageProvider
     {
         long totalDown = 0;
         long totalUp = 0;
-        foreach (var r in records)
+        foreach (WindowsNetworkUsageRecord r in records)
         {
             if (r.DownBytes <= 0 && r.UpBytes <= 0)
+            {
                 continue;
+            }
 
             if (!MergeHistoricalRecord(historyFile, r, DateTime.Today))
+            {
                 continue;
+            }
 
             uniqueDays.Add(r.Date);
             totalDown += r.DownBytes;
@@ -379,7 +423,9 @@ public static class WindowsNetworkUsageProvider
         TrafficHistoryFile historyFile, DateTime start, DateTime end, CancellationToken ct = default)
     {
         if (ImportDateRangeAsyncOverride is not null)
+        {
             return await ImportDateRangeAsyncOverride(historyFile, start, end, ct);
+        }
 
         try
         {
@@ -392,15 +438,15 @@ public static class WindowsNetworkUsageProvider
                 };
             }
 
-            var (startDate, endDate) = ClampImportRange(start, end);
-            var allRecords = await FetchRangeRecordsAsync(startDate, endDate, ct);
+            (DateTime startDate, DateTime endDate) = ClampImportRange(start, end);
+            List<WindowsNetworkUsageRecord> allRecords = await FetchRangeRecordsAsync(startDate, endDate, ct);
 
-            var uniqueDays = new HashSet<string>();
-            var (totalDown, totalUp) = MergeRecords(historyFile, allRecords, uniqueDays);
+            HashSet<string> uniqueDays = [];
+            (long totalDown, long totalUp) = MergeRecords(historyFile, allRecords, uniqueDays);
 
             if (endDate >= DateTime.Today && await ImportTodayBaselineAsync(historyFile, DateTime.Today, ct))
             {
-                uniqueDays.Add(DateTime.Today.ToString("dd-MM-yyyy"));
+                uniqueDays.Add(DateTime.Today.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture));
             }
 
             int addedCount = uniqueDays.Count;
@@ -441,7 +487,7 @@ public static class WindowsNetworkUsageProvider
     private static async Task<int> ImportHistoricalRecordsAsync(
         TrafficHistoryFile historyFile, DateTime start, DateTime end, DateTime todayDate, CancellationToken ct)
     {
-        var allRecords = await EseNetworkUsageReader.ReadUsageAsync(start, end, ct);
+        List<WindowsNetworkUsageRecord> allRecords = await EseNetworkUsageReader.ReadUsageAsync(start, end, ct);
         Diagnostics.Log.Debug($"Windows network history scan found {allRecords.Count} records ({start:dd-MM-yyyy} to {end:dd-MM-yyyy})");
 
         if (allRecords.Count == 0)
@@ -450,39 +496,56 @@ public static class WindowsNetworkUsageProvider
             allRecords = await GetUsageAsync(start, end, ct);
         }
 
-        var uniqueDays = new HashSet<string>();
-        foreach (var r in allRecords)
+        HashSet<string> uniqueDays = [];
+        foreach (WindowsNetworkUsageRecord r in allRecords)
         {
-            if (r.DownBytes <= 0 && r.UpBytes <= 0) continue;
+            if (r.DownBytes <= 0 && r.UpBytes <= 0)
+            {
+                continue;
+            }
+
             if (MergeHistoricalRecord(historyFile, r, todayDate))
+            {
                 uniqueDays.Add(r.Date);
+            }
         }
 
         int historicalAdded = uniqueDays.Count;
 
         if (historicalAdded > 0)
+        {
             Diagnostics.Log.Info($"Imported {historicalAdded} days of network usage history ({start:dd-MM-yyyy} to {end:dd-MM-yyyy})");
+        }
         else
+        {
             Diagnostics.Log.Debug("Network usage history is up to date");
+        }
 
         return historicalAdded;
     }
 
     private static bool MergeHistoricalRecord(TrafficHistoryFile historyFile, WindowsNetworkUsageRecord r, DateTime todayDate)
     {
-        var parts = r.Date.Split('-');
+        string[] parts = r.Date.Split('-');
         if (parts.Length != 3 || !int.TryParse(parts[0], out int day) || !int.TryParse(parts[1], out int month) || !int.TryParse(parts[2], out int year))
+        {
             return false;
+        }
 
         if (year == todayDate.Year && month == todayDate.Month && day == todayDate.Day)
+        {
             return false;
+        }
 
-        var existing = historyFile.Find(year, month, day, r.InterfaceType);
+        DailyRecord? existing = historyFile.Find(year, month, day, r.InterfaceType);
         if (existing.HasValue)
         {
             long existingTotal = existing.Value.UpBytes + existing.Value.DownBytes;
             long srumTotal = r.UpBytes + r.DownBytes;
-            if (srumTotal <= existingTotal) return false;
+            if (srumTotal <= existingTotal)
+            {
+                return false;
+            }
         }
 
         historyFile.SetDay(year, month, day, r.DownBytes, r.UpBytes, r.InterfaceType, "WindowsImport");
@@ -495,12 +558,15 @@ public static class WindowsNetworkUsageProvider
         try
         {
             DateTime now = DateTime.Now;
-            var todayRecords = await GetUsageAsync(todayDate, now, ct);
-            foreach (var tr in todayRecords)
+            List<WindowsNetworkUsageRecord> todayRecords = await GetUsageAsync(todayDate, now, ct);
+            foreach (WindowsNetworkUsageRecord tr in todayRecords)
             {
-                if (tr.DownBytes <= 0 && tr.UpBytes <= 0) continue;
+                if (tr.DownBytes <= 0 && tr.UpBytes <= 0)
+                {
+                    continue;
+                }
 
-                var curToday = historyFile.Find(todayDate.Year, todayDate.Month, todayDate.Day, tr.InterfaceType);
+                DailyRecord? curToday = historyFile.Find(todayDate.Year, todayDate.Month, todayDate.Day, tr.InterfaceType);
                 if (!curToday.HasValue)
                 {
                     historyFile.SetDay(todayDate.Year, todayDate.Month, todayDate.Day, tr.DownBytes, tr.UpBytes, tr.InterfaceType, "WindowsImport");
@@ -561,4 +627,3 @@ public sealed class WindowsUsageImportResult
     /// <summary>Informational feedback message for the user.</summary>
     public string? Message { get; set; }
 }
-

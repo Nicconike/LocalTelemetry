@@ -1,4 +1,5 @@
 using System.Dynamic;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using FluentAssertions;
 using LocalTelemetry.App.Win32;
@@ -19,24 +20,24 @@ public class WindowHelpersTests
     [Fact]
     public void ParseHex_ParsesColorsAndFallbacksCorrectly()
     {
-        var red = WindowHelpers.ParseHex("#FF0000", Color.Black);
+        Color red = WindowHelpers.ParseHex("#FF0000", Color.Black);
         red.R.Should().Be(255);
         red.G.Should().Be(0);
         red.B.Should().Be(0);
 
-        var green = WindowHelpers.ParseHex("00FF00", Color.Black);
+        Color green = WindowHelpers.ParseHex("00FF00", Color.Black);
         green.G.Should().Be(255);
 
-        var fallback = WindowHelpers.ParseHex("invalid_hex", Color.Blue);
+        Color fallback = WindowHelpers.ParseHex("invalid_hex", Color.Blue);
         fallback.Should().Be(Color.Blue);
 
-        var defaultFallbackNull = WindowHelpers.ParseHex(null);
+        Color defaultFallbackNull = WindowHelpers.ParseHex(null);
         defaultFallbackNull.Should().Be(Color.White);
 
-        var defaultFallbackEmpty = WindowHelpers.ParseHex("   ");
+        Color defaultFallbackEmpty = WindowHelpers.ParseHex("   ");
         defaultFallbackEmpty.Should().Be(Color.White);
 
-        var invalidDefaultFallback = WindowHelpers.ParseHex("not_a_color");
+        Color invalidDefaultFallback = WindowHelpers.ParseHex("not_a_color");
         invalidDefaultFallback.Should().Be(Color.White);
     }
 
@@ -70,7 +71,10 @@ public class WindowHelpersTests
                 case "DeleteTask":
                     DeleteTaskCalled = true;
                     if (ThrowOnDelete)
+                    {
                         throw Marshal.GetExceptionForHR(unchecked((int)0x80070002))!;
+                    }
+
                     result = null;
                     return true;
             }
@@ -114,9 +118,9 @@ public class WindowHelpersTests
     [Fact]
     public void SetStartup_CreateStartupTask_ExecutesWithMockScheduler()
     {
-        var prevAction = WindowHelpers.SetStartupAction;
+        Action<bool>? prevAction = WindowHelpers.SetStartupAction;
         WindowHelpers.SetStartupAction = null;
-        var mock = new MockTaskScheduler { TaskExists = false };
+        MockTaskScheduler mock = new() { TaskExists = false };
         WindowHelpers.TaskSchedulerFactory = () => mock;
         try
         {
@@ -133,9 +137,9 @@ public class WindowHelpersTests
     [Fact]
     public void SetStartup_RemoveStartupTask_ExecutesWithMockScheduler()
     {
-        var prevAction = WindowHelpers.SetStartupAction;
+        Action<bool>? prevAction = WindowHelpers.SetStartupAction;
         WindowHelpers.SetStartupAction = null;
-        var mock = new MockTaskScheduler();
+        MockTaskScheduler mock = new();
         WindowHelpers.TaskSchedulerFactory = () => mock;
         WindowHelpers.LegacyRegistryCleanupAction = () => { };
         try
@@ -154,14 +158,14 @@ public class WindowHelpersTests
     [Fact]
     public void SetStartup_RemoveStartupTask_HandlesCOMExceptionGracefully()
     {
-        var prevAction = WindowHelpers.SetStartupAction;
+        Action<bool>? prevAction = WindowHelpers.SetStartupAction;
         WindowHelpers.SetStartupAction = null;
-        var mock = new MockTaskScheduler { ThrowOnDelete = true };
+        MockTaskScheduler mock = new() { ThrowOnDelete = true };
         WindowHelpers.TaskSchedulerFactory = () => mock;
         WindowHelpers.LegacyRegistryCleanupAction = () => { };
         try
         {
-            var act = () => WindowHelpers.SetStartup(false);
+            Action act = () => WindowHelpers.SetStartup(false);
             act.Should().NotThrow();
         }
         finally
@@ -178,7 +182,7 @@ public class WindowHelpersTests
         WindowHelpers.TaskSchedulerFactory = () => throw new InvalidOperationException("Mock scheduler failure");
         try
         {
-            var act = () => WindowHelpers.SetStartup(true);
+            Action act = () => WindowHelpers.SetStartup(true);
             act.Should().NotThrow();
         }
         finally
@@ -233,11 +237,11 @@ public class WindowHelpersTests
     [Fact]
     public void SetStartup_RemoveStartupTask_WhenTaskDoesNotExist_ReturnsEarly()
     {
-        var mock = new MockTaskScheduler { TaskExists = false };
+        MockTaskScheduler mock = new() { TaskExists = false };
         WindowHelpers.TaskSchedulerFactory = () => mock;
         try
         {
-            var act = () => WindowHelpers.SetStartup(false);
+            Action act = () => WindowHelpers.SetStartup(false);
             act.Should().NotThrow();
         }
         finally
@@ -249,12 +253,12 @@ public class WindowHelpersTests
     [Fact]
     public void SetStartup_RemoveStartupTask_WhenRegistryCleanupThrows_HandlesGracefully()
     {
-        var mock = new MockTaskScheduler { TaskExists = true };
+        MockTaskScheduler mock = new() { TaskExists = true };
         WindowHelpers.TaskSchedulerFactory = () => mock;
         WindowHelpers.LegacyRegistryCleanupAction = () => throw new UnauthorizedAccessException("Registry locked");
         try
         {
-            var act = () => WindowHelpers.SetStartup(false);
+            Action act = () => WindowHelpers.SetStartup(false);
             act.Should().NotThrow();
         }
         finally
@@ -268,7 +272,7 @@ public class WindowHelpersTests
     public void IsStartupEnabled_WithoutMock_QueriesSchtasksAndRegistry()
     {
         WindowHelpers.StartupQueryExitCode = null;
-        var act = () => WindowHelpers.IsStartupEnabled();
+        Func<bool> act = WindowHelpers.IsStartupEnabled;
         act.Should().NotThrow();
     }
 
@@ -276,24 +280,24 @@ public class WindowHelpersTests
     public void WindowHelpers_ConnectScheduler_DefaultComService_ConnectsSuccessfully()
     {
         WindowHelpers.TaskSchedulerFactory = null;
-        var connect = typeof(WindowHelpers).GetMethod("ConnectScheduler", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        var act = () => connect!.Invoke(null, null);
+        MethodInfo? connect = typeof(WindowHelpers).GetMethod("ConnectScheduler", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Func<object?> act = () => connect!.Invoke(null, null);
         act.Should().NotThrow();
     }
 
     [Fact]
     public void SetStartup_RemoveStartupTask_ExecutesRealRegistryCleanup()
     {
-        var prevAction = WindowHelpers.SetStartupAction;
+        Action<bool>? prevAction = WindowHelpers.SetStartupAction;
         WindowHelpers.SetStartupAction = null;
-        var mock = new MockTaskScheduler { TaskExists = false };
+        MockTaskScheduler mock = new() { TaskExists = false };
         WindowHelpers.TaskSchedulerFactory = () => mock;
         WindowHelpers.LegacyRegistryCleanupAction = null; // Exercise real registry cleanup branch
 
         try
         {
-            var remove = typeof(WindowHelpers).GetMethod("RemoveStartupTask", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-            var act = () => remove!.Invoke(null, null);
+            MethodInfo? remove = typeof(WindowHelpers).GetMethod("RemoveStartupTask", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Func<object?> act = () => remove!.Invoke(null, null);
             act.Should().NotThrow();
         }
         finally
@@ -323,27 +327,27 @@ public class WindowHelpersTests
     [Fact]
     public void SetStartup_RemoveStartupTask_ExceptionBranches_Coverage()
     {
-        var prevAction = WindowHelpers.SetStartupAction;
-        var prevCleanup = WindowHelpers.LegacyRegistryCleanupAction;
-        var prevFactory = WindowHelpers.TaskSchedulerFactory;
+        Action<bool>? prevAction = WindowHelpers.SetStartupAction;
+        Action? prevCleanup = WindowHelpers.LegacyRegistryCleanupAction;
+        Func<dynamic>? prevFactory = WindowHelpers.TaskSchedulerFactory;
 
         try
         {
             WindowHelpers.SetStartupAction = null;
 
             // 1. GetTask throws exception inside root folder query
-            var mockThrow = new MockThrowingTaskScheduler();
+            MockThrowingTaskScheduler mockThrow = new();
             WindowHelpers.TaskSchedulerFactory = () => mockThrow;
             WindowHelpers.LegacyRegistryCleanupAction = () => throw new InvalidOperationException("Registry cleanup error");
 
-            var remove = typeof(WindowHelpers).GetMethod("RemoveStartupTask", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-            var act = () => remove.Invoke(null, null);
+            MethodInfo remove = typeof(WindowHelpers).GetMethod("RemoveStartupTask", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            Func<object?> act = () => remove.Invoke(null, null);
             act.Should().NotThrow();
 
             // 2. IsStartupEnabled with null RunKeyQuery and null StartupQueryExitCode
             WindowHelpers.StartupQueryExitCode = () => 1;
             WindowHelpers.RunKeyQuery = null;
-            var isEnabled = WindowHelpers.IsStartupEnabled();
+            bool isEnabled = WindowHelpers.IsStartupEnabled();
             isEnabled.Should().Be(isEnabled);
         }
         finally
@@ -377,9 +381,9 @@ public class WindowHelpersTests
     [Fact]
     public void SetStartupEnabled_And_LegacyRegistry_Coverage()
     {
-        var prevAction = WindowHelpers.SetStartupAction;
-        var prevCleanup = WindowHelpers.LegacyRegistryCleanupAction;
-        var prevFactory = WindowHelpers.TaskSchedulerFactory;
+        Action<bool>? prevAction = WindowHelpers.SetStartupAction;
+        Action? prevCleanup = WindowHelpers.LegacyRegistryCleanupAction;
+        Func<dynamic>? prevFactory = WindowHelpers.TaskSchedulerFactory;
 
         try
         {
@@ -387,22 +391,22 @@ public class WindowHelpersTests
 
             // 1. SetStartup throws
             WindowHelpers.TaskSchedulerFactory = () => throw new InvalidOperationException("TaskScheduler exception");
-            var actEnable = () => WindowHelpers.SetStartup(true);
+            Action actEnable = () => WindowHelpers.SetStartup(true);
             actEnable.Should().NotThrow();
 
-            var actDisable = () => WindowHelpers.SetStartup(false);
+            Action actDisable = () => WindowHelpers.SetStartup(false);
             actDisable.Should().NotThrow();
 
             // 2. RemoveStartupTask with null LegacyRegistryCleanupAction
             WindowHelpers.TaskSchedulerFactory = () => new MockTaskScheduler();
             WindowHelpers.LegacyRegistryCleanupAction = null;
-            var remStartup = typeof(WindowHelpers).GetMethod("RemoveStartupTask", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-            var actRem = () => remStartup.Invoke(null, null);
+            MethodInfo remStartup = typeof(WindowHelpers).GetMethod("RemoveStartupTask", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            Func<object?> actRem = () => remStartup.Invoke(null, null);
             actRem.Should().NotThrow();
 
             // 3. RemoveStartupTask with throwing LegacyRegistryCleanupAction
             WindowHelpers.LegacyRegistryCleanupAction = () => throw new InvalidOperationException("Registry error");
-            var actRemThrow = () => remStartup.Invoke(null, null);
+            Func<object?> actRemThrow = () => remStartup.Invoke(null, null);
             actRemThrow.Should().NotThrow();
 
             // 4. IsStartupEnabled when RunKey returns false
@@ -423,22 +427,22 @@ public class WindowHelpersTests
     [Fact]
     public void WindowHelpers_CheckSchtasksFallback_And_RegistryStartup_Coverage()
     {
-        var checkFallback = typeof(WindowHelpers).GetMethod("CheckSchtasksFallback", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-        var actFallback = () => checkFallback.Invoke(null, null);
+        MethodInfo checkFallback = typeof(WindowHelpers).GetMethod("CheckSchtasksFallback", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        Func<object?> actFallback = () => checkFallback.Invoke(null, null);
         actFallback.Should().NotThrow();
 
-        var isReg = typeof(WindowHelpers).GetMethod("IsRegistryStartupEnabled", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-        var actReg = () => isReg.Invoke(null, null);
+        MethodInfo isReg = typeof(WindowHelpers).GetMethod("IsRegistryStartupEnabled", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        Func<object?> actReg = () => isReg.Invoke(null, null);
         actReg.Should().NotThrow();
 
-        var prevFactory = WindowHelpers.TaskSchedulerFactory;
-        var prevExitCode = WindowHelpers.StartupQueryExitCode;
+        Func<dynamic>? prevFactory = WindowHelpers.TaskSchedulerFactory;
+        Func<int>? prevExitCode = WindowHelpers.StartupQueryExitCode;
         try
         {
             WindowHelpers.StartupQueryExitCode = null;
             WindowHelpers.TaskSchedulerFactory = () => throw new InvalidOperationException("Simulated COM failure");
-            var isTs = typeof(WindowHelpers).GetMethod("IsScheduledTaskStartupEnabled", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-            var actTs = () => isTs.Invoke(null, null);
+            MethodInfo isTs = typeof(WindowHelpers).GetMethod("IsScheduledTaskStartupEnabled", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+            Func<object?> actTs = () => isTs.Invoke(null, null);
             actTs.Should().NotThrow();
         }
         finally

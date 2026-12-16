@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using FluentAssertions;
 using LocalTelemetry.Core.Hardware;
@@ -14,7 +15,7 @@ public class EseNetworkUsageReaderTests
     [Fact]
     public void EseNetworkUsageReader_GetInterfaceName_MapsIanaTypesCorrectly()
     {
-        var method = typeof(EseNetworkUsageReader).GetMethod("GetInterfaceName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(EseNetworkUsageReader).GetMethod("GetInterfaceName", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         byte[] rawIf = [0, 0];
@@ -36,13 +37,13 @@ public class EseNetworkUsageReaderTests
 
         try
         {
-            var now = DateTime.UtcNow;
-            var mockRecords = new List<WindowsNetworkUsageRecord>
-            {
+            DateTime now = DateTime.UtcNow;
+            List<WindowsNetworkUsageRecord> mockRecords =
+            [
                 new() { Date = "01-08-2026", InterfaceType = "Ethernet", DownBytes = 1048576, UpBytes = 524288 }
-            };
+            ];
 
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(now.AddDays(-7), now, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => true, (dbPath, start, end) => mockRecords, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageInternalAsync(now.AddDays(-7), now, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => true, (dbPath, start, end) => mockRecords, TestContext.Current.CancellationToken);
 
             records.Should().HaveCount(1);
             records[0].InterfaceType.Should().Be("Ethernet");
@@ -50,14 +51,14 @@ public class EseNetworkUsageReaderTests
         }
         finally
         {
-            try { if (File.Exists(tempSrum)) File.Delete(tempSrum); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempSrum)) { File.Delete(tempSrum); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [Fact]
     public void EseNetworkUsageReader_RunRepair_HandlesInvalidPathGracefully()
     {
-        var method = typeof(EseNetworkUsageReader).GetMethod("RunRepair", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(EseNetworkUsageReader).GetMethod("RunRepair", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         bool ok = (bool)method.Invoke(null, ["invalid_esentutl.exe", "invalid_db.dat"])!;
@@ -69,7 +70,7 @@ public class EseNetworkUsageReaderTests
     {
         lock (SyncLock)
         {
-            var method = typeof(EseNetworkUsageReader).GetMethod("RunRepair", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? method = typeof(EseNetworkUsageReader).GetMethod("RunRepair", BindingFlags.NonPublic | BindingFlags.Static);
             method.Should().NotBeNull();
 
             string tempDir = Path.Combine(Path.GetTempPath(), "LocalTelemetry");
@@ -79,7 +80,7 @@ public class EseNetworkUsageReaderTests
 
             string testDbPath = Path.Combine(tempDir, "test.dat");
 
-            var priorRunner = EseNetworkUsageReader.ProcessRunner;
+            Func<ProcessStartInfo, int?>? priorRunner = EseNetworkUsageReader.ProcessRunner;
             try
             {
                 EseNetworkUsageReader.ProcessRunner = _ => 0;
@@ -99,7 +100,7 @@ public class EseNetworkUsageReaderTests
             finally
             {
                 EseNetworkUsageReader.ProcessRunner = priorRunner;
-                try { if (File.Exists(dummyInteg)) File.Delete(dummyInteg); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+                try { if (File.Exists(dummyInteg)) { File.Delete(dummyInteg); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
             }
         }
     }
@@ -107,7 +108,7 @@ public class EseNetworkUsageReaderTests
     [Fact]
     public async Task EseNetworkUsageReader_RunEsentutlCopy_WithProcessRunner_TestsBranches()
     {
-        var method = typeof(EseNetworkUsageReader).GetMethod("RunEsentutlCopy", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(EseNetworkUsageReader).GetMethod("RunEsentutlCopy", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string tempDest = Path.Combine(Path.GetTempPath(), $"SRUDB_Copy_{Guid.NewGuid():N}.dat");
@@ -120,7 +121,7 @@ public class EseNetworkUsageReaderTests
 
             lock (SyncLock)
             {
-                var priorRunner = EseNetworkUsageReader.ProcessRunner;
+                Func<ProcessStartInfo, int?>? priorRunner = EseNetworkUsageReader.ProcessRunner;
                 try
                 {
                     EseNetworkUsageReader.ProcessRunner = _ => 0;
@@ -143,7 +144,7 @@ public class EseNetworkUsageReaderTests
         }
         finally
         {
-            try { if (File.Exists(tempDest)) File.Delete(tempDest); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempDest)) { File.Delete(tempDest); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -152,7 +153,7 @@ public class EseNetworkUsageReaderTests
     {
         string missing = Path.Combine(Path.GetTempPath(), $"SRUDB_Missing_{Guid.NewGuid():N}.dat");
 
-        var records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, missing, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => true, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
+        List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, missing, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => true, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
 
         records.Should().BeEmpty();
     }
@@ -164,13 +165,13 @@ public class EseNetworkUsageReaderTests
         await File.WriteAllTextAsync(tempSrum, "mock esent database content", TestContext.Current.CancellationToken);
         try
         {
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(false), (exe, db) => true, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(false), (exe, db) => true, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
 
             records.Should().BeEmpty();
         }
         finally
         {
-            try { if (File.Exists(tempSrum)) File.Delete(tempSrum); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempSrum)) { File.Delete(tempSrum); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -181,13 +182,13 @@ public class EseNetworkUsageReaderTests
         await File.WriteAllTextAsync(tempSrum, "mock esent database content", TestContext.Current.CancellationToken);
         try
         {
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => false, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.UtcNow.AddDays(-7), DateTime.UtcNow, tempSrum, (exe, src, dst, flag, token) => Task.FromResult(true), (exe, db) => false, (dbPath, start, end) => [new WindowsNetworkUsageRecord()], TestContext.Current.CancellationToken);
 
             records.Should().BeEmpty();
         }
         finally
         {
-            try { if (File.Exists(tempSrum)) File.Delete(tempSrum); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempSrum)) { File.Delete(tempSrum); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -196,13 +197,13 @@ public class EseNetworkUsageReaderTests
     {
         string tempSrum = Path.Combine(Path.GetTempPath(), $"SRUDB_Fallback_{Guid.NewGuid():N}.dat");
         await File.WriteAllTextAsync(tempSrum, "mock esent database content", TestContext.Current.CancellationToken);
-        var flags = new List<string?>();
+        List<string?> flags = [];
         DateTime? receivedStart = null;
         DateTime? receivedEnd = null;
         string? receivedDest = null;
         try
         {
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 12, 34, 56, DateTimeKind.Utc), new DateTime(2026, 8, 7, 23, 59, 59, DateTimeKind.Utc), tempSrum, (exe, src, dst, flag, token) =>
+            List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 12, 34, 56, DateTimeKind.Utc), new DateTime(2026, 8, 7, 23, 59, 59, DateTimeKind.Utc), tempSrum, (exe, src, dst, flag, token) =>
                 {
                     flags.Add(flag);
                     return Task.FromResult(flag != "/vss");
@@ -219,7 +220,7 @@ public class EseNetworkUsageReaderTests
         }
         finally
         {
-            try { if (File.Exists(tempSrum)) File.Delete(tempSrum); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempSrum)) { File.Delete(tempSrum); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
 
         flags.Count.Should().Be(2);
@@ -264,7 +265,7 @@ public class EseNetworkUsageReaderTests
                 new SrumRow(default, 1234, 5678, SrumLuid(6), RawOleTs: double.NaN),        // non-finite -> skipped
             ]);
 
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 7, 0, 0, 0, DateTimeKind.Utc), dbPath, (exe, src, dst, flag, token) =>
+            List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 7, 0, 0, 0, DateTimeKind.Utc), dbPath, (exe, src, dst, flag, token) =>
                 {
                     File.Copy(src, dst, true);
                     return Task.FromResult(true);
@@ -276,7 +277,7 @@ public class EseNetworkUsageReaderTests
         }
         finally
         {
-            try { if (File.Exists(dbPath)) File.Delete(dbPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(dbPath)) { File.Delete(dbPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -291,7 +292,7 @@ public class EseNetworkUsageReaderTests
                 ColTimeStamp, ColBytesSent, ColBytesRecvd, ColInterfaceLuid
             ], null);
 
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 7, 0, 0, 0, DateTimeKind.Utc), dbPath, (exe, src, dst, flag, token) =>
+            List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageInternalAsync(new DateTime(2026, 8, 1, 0, 0, 0, DateTimeKind.Utc), new DateTime(2026, 8, 7, 0, 0, 0, DateTimeKind.Utc), dbPath, (exe, src, dst, flag, token) =>
                 {
                     File.Copy(src, dst, true);
                     return Task.FromResult(true);
@@ -301,22 +302,22 @@ public class EseNetworkUsageReaderTests
         }
         finally
         {
-            try { if (File.Exists(dbPath)) File.Delete(dbPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(dbPath)) { File.Delete(dbPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
 
     private static byte[] SrumLuid(ushort ianaType)
     {
-        var b = new byte[16];
+        byte[] b = new byte[16];
         BitConverter.GetBytes(ianaType).CopyTo(b, 6);
         return b;
     }
 
     private static void CreateSrumDatabase(string dbPath, string tableName, string[] columns, List<SrumRow>? rows)
     {
-        var instance = JET_INSTANCE.Nil;
-        var sesid = JET_SESID.Nil;
+        JET_INSTANCE instance = JET_INSTANCE.Nil;
+        JET_SESID sesid = JET_SESID.Nil;
         try
         {
             Api.JetCreateInstance(out instance, $"build-{Guid.NewGuid():N}");
@@ -324,10 +325,10 @@ public class EseNetworkUsageReaderTests
             Api.JetInit(ref instance);
 
             Api.JetBeginSession(instance, out sesid, null, null);
-            Api.JetCreateDatabase(sesid, dbPath, null, out var dbid, CreateDatabaseGrbit.None);
-            Api.JetCreateTable(sesid, dbid, tableName, 1, 100, out var tableid);
+            Api.JetCreateDatabase(sesid, dbPath, null, out JET_DBID dbid, CreateDatabaseGrbit.None);
+            Api.JetCreateTable(sesid, dbid, tableName, 1, 100, out JET_TABLEID tableid);
 
-            var colids = DefineSrumColumns(sesid, tableid, columns);
+            Dictionary<string, JET_COLUMNID> colids = DefineSrumColumns(sesid, tableid, columns);
             InsertSrumRows(sesid, tableid, colids, rows);
 
             Api.JetCloseTable(sesid, tableid);
@@ -364,16 +365,16 @@ public class EseNetworkUsageReaderTests
 
     private static Dictionary<string, JET_COLUMNID> DefineSrumColumns(JET_SESID sesid, JET_TABLEID tableid, string[] columns)
     {
-        var colids = new Dictionary<string, JET_COLUMNID>();
+        Dictionary<string, JET_COLUMNID> colids = [];
         foreach (string c in columns)
         {
-            var coldef = c switch
+            JET_COLUMNDEF coldef = c switch
             {
                 ColTimeStamp => new JET_COLUMNDEF { coltyp = JET_coltyp.DateTime, grbit = ColumndefGrbit.ColumnNotNULL },
                 ColInterfaceLuid => new JET_COLUMNDEF { coltyp = JET_coltyp.Binary, cbMax = 16 },
                 _ => new JET_COLUMNDEF { coltyp = (JET_coltyp)15, grbit = ColumndefGrbit.ColumnNotNULL },
             };
-            Api.JetAddColumn(sesid, tableid, c, coldef, null, 0, out var colid);
+            Api.JetAddColumn(sesid, tableid, c, coldef, null, 0, out JET_COLUMNID colid);
             colids[c] = colid;
         }
         return colids;
@@ -381,16 +382,22 @@ public class EseNetworkUsageReaderTests
 
     private static void InsertSrumRows(JET_SESID sesid, JET_TABLEID tableid, Dictionary<string, JET_COLUMNID> colids, List<SrumRow>? rows)
     {
-        if (rows is null) return;
+        if (rows is null)
+        {
+            return;
+        }
 
-        foreach (var r in rows)
+        foreach (SrumRow r in rows)
         {
             Api.JetPrepareUpdate(sesid, tableid, JET_prep.Insert);
             Api.SetColumn(sesid, tableid, colids[ColTimeStamp], r.RawOleTs ?? r.Timestamp.ToOADate());
             Api.SetColumn(sesid, tableid, colids[ColBytesSent], r.Sent);
             Api.SetColumn(sesid, tableid, colids[ColBytesRecvd], r.Recv);
             if (r.Luid is not null)
+            {
                 Api.SetColumn(sesid, tableid, colids[ColInterfaceLuid], r.Luid);
+            }
+
             Api.JetUpdate(sesid, tableid);
         }
     }
@@ -402,8 +409,8 @@ public class EseNetworkUsageReaderTests
         // Create table with only 1 column, missing the required columns
         CreateSrumDatabase(dbPath, "{FEE4E40E-212D-4F39-93E9-74147024E1EC}", ["InterfaceLuid"], null);
 
-        var instance = JET_INSTANCE.Nil;
-        var sesid = JET_SESID.Nil;
+        JET_INSTANCE instance = JET_INSTANCE.Nil;
+        JET_SESID sesid = JET_SESID.Nil;
         try
         {
             Api.JetCreateInstance(out instance, $"test-missing-{Guid.NewGuid():N}");
@@ -411,10 +418,10 @@ public class EseNetworkUsageReaderTests
             Api.JetInit(ref instance);
             Api.JetBeginSession(instance, out sesid, null, null);
             Api.JetAttachDatabase(sesid, dbPath, AttachDatabaseGrbit.ReadOnly);
-            Api.JetOpenDatabase(sesid, dbPath, null, out var dbid, OpenDatabaseGrbit.ReadOnly);
-            Api.JetOpenTable(sesid, dbid, "{FEE4E40E-212D-4F39-93E9-74147024E1EC}", null, 0, OpenTableGrbit.ReadOnly, out var tableid);
+            Api.JetOpenDatabase(sesid, dbPath, null, out JET_DBID dbid, OpenDatabaseGrbit.ReadOnly);
+            Api.JetOpenTable(sesid, dbid, "{FEE4E40E-212D-4F39-93E9-74147024E1EC}", null, 0, OpenTableGrbit.ReadOnly, out JET_TABLEID tableid);
 
-            var tryResolve = typeof(EseNetworkUsageReader).GetMethod("TryResolveColumns", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? tryResolve = typeof(EseNetworkUsageReader).GetMethod("TryResolveColumns", BindingFlags.NonPublic | BindingFlags.Static);
             tryResolve.Should().NotBeNull();
             object[] args = [sesid, tableid, null!];
             bool success = (bool)tryResolve.Invoke(null, args)!;
@@ -434,28 +441,28 @@ public class EseNetworkUsageReaderTests
             {
                 try { Api.JetTerm(instance); } catch (EsentErrorException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
             }
-            try { if (File.Exists(dbPath)) File.Delete(dbPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(dbPath)) { File.Delete(dbPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [Fact]
     public void EseNetworkUsageReader_CleanupJetResources_HandlesNilAndExceptions()
     {
-        var cleanup = typeof(EseNetworkUsageReader).GetMethod("CleanupJetResources", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? cleanup = typeof(EseNetworkUsageReader).GetMethod("CleanupJetResources", BindingFlags.NonPublic | BindingFlags.Static);
         cleanup.Should().NotBeNull();
 
         // 1. All nil -> safe no-op
         cleanup.Invoke(null, [JET_INSTANCE.Nil, JET_SESID.Nil, JET_DBID.Nil, JET_TABLEID.Nil]);
 
         // 2. Real instance terminated via cleanup
-        Api.JetCreateInstance(out var instance, $"test-clean-{Guid.NewGuid():N}");
+        Api.JetCreateInstance(out JET_INSTANCE instance, $"test-clean-{Guid.NewGuid():N}");
         cleanup.Invoke(null, [instance, JET_SESID.Nil, JET_DBID.Nil, JET_TABLEID.Nil]);
 
         // 3. Real instance and session terminated via cleanup
-        Api.JetCreateInstance(out var instance2, $"test-clean2-{Guid.NewGuid():N}");
+        Api.JetCreateInstance(out JET_INSTANCE instance2, $"test-clean2-{Guid.NewGuid():N}");
         ConfigureJetInstance(instance2);
         Api.JetInit(ref instance2);
-        Api.JetBeginSession(instance2, out var sesid2, null, null);
+        Api.JetBeginSession(instance2, out JET_SESID sesid2, null, null);
         cleanup.Invoke(null, [instance2, sesid2, JET_DBID.Nil, JET_TABLEID.Nil]);
 
         // 4. Calling cleanup again with already terminated handles triggers Esent exceptions and exercises catch blocks (lines 374, 378)
@@ -470,10 +477,10 @@ public class EseNetworkUsageReaderTests
         string dummyRaw = Path.Combine(tempDir, $"test_{Guid.NewGuid():N}.INTEG.RAW");
         await File.WriteAllTextAsync(dummyRaw, "dummy raw content", TestContext.Current.CancellationToken);
 
-        var copyMethod = typeof(EseNetworkUsageReader).GetMethod("RunEsentutlCopy", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo copyMethod = typeof(EseNetworkUsageReader).GetMethod("RunEsentutlCopy", BindingFlags.NonPublic | BindingFlags.Static)!;
         try
         {
-            var res = await (Task<bool>)copyMethod.Invoke(null, ["cmd.exe", "/c exit 0", "dest.edb", tempDir, CancellationToken.None])!;
+            bool res = await (Task<bool>)copyMethod.Invoke(null, ["cmd.exe", "/c exit 0", "dest.edb", tempDir, CancellationToken.None])!;
             res.Should().BeTrue();
         }
         catch (Exception ex)
@@ -483,8 +490,8 @@ public class EseNetworkUsageReaderTests
         }
         finally
         {
-            try { if (File.Exists(dummyRaw)) File.Delete(dummyRaw); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
-            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(dummyRaw)) { File.Delete(dummyRaw); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (Directory.Exists(tempDir)) { Directory.Delete(tempDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -497,14 +504,13 @@ public class EseNetworkUsageReaderTests
         try
         {
             EseNetworkUsageReader.EsentUtlPathOverride = @"C:\NonExistent_Esentutl.exe";
-            var records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.Today.AddDays(-1), DateTime.Today, dummyDb, null, null, null, TestContext.Current.CancellationToken);
+            List<WindowsNetworkUsageRecord> records = await EseNetworkUsageReader.ReadUsageInternalAsync(DateTime.Today.AddDays(-1), DateTime.Today, dummyDb, null, null, null, TestContext.Current.CancellationToken);
             records.Should().BeEmpty();
         }
         finally
         {
             EseNetworkUsageReader.EsentUtlPathOverride = null;
-            try { if (File.Exists(dummyDb)) File.Delete(dummyDb); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(dummyDb)) { File.Delete(dummyDb); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 }
-

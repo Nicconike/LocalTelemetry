@@ -19,6 +19,7 @@ using Microsoft.Extensions.Logging;
 using WpfApplication = System.Windows.Application;
 using WpfStartupEventArgs = System.Windows.StartupEventArgs;
 using WpfExitEventArgs = System.Windows.ExitEventArgs;
+using System.Text;
 
 namespace LocalTelemetry.App;
 
@@ -27,7 +28,7 @@ namespace LocalTelemetry.App;
 /// hardware monitor lifecycle, overlay, tray icon and notification client wiring.
 /// </summary>
 [SupportedOSPlatform("windows")]
-public sealed partial class App : WpfApplication
+public sealed partial class App : WpfApplication, IDisposable
 {
     private ServiceProvider? _services;
     private HardwareMonitor? _monitor;
@@ -37,7 +38,7 @@ public sealed partial class App : WpfApplication
     private TrayIconManager? _tray;
     private AlertService? _alerts;
     private SettingsShell? _settingsShell;
-    private AppSettings _cfg = new AppSettings();
+    private AppSettings _cfg = new();
     private NotificationClient? _notifClient;
     private Process? _notifierProcess;
     private bool _notifierLaunched;
@@ -96,9 +97,13 @@ public sealed partial class App : WpfApplication
     // Elevation
     private static bool IsAdministrator()
     {
-        if (IsAdministratorCheck is not null) return IsAdministratorCheck();
+        if (IsAdministratorCheck is not null)
+        {
+            return IsAdministratorCheck();
+        }
+
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
-        var principal = new WindowsPrincipal(identity);
+        WindowsPrincipal principal = new(identity);
         return principal.IsInRole(WindowsBuiltInRole.Administrator);
     }
 
@@ -107,14 +112,28 @@ public sealed partial class App : WpfApplication
 
     private static string BuildElevatedArguments(string[] args)
     {
-        var sb = new System.Text.StringBuilder();
-        foreach (var a in args)
+        StringBuilder sb = new();
+        foreach (string a in args)
         {
-            if (sb.Length > 0) sb.Append(' ');
-            if (a.Contains(' ')) sb.Append('"').Append(a).Append('"');
-            else sb.Append(a);
+            if (sb.Length > 0)
+            {
+                sb.Append(' ');
+            }
+
+            if (a.Contains(' '))
+            {
+                sb.Append('"').Append(a).Append('"');
+            }
+            else
+            {
+                sb.Append(a);
+            }
         }
-        if (sb.Length > 0) sb.Append(' ');
+        if (sb.Length > 0)
+        {
+            sb.Append(' ');
+        }
+
         sb.Append("--elevated");
         return sb.ToString();
     }
@@ -140,7 +159,7 @@ public sealed partial class App : WpfApplication
             return;
         }
 
-        var psi = new ProcessStartInfo
+        ProcessStartInfo psi = new()
         {
             FileName = Environment.ProcessPath!,
             Arguments = BuildElevatedArguments(args),
@@ -151,9 +170,13 @@ public sealed partial class App : WpfApplication
         try
         {
             if (ElevateProcessStarter is not null)
+            {
                 ElevateProcessStarter(psi);
+            }
             else
+            {
                 Process.Start(psi);
+            }
         }
         catch (Exception ex)
         {
@@ -161,9 +184,13 @@ public sealed partial class App : WpfApplication
         }
 
         if (ExitHandler is not null)
+        {
             ExitHandler(0);
+        }
         else
+        {
             Environment.Exit(0);
+        }
     }
 
     private static void SignalRunningMainInstance()
@@ -180,7 +207,7 @@ public sealed partial class App : WpfApplication
 
         try
         {
-            if (EventWaitHandle.TryOpenExisting(SingleInstanceEventName, out var showEvent))
+            if (EventWaitHandle.TryOpenExisting(SingleInstanceEventName, out EventWaitHandle? showEvent))
             {
                 using (showEvent)
                 {
@@ -220,16 +247,24 @@ public sealed partial class App : WpfApplication
 
     private bool TryAcquireMainSingleInstance()
     {
-        if (!EnforceSingleInstance) return true;
+        if (!EnforceSingleInstance)
+        {
+            return true;
+        }
 
         _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out bool isNewInstance);
         if (!isNewInstance)
         {
             SignalRunningMainInstance();
             if (ExitHandler is not null)
+            {
                 ExitHandler(0);
+            }
             else
+            {
                 Environment.Exit(0);
+            }
+
             return false;
         }
 
@@ -268,7 +303,7 @@ public sealed partial class App : WpfApplication
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         bool fileRunAtStartup = InitializeConfigurationAndLogging();
-        var historyFile = InitializeCoreServicesAndHistory(fileRunAtStartup);
+        TrafficHistoryFile historyFile = InitializeCoreServicesAndHistory(fileRunAtStartup);
 
         StartUserInterface(e.Args);
         StartBackgroundInitialization(historyFile);
@@ -288,7 +323,7 @@ public sealed partial class App : WpfApplication
 
         try
         {
-            if (EventWaitHandle.TryOpenExisting(SettingsShowEventName, out var showEvent))
+            if (EventWaitHandle.TryOpenExisting(SettingsShowEventName, out EventWaitHandle? showEvent))
             {
                 using (showEvent)
                 {
@@ -304,16 +339,24 @@ public sealed partial class App : WpfApplication
 
     private bool TryAcquireSettingsSingleInstance()
     {
-        if (!EnforceSingleInstance) return true;
+        if (!EnforceSingleInstance)
+        {
+            return true;
+        }
 
         _settingsMutex = new Mutex(true, SettingsMutexName, out bool isNewInstance);
         if (!isNewInstance)
         {
             SignalRunningSettingsInstance();
             if (ExitHandler is not null)
+            {
                 ExitHandler(0);
+            }
             else
+            {
                 Environment.Exit(0);
+            }
+
             return false;
         }
 
@@ -322,7 +365,11 @@ public sealed partial class App : WpfApplication
 
     private void ActivateSettingsShellWindow()
     {
-        if (_settingsShell is null) return;
+        if (_settingsShell is null)
+        {
+            return;
+        }
+
         if (_settingsShell.WindowState == WindowState.Minimized)
         {
             _settingsShell.WindowState = WindowState.Normal;
@@ -330,7 +377,7 @@ public sealed partial class App : WpfApplication
         _settingsShell.Show();
         _settingsShell.Activate();
         _settingsShell.Focus();
-        var hwnd = new WindowInteropHelper(_settingsShell).Handle;
+        nint hwnd = new WindowInteropHelper(_settingsShell).Handle;
         if (hwnd != IntPtr.Zero)
         {
             NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
@@ -340,7 +387,10 @@ public sealed partial class App : WpfApplication
 
     private void RegisterSettingsWaitHandles()
     {
-        if (!EnforceSingleInstance) return;
+        if (!EnforceSingleInstance)
+        {
+            return;
+        }
 
         try
         {
@@ -431,7 +481,7 @@ public sealed partial class App : WpfApplication
         Log.Init(AppSettings.SystemLogPath, AppSettings.MetricsLogPath, _cfg.EnableFileLogging);
         Log.SystemLevel = Log.ParseLevel(_cfg.SystemLogLevel);
 
-        var historyFile = new TrafficHistoryFile(AppSettings.NetUsagePath);
+        TrafficHistoryFile historyFile = new(AppSettings.NetUsagePath);
         historyFile.Load();
         TrafficHistoryStore.Initialize(historyFile);
 
@@ -442,7 +492,7 @@ public sealed partial class App : WpfApplication
         {
             try
             {
-                if (EventWaitHandle.TryOpenExisting(SettingsReloadEventName, out var reloadEvent))
+                if (EventWaitHandle.TryOpenExisting(SettingsReloadEventName, out EventWaitHandle? reloadEvent))
                 {
                     using (reloadEvent)
                     {
@@ -502,7 +552,7 @@ public sealed partial class App : WpfApplication
                         Dispatcher.InvokeAsync(() =>
                         {
                             Log.Info("Configuration change detected from Settings process; reloading.");
-                            var reloaded = AppSettings.Load();
+                            AppSettings reloaded = AppSettings.Load();
                             _cfg.CopyFrom(reloaded);
                             ApplyVendorColors(_cfg);
                             HandleSettingsApplied();
@@ -554,8 +604,7 @@ public sealed partial class App : WpfApplication
         _lastRunAtStartup = _cfg.RunAtStartup;
         string appVer = UpdateCheckService.GetCurrentVersionString();
         string mode = AppSettings.IsStandardMode ? "Standard" : "Portable";
-        string osName = SystemInfo.GetOsDisplayVersion();
-        Log.SessionStart(appVer, IsAdministrator(), AppSettings.ConfigPath, mode, osName);
+        Log.SessionStart(appVer, IsAdministrator(), mode);
 
         return fileRunAtStartup;
     }
@@ -573,7 +622,7 @@ public sealed partial class App : WpfApplication
         _notifClient = _services.GetRequiredService<NotificationClient>();
         Log.Debug("Core services initialized");
 
-        var historyFile = new TrafficHistoryFile(AppSettings.NetUsagePath);
+        TrafficHistoryFile historyFile = new(AppSettings.NetUsagePath);
         historyFile.Load();
 
         _netLogger = new NetUsageLogger(_cfg, historyFile);
@@ -601,16 +650,24 @@ public sealed partial class App : WpfApplication
         if (!SuppressOverlayForTesting && _cfg.Overlay.Visible)
         {
             if (_overlayManager is not null)
+            {
                 _overlayManager.Show();
+            }
             else
+            {
                 _overlay?.Show();
+            }
         }
 
         if (!SuppressHardwareMonitorForTesting)
+        {
             _monitor?.Start();
+        }
 
         if (!minimized)
+        {
             OpenSettings();
+        }
 
         Log.Info($"Application started (overlay {(_cfg.Overlay.Visible ? VisibilityVisible : VisibilityHidden)}, mode {(minimized ? "minimized" : "normal")})");
     }
@@ -622,9 +679,13 @@ public sealed partial class App : WpfApplication
             try
             {
                 if (HardwareInventoryAction is not null)
+                {
                     HardwareInventoryAction(new SystemInfoWrapper(), AppSettings.HardwareStatePath);
+                }
                 else
+                {
                     HardwareInventory.LogHardwareConfiguration(new SystemInfoWrapper(), AppSettings.HardwareStatePath);
+                }
             }
             catch (Exception ex)
             {
@@ -664,12 +725,19 @@ public sealed partial class App : WpfApplication
     private bool _metricsWasEnabled;
     private void ToggleMetricsLogging(bool enable)
     {
-        if (enable == _metricsWasEnabled) return;
+        if (enable == _metricsWasEnabled)
+        {
+            return;
+        }
+
         _metricsWasEnabled = enable;
         try
         {
             if (ThrowInToggleMetricsForTesting)
+            {
                 throw new InvalidOperationException("Simulated metrics logging failure");
+            }
+
             Log.EnableMetrics(enable);
             Log.Info(enable ? "Metrics logging enabled" : "Metrics logging disabled");
         }
@@ -682,7 +750,9 @@ public sealed partial class App : WpfApplication
     private static void HandleUnhandledException(object sender, UnhandledExceptionEventArgs e)
     {
         if (e.ExceptionObject is Exception ex)
+        {
             Log.Error(ex, "Unhandled AppDomain exception");
+        }
     }
 
     private static void HandleUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
@@ -709,21 +779,25 @@ public sealed partial class App : WpfApplication
 
     internal static void ApplyVendorColors(AppSettings cfg)
     {
-        var vendorDefaults = BrandColorDefaults.BuildDefaultMetricColors();
+        Dictionary<string, string> vendorDefaults = BrandColorDefaults.BuildDefaultMetricColors();
         cfg.Overlay.DefaultMetricColors = vendorDefaults;
 
-        foreach (var kvp in vendorDefaults)
+        foreach (KeyValuePair<string, string> kvp in vendorDefaults)
         {
             if (cfg.Overlay.UserCustomizedMetricColors.Contains(kvp.Key))
+            {
                 continue;
+            }
 
             cfg.Overlay.MetricColors[kvp.Key] = kvp.Value;
         }
 
-        foreach (var kvp in BrandColorDefaults.BuildDefaultGroupColors(vendorDefaults))
+        foreach (KeyValuePair<string, string> kvp in BrandColorDefaults.BuildDefaultGroupColors(vendorDefaults))
         {
             if (cfg.Overlay.UserCustomizedGroupColors.Contains(kvp.Key))
+            {
                 continue;
+            }
 
             cfg.Overlay.GroupColors[kvp.Key] = kvp.Value;
         }
@@ -747,8 +821,10 @@ public sealed partial class App : WpfApplication
                 return;
             }
 
-            var srumTask = Task.Factory.StartNew(
-                () => WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile),
+            Task srumTask = Task.Factory.StartNew(
+                () => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240)
+                    ? WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile)
+                    : Task.CompletedTask,
                 CancellationToken.None,
                 TaskCreationOptions.None,
                 TaskScheduler.Default).Unwrap();
@@ -766,7 +842,7 @@ public sealed partial class App : WpfApplication
     {
         try
         {
-            if (EventWaitHandle.TryOpenExisting(SettingsTrafficUpdatedEventName, out var trafficEvent))
+            if (EventWaitHandle.TryOpenExisting(SettingsTrafficUpdatedEventName, out EventWaitHandle? trafficEvent))
             {
                 using (trafficEvent)
                 {
@@ -784,7 +860,7 @@ public sealed partial class App : WpfApplication
     // DI container
     private ServiceProvider BuildContainer()
     {
-        var sc = new ServiceCollection();
+        ServiceCollection sc = new();
 
         sc.AddLogging(b =>
         {
@@ -804,9 +880,14 @@ public sealed partial class App : WpfApplication
         sc.AddSingleton<HardwareMonitor>();
         sc.AddSingleton<ISystemInfo, SystemInfoWrapper>();
         if (PawnIoManagerOverride is not null)
+        {
             sc.AddSingleton(PawnIoManagerOverride);
+        }
         else
+        {
             sc.AddSingleton<IPawnIoManager, PawnIoManagerWrapper>();
+        }
+
         sc.AddSingleton<TaskbarOverlayManager>();
         sc.AddSingleton(sp => sp.GetRequiredService<TaskbarOverlayManager>().PrimaryOverlay);
         sc.AddSingleton<TrayIconManager>();
@@ -819,7 +900,10 @@ public sealed partial class App : WpfApplication
     // Event wiring
     private void WireEvents()
     {
-        if (_tray is null || _monitor is null || (_overlayManager is null && _overlay is null)) return;
+        if (_tray is null || _monitor is null || (_overlayManager is null && _overlay is null))
+        {
+            return;
+        }
 
         Action<System.Drawing.Point> showCtx = ShowTrayContextMenu;
 
@@ -839,7 +923,7 @@ public sealed partial class App : WpfApplication
 
     private void WireLifecycleEvents()
     {
-        var lifecycle = HardwareLifecycleManager.Instance;
+        HardwareLifecycleManager lifecycle = HardwareLifecycleManager.Instance;
         lifecycle.PowerSuspended += HandlePowerSuspended;
         lifecycle.PowerResumed += HandlePowerResumed;
         lifecycle.SessionLockStateChanged += HandleSessionLockStateChanged;
@@ -879,7 +963,11 @@ public sealed partial class App : WpfApplication
 
     private void WireSingleOverlay(Action<System.Drawing.Point> showCtx)
     {
-        if (_overlay is null || _tray is null) return;
+        if (_overlay is null || _tray is null)
+        {
+            return;
+        }
+
         _overlay.ShowContextMenuAction = showCtx;
         _overlay.IsContextMenuOpen = () => _tray.IsOverlayContextMenuOpen;
         _overlay.IsPointInsideContextMenu = pt => _tray.IsPointInsideOverlayContextMenu(pt);
@@ -907,7 +995,10 @@ public sealed partial class App : WpfApplication
         try
         {
             if (ThrowInTrayContextMenuForTesting)
+            {
                 throw new InvalidOperationException("Simulated context menu failure");
+            }
+
             Log.Debug($"Forwarding right-click context menu display to TrayIconManager at ({pt.X}, {pt.Y})");
             _tray?.ShowOverlayContextMenu(pt);
         }
@@ -919,7 +1010,10 @@ public sealed partial class App : WpfApplication
 
     private void WireTrayEvents()
     {
-        if (_tray is null) return;
+        if (_tray is null)
+        {
+            return;
+        }
 
         _tray.OpenSettingsRequested += () => OpenSettings();
         _tray.QuitRequested += () => QuitApp();
@@ -933,7 +1027,11 @@ public sealed partial class App : WpfApplication
         _tray.TaskManagerRequested += () => LaunchTaskManager();
         _tray.TaskbarCreated += () =>
         {
-            if (!_cfg.Overlay.Visible) return;
+            if (!_cfg.Overlay.Visible)
+            {
+                return;
+            }
+
             if (_overlayManager is not null)
             {
                 _overlayManager.RecoverTaskbars("TaskbarCreated notification from explorer");
@@ -947,7 +1045,10 @@ public sealed partial class App : WpfApplication
 
     private void WireOverlayManagerEvents(Action<System.Drawing.Point> showCtx)
     {
-        if (_overlayManager is null || _tray is null) return;
+        if (_overlayManager is null || _tray is null)
+        {
+            return;
+        }
 
         _overlayManager.ShowContextMenuAction = showCtx;
         _overlayManager.IsContextMenuOpen = () => _tray.IsOverlayContextMenuOpen;
@@ -1021,7 +1122,7 @@ public sealed partial class App : WpfApplication
         }
     }
 
-    private void LaunchTaskManager()
+    private static void LaunchTaskManager()
     {
         if (TaskManagerLauncherAction is not null)
         {
@@ -1031,16 +1132,16 @@ public sealed partial class App : WpfApplication
 
         try
         {
-            var taskmgrPath = Path.Combine(
+            string taskmgrPath = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.System), "taskmgr.exe");
-            var psi = new ProcessStartInfo(taskmgrPath) { UseShellExecute = true };
+            ProcessStartInfo psi = new(taskmgrPath) { UseShellExecute = true };
             if (TaskManagerProcessLauncher is not null)
             {
                 TaskManagerProcessLauncher(psi);
             }
             else
             {
-                using var proc = ProcessStarter is not null ? ProcessStarter(psi) : Process.Start(psi);
+                using Process? proc = ProcessStarter is not null ? ProcessStarter(psi) : Process.Start(psi);
             }
             Log.Info("Launched Task Manager");
         }
@@ -1056,18 +1157,27 @@ public sealed partial class App : WpfApplication
         _alerts!.Evaluate(snap);
 
         if (_overlayManager is not null)
+        {
             _overlayManager.UpdateSnapshot(snap);
+        }
         else
+        {
             _overlay!.UpdateSnapshot(snap);
+        }
 
         if (_tray is not null)
+        {
             Dispatcher.InvokeAsync(() => _tray.Update(snap));
+        }
     }
 
     // Tray action handlers
     private void OpenSettings()
     {
-        if (SuppressSettingsWindowForTesting) return;
+        if (SuppressSettingsWindowForTesting)
+        {
+            return;
+        }
 
         if (Dispatcher is not null && !Dispatcher.CheckAccess())
         {
@@ -1098,7 +1208,7 @@ public sealed partial class App : WpfApplication
         bool settingsRunning = false;
         try
         {
-            if (Mutex.TryOpenExisting(SettingsMutexName, out var mutex))
+            if (Mutex.TryOpenExisting(SettingsMutexName, out Mutex? mutex))
             {
                 using (mutex)
                 {
@@ -1115,7 +1225,7 @@ public sealed partial class App : WpfApplication
         {
             try
             {
-                if (EventWaitHandle.TryOpenExisting(SettingsShowEventName, out var showEvent))
+                if (EventWaitHandle.TryOpenExisting(SettingsShowEventName, out EventWaitHandle? showEvent))
                 {
                     using (showEvent)
                     {
@@ -1140,7 +1250,7 @@ public sealed partial class App : WpfApplication
             }
 
             string exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "LocalTelemetry.exe");
-            var psi = new ProcessStartInfo
+            ProcessStartInfo psi = new()
             {
                 FileName = exePath,
                 Arguments = "--settings",
@@ -1151,13 +1261,9 @@ public sealed partial class App : WpfApplication
             {
                 SettingsProcessLauncher(psi);
             }
-            else if (ProcessStarter is not null)
-            {
-                _settingsProcess = ProcessStarter(psi);
-            }
             else
             {
-                _settingsProcess = Process.Start(psi);
+                _settingsProcess = ProcessStarter is not null ? ProcessStarter(psi) : Process.Start(psi);
             }
 
             Log.Info("Launched Settings process");
@@ -1170,9 +1276,12 @@ public sealed partial class App : WpfApplication
 
     private bool TryActivateExistingSettingsShell()
     {
-        if (_settingsShell is null) return false;
+        if (_settingsShell is null)
+        {
+            return false;
+        }
 
-        var handle = new WindowInteropHelper(_settingsShell).Handle;
+        nint handle = new WindowInteropHelper(_settingsShell).Handle;
         if (handle != IntPtr.Zero && NativeMethods.IsWindow(handle))
         {
             if (_settingsShell.WindowState == WindowState.Minimized)
@@ -1197,9 +1306,9 @@ public sealed partial class App : WpfApplication
         {
             _overlayManager.TaskbarSpaceConstraintChanged += slotChangedHandler;
         }
-        else if (_overlay is not null)
+        else
         {
-            _overlay.TaskbarSpaceConstraintChanged += slotChangedHandler;
+            _overlay?.TaskbarSpaceConstraintChanged += slotChangedHandler;
         }
 
         Log.Debug("SettingsShell created");
@@ -1210,9 +1319,9 @@ public sealed partial class App : WpfApplication
             {
                 _overlayManager.TaskbarSpaceConstraintChanged -= slotChangedHandler;
             }
-            else if (_overlay is not null)
+            else
             {
-                _overlay.TaskbarSpaceConstraintChanged -= slotChangedHandler;
+                _overlay?.TaskbarSpaceConstraintChanged -= slotChangedHandler;
             }
             Log.Debug("SettingsShell closed, clearing reference and trimming working set");
             _settingsShell = null;
@@ -1244,17 +1353,17 @@ public sealed partial class App : WpfApplication
                 : new SettingsShell(_cfg, _netLogger!);
 
             _settingsShell.TaskbarSlotStatusProvider = () => (_overlayManager?.IsTaskbarSpaceConstrained ?? _overlay?.IsTaskbarSpaceConstrained ?? false, _overlayManager?.AvailableSlotWidth ?? _overlay?.AvailableSlotWidth ?? 0);
-            Action<bool, int> slotChangedHandler = (constrained, width) =>
+            void slotChangedHandler(bool constrained, int width)
             {
                 _settingsShell?.NotifyTaskbarSlotChanged(constrained, width);
-            };
+            }
 
             WireSettingsShellLifecycle(slotChangedHandler);
 
             _settingsShell.Show();
             _settingsShell.Activate();
             _settingsShell.Focus();
-            var hwnd = new WindowInteropHelper(_settingsShell).Handle;
+            nint hwnd = new WindowInteropHelper(_settingsShell).Handle;
             if (hwnd != IntPtr.Zero)
             {
                 NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
@@ -1303,9 +1412,13 @@ public sealed partial class App : WpfApplication
         Log.SystemLevel = Log.ParseLevel(_cfg.SystemLogLevel);
 
         if (_cfg.Alerts.Enabled && _cfg.Alerts.ShowToastNotif)
+        {
             EnsureNotifierLaunched();
+        }
         else
+        {
             EnsureNotifierStopped();
+        }
     }
 
     private void SyncOverlayVisibility()
@@ -1329,9 +1442,9 @@ public sealed partial class App : WpfApplication
             {
                 _overlayManager.Hide();
             }
-            else if (_overlay is not null)
+            else
             {
-                _overlay.Hide();
+                _overlay?.Hide();
             }
         }
     }
@@ -1353,7 +1466,7 @@ public sealed partial class App : WpfApplication
         QuitAppAction?.Invoke();
         try
         {
-            if (EventWaitHandle.TryOpenExisting(SettingsCloseEventName, out var closeEvent))
+            if (EventWaitHandle.TryOpenExisting(SettingsCloseEventName, out EventWaitHandle? closeEvent))
             {
                 using (closeEvent)
                 {
@@ -1377,14 +1490,26 @@ public sealed partial class App : WpfApplication
 
     internal void EnsureNotifierLaunched()
     {
-        if (_notifierLaunched) return;
-        if (_cfg != null && (!_cfg.Alerts.Enabled || !_cfg.Alerts.ShowToastNotif)) return;
+        if (_notifierLaunched)
+        {
+            return;
+        }
+
+        if (_cfg != null && (!_cfg.Alerts.Enabled || !_cfg.Alerts.ShowToastNotif))
+        {
+            return;
+        }
+
         LaunchNotifierProcess();
     }
 
     internal void ForceLaunchNotifier()
     {
-        if (_notifierLaunched) return;
+        if (_notifierLaunched)
+        {
+            return;
+        }
+
         LaunchNotifierProcess();
     }
 
@@ -1411,10 +1536,10 @@ public sealed partial class App : WpfApplication
             int pid = Environment.ProcessId;
 
             // Launch the notifier directly
-            var psi = new ProcessStartInfo
+            ProcessStartInfo psi = new()
             {
                 FileName = notifierPath,
-                Arguments = pid.ToString(),
+                Arguments = pid.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
             };
@@ -1489,7 +1614,7 @@ public sealed partial class App : WpfApplication
     {
         try
         {
-            foreach (var proc in Process.GetProcessesByName("LocalTelemetry.Notifier"))
+            foreach (Process proc in Process.GetProcessesByName("LocalTelemetry.Notifier"))
             {
                 try
                 {
@@ -1550,7 +1675,11 @@ public sealed partial class App : WpfApplication
 
     private void SendGracefulShutdownToNotifier()
     {
-        if (_notifClient is null) return;
+        if (_notifClient is null)
+        {
+            return;
+        }
+
         try
         {
             _notifClient.SendShutdownAsync()
@@ -1567,7 +1696,7 @@ public sealed partial class App : WpfApplication
     {
         try
         {
-            if (EventWaitHandle.TryOpenExisting(SettingsCloseEventName, out var closeEvent))
+            if (EventWaitHandle.TryOpenExisting(SettingsCloseEventName, out EventWaitHandle? closeEvent))
             {
                 using (closeEvent)
                 {
@@ -1695,5 +1824,18 @@ public sealed partial class App : WpfApplication
         CleanUpIpcAndInstanceHandles();
 
         base.OnExit(e);
+    }
+
+    public void Dispose()
+    {
+        _overlayManager?.Dispose();
+        _overlay?.Dispose();
+        _tray?.Dispose();
+        _netLogger?.Dispose();
+        _monitor?.Dispose();
+        _services?.Dispose();
+        _notifierProcess?.Dispose();
+        _settingsProcess?.Dispose();
+        CleanUpIpcAndInstanceHandles();
     }
 }

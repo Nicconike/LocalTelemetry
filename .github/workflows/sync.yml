@@ -9,7 +9,7 @@ on:
             - "tests/**"
             - "Directory.Build.props"
             - "global.json"
-            - "LocalTelemetry.sln"
+            - "LocalTelemetry.slnx"
             - "setup.iss"
     pull_request_target:
         types: [opened, synchronize, reopened]
@@ -80,7 +80,7 @@ jobs:
                       cleaned=$(clean_pr_title "$current_title")
                       if [ "$cleaned" != "$current_title" ]; then
                           echo "Updating PR #$pr_num title to '$cleaned'..." >&2
-                          GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f title="$cleaned" || true
+                          GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f title="$cleaned" --silent || true
                       fi
                       echo "$cleaned"
                   }
@@ -88,8 +88,10 @@ jobs:
                   update_pr_branch() {
                       local pr_num="$1"
                       echo "Updating PR #$pr_num onto base branch..."
-                      gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" -f update_method=rebase --silent || \
-                          gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" --silent || true
+                      if ! gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" -f update_method=rebase --silent 2>/dev/null && \
+                         ! gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" --silent 2>/dev/null; then
+                          echo "Skipped branch update for PR #$pr_num (insufficient permissions or conflict)."
+                      fi
                   }
 
                   sanitize_dependabot_body() {
@@ -144,7 +146,7 @@ jobs:
 
                       if [ -n "$clean_body" ] && [ "$clean_body" != "$current_body" ]; then
                           echo "Simplifying Dependabot PR #$pr_num description..." >&2
-                          GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f body="$clean_body" || true
+                          GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f body="$clean_body" --silent || true
                       fi
                   }
 

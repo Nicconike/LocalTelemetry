@@ -25,7 +25,7 @@ public class NotifierLogTests
     [Fact]
     public void NotifierLog_Info_LogsWithoutExceptions()
     {
-        var act = () => NotifierLog.Info("Test info message");
+        Action act = () => NotifierLog.Info("Test info message");
         act.Should().NotThrow();
     }
 
@@ -54,7 +54,10 @@ public class NotifierLogTests
         finally
         {
             NotifierLog.Shutdown();
-            if (File.Exists(tempPath)) File.Delete(tempPath);
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
         }
     }
 
@@ -62,21 +65,21 @@ public class NotifierLogTests
     public void NotifierLog_Shutdown_WhenWriterIsNull_DoesNotThrow()
     {
         NotifierLog.Shutdown();
-        var act = () => NotifierLog.Shutdown();
+        Action act = NotifierLog.Shutdown;
         act.Should().NotThrow();
     }
 
     [Fact]
     public void NotifierLog_Shutdown_WhenWriterFlushThrows_CatchesGracefully()
     {
-        var field = typeof(NotifierLog).GetField("_writer", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? field = typeof(NotifierLog).GetField("_writer", BindingFlags.NonPublic | BindingFlags.Static);
         field.Should().NotBeNull();
 
-        var throwingStream = new ThrowingTestStream();
-        var sw = new StreamWriter(throwingStream);
+        ThrowingTestStream throwingStream = new();
+        StreamWriter sw = new(throwingStream);
         field.SetValue(null, sw);
 
-        var act = () => NotifierLog.Shutdown();
+        Action act = NotifierLog.Shutdown;
         act.Should().NotThrow();
         field.GetValue(null).Should().BeNull();
     }
@@ -88,11 +91,26 @@ public class NotifierLogTests
         public override bool CanWrite => true;
         public override long Length => 0;
         public override long Position { get => 0; set => throw new NotSupportedException(); }
-        public override void Flush() => throw new IOException("Flush failure");
-        public override int Read(byte[] buffer, int offset, int count) => 0;
-        public override long Seek(long offset, SeekOrigin origin) => 0;
+        public override void Flush()
+        {
+            throw new IOException("Flush failure");
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            return 0;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            return 0;
+        }
+
         public override void SetLength(long value) { }
-        public override void Write(byte[] buffer, int offset, int count) => throw new IOException("Write failure");
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new IOException("Write failure");
+        }
     }
 
     [Fact]
@@ -118,7 +136,10 @@ public class NotifierLogTests
         finally
         {
             NotifierLog.Shutdown();
-            if (File.Exists(tempPath)) File.Delete(tempPath);
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
         }
     }
 
@@ -130,20 +151,31 @@ public class NotifierLogTests
         public override long Length => 0;
         public override long Position { get => 0; set => throw new NotSupportedException(); }
         public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count) => 0;
-        public override long Seek(long offset, SeekOrigin origin) => 0;
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            return 0;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            return 0;
+        }
+
         public override void SetLength(long value) { }
-        public override void Write(byte[] buffer, int offset, int count) => throw new IOException("Write failure");
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new IOException("Write failure");
+        }
     }
 
     [Fact]
     public void NotifierLog_Write_WhenWriteLineThrows_CapturesLastError()
     {
-        var field = typeof(NotifierLog).GetField("_writer", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? field = typeof(NotifierLog).GetField("_writer", BindingFlags.NonPublic | BindingFlags.Static);
         field.Should().NotBeNull();
 
-        var throwingStream = new ThrowOnWriteOnlyStream();
-        var sw = new StreamWriter(throwingStream) { AutoFlush = true };
+        ThrowOnWriteOnlyStream throwingStream = new();
+        StreamWriter sw = new(throwingStream) { AutoFlush = true };
         field.SetValue(null, sw);
 
         try
@@ -158,4 +190,3 @@ public class NotifierLogTests
         }
     }
 }
-

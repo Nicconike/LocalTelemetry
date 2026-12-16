@@ -11,7 +11,7 @@ on:
             - "tests/**"
             - "Directory.Build.props"
             - "global.json"
-            - "LocalTelemetry.sln"
+            - "LocalTelemetry.slnx"
             - "setup.iss"
 
 permissions:

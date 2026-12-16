@@ -646,12 +646,12 @@
             {#if columns.length > 0}
                 <div class="mini-preview-card">
                     <div class="mini-preview-head">
-                        <span class="mini-preview-label"
-                            >Live Taskbar Widget Preview</span
-                        >
-                        <span class="mini-preview-sub"
-                            >2-row column preview</span
-                        >
+                        <span class="mini-preview-label">
+                            Live Taskbar Widget Preview
+                        </span>
+                        <span class="mini-preview-sub">
+                            2-row column preview
+                        </span>
                     </div>
                     <div
                         class="mini-taskbar-widget"
@@ -662,18 +662,16 @@
                             <div class="mini-col">
                                 <div class="mini-row top">
                                     <span class="mini-dot top"></span>
-                                    <span class="mini-text"
-                                        >{formatShortMetric(col.topId)}</span
-                                    >
+                                    <span class="mini-text">
+                                        {formatShortMetric(col.topId)}
+                                    </span>
                                 </div>
                                 <div class="mini-row bot">
                                     {#if col.botId}
                                         <span class="mini-dot bot"></span>
-                                        <span class="mini-text"
-                                            >{formatShortMetric(
-                                                col.botId,
-                                            )}</span
-                                        >
+                                        <span class="mini-text">
+                                            {formatShortMetric(col.botId)}
+                                        </span>
                                     {:else}
                                         <span class="mini-empty">-</span>
                                     {/if}
@@ -691,9 +689,9 @@
                         >
                             <div class="column-head">
                                 <div class="column-title-group">
-                                    <span class="column-tag"
-                                        >Column {col.colIdx + 1}</span
-                                    >
+                                    <span class="column-tag">
+                                        Column {col.colIdx + 1}
+                                    </span>
                                 </div>
                                 <div class="column-actions">
                                     {#if columns.length > 1}
@@ -751,11 +749,12 @@
                                 ondragend={handleDragEnd}
                             >
                                 <span class="drag-handle">&#x2630;</span>
-                                <span class="metric-idx">{col.topIdx + 1}.</span
-                                >
-                                <span class="metric-name"
-                                    >{formatMetric(col.topId)}</span
-                                >
+                                <span class="metric-idx">
+                                    {col.topIdx + 1}.
+                                </span>
+                                <span class="metric-name">
+                                    {formatMetric(col.topId)}
+                                </span>
                                 <span class="row-badge top">Top Row</span>
                                 <div class="metric-actions">
                                     <button
@@ -763,22 +762,25 @@
                                         title="Move up"
                                         disabled={col.topIdx === 0}
                                         onclick={() => moveUp(col.topIdx)}
-                                        >&#x25B2;</button
                                     >
+                                        &#x25B2;
+                                    </button>
                                     <button
                                         class="btn-icon"
                                         title="Move down"
                                         disabled={col.topIdx >=
                                             items.length - 1}
                                         onclick={() => moveDown(col.topIdx)}
-                                        >&#x25BC;</button
                                     >
+                                        &#x25BC;
+                                    </button>
                                     <button
                                         class="btn-icon btn-remove"
                                         title="Remove"
                                         onclick={() => remove(col.topIdx)}
-                                        >&#x2716;</button
                                     >
+                                        &#x2716;
+                                    </button>
                                 </div>
                             </div>
 
@@ -800,44 +802,47 @@
                                     ondragend={handleDragEnd}
                                 >
                                     <span class="drag-handle">&#x2630;</span>
-                                    <span class="metric-idx"
-                                        >{col.botIdx + 1}.</span
-                                    >
-                                    <span class="metric-name"
-                                        >{formatMetric(col.botId)}</span
-                                    >
-                                    <span class="row-badge bottom"
-                                        >Bottom Row</span
-                                    >
+                                    <span class="metric-idx">
+                                        {col.botIdx + 1}.
+                                    </span>
+                                    <span class="metric-name">
+                                        {formatMetric(col.botId)}
+                                    </span>
+                                    <span class="row-badge bottom">
+                                        Bottom Row
+                                    </span>
                                     <div class="metric-actions">
                                         <button
                                             class="btn-icon"
                                             title="Move up"
                                             disabled={col.botIdx === 0}
                                             onclick={() => moveUp(col.botIdx)}
-                                            >&#x25B2;</button
                                         >
+                                            &#x25B2;
+                                        </button>
                                         <button
                                             class="btn-icon"
                                             title="Move down"
                                             disabled={col.botIdx >=
                                                 items.length - 1}
                                             onclick={() => moveDown(col.botIdx)}
-                                            >&#x25BC;</button
                                         >
+                                            &#x25BC;
+                                        </button>
                                         <button
                                             class="btn-icon btn-remove"
                                             title="Remove"
                                             onclick={() => remove(col.botIdx)}
-                                            >&#x2716;</button
                                         >
+                                            &#x2716;
+                                        </button>
                                     </div>
                                 </div>
                             {:else}
                                 <div class="col-slot empty-slot">
-                                    <span class="empty-slot-text"
-                                        >Empty Bottom Row</span
-                                    >
+                                    <span class="empty-slot-text">
+                                        Empty Bottom Row
+                                    </span>
                                     {#if available.length > 0}
                                         <select
                                             class="pair-select"
@@ -854,13 +859,13 @@
                                                 }
                                             }}
                                         >
-                                            <option value=""
-                                                >+ Pair Metric</option
-                                            >
+                                            <option value="">
+                                                + Pair Metric
+                                            </option>
                                             {#each available as m (m.id)}
-                                                <option value={m.id}
-                                                    >{m.label}</option
-                                                >
+                                                <option value={m.id}>
+                                                    {m.label}
+                                                </option>
                                             {/each}
                                         </select>
                                     {/if}

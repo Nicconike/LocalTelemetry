@@ -19,7 +19,7 @@ public sealed class AppSettingsTests : IDisposable
 
     public void Dispose()
     {
-        try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        try { if (Directory.Exists(_tempDir)) { Directory.Delete(_tempDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         AppSettings.InitPaths(Path.GetTempPath());
     }
 
@@ -54,7 +54,7 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Load_FileDoesNotExist_CreatesDefaultsAndSaves()
     {
-        var settings = AppSettings.Load();
+        AppSettings settings = AppSettings.Load();
 
         settings.Should().NotBeNull();
         File.Exists(AppSettings.ConfigPath).Should().BeTrue();
@@ -66,7 +66,7 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Load_ValidJsonFile_DeserializesCorrectly()
     {
-        var custom = new AppSettings
+        AppSettings custom = new()
         {
             RunAtStartup = true,
             ShowSystemTrayIcon = false,
@@ -77,7 +77,7 @@ public sealed class AppSettingsTests : IDisposable
         };
         custom.Save();
 
-        var reloaded = AppSettings.Load();
+        AppSettings reloaded = AppSettings.Load();
 
         reloaded.RunAtStartup.Should().BeTrue();
         reloaded.ShowSystemTrayIcon.Should().BeFalse();
@@ -90,7 +90,7 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Save_WhenBothTrayAndOverlayDisabled_EnforcesTrayEnabledGuardrail()
     {
-        var settings = new AppSettings
+        AppSettings settings = new()
         {
             ShowSystemTrayIcon = false,
             Overlay = new OverlayConfig { Visible = false }
@@ -98,7 +98,7 @@ public sealed class AppSettingsTests : IDisposable
         settings.Save();
 
         settings.ShowSystemTrayIcon.Should().BeTrue();
-        var reloaded = AppSettings.Load();
+        AppSettings reloaded = AppSettings.Load();
         reloaded.ShowSystemTrayIcon.Should().BeTrue();
     }
 
@@ -107,7 +107,7 @@ public sealed class AppSettingsTests : IDisposable
     {
         File.WriteAllText(AppSettings.ConfigPath, "null");
 
-        var loaded = AppSettings.Load();
+        AppSettings loaded = AppSettings.Load();
 
         loaded.Should().NotBeNull();
     }
@@ -117,7 +117,7 @@ public sealed class AppSettingsTests : IDisposable
     {
         File.WriteAllText(AppSettings.ConfigPath, "{ corrupt json ... invalid syntax }");
 
-        var loaded = AppSettings.Load();
+        AppSettings loaded = AppSettings.Load();
 
         loaded.Should().NotBeNull();
         File.Exists(AppSettings.ConfigPath + ".corrupt").Should().BeTrue();
@@ -127,12 +127,12 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Load_LockedFile_BackupFailsGracefully()
     {
-        using (var fs = new FileStream(AppSettings.ConfigPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (FileStream fs = new(AppSettings.ConfigPath, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             fs.Write(System.Text.Encoding.UTF8.GetBytes("{ corrupt"));
             fs.Flush();
 
-            var loaded = AppSettings.Load();
+            AppSettings loaded = AppSettings.Load();
             loaded.Should().NotBeNull();
         }
 
@@ -143,10 +143,10 @@ public sealed class AppSettingsTests : IDisposable
     public void Load_CorruptJsonBackupThrows_HandlesBackupException()
     {
         File.WriteAllText(AppSettings.ConfigPath, "{ invalid json }");
-        var prop = typeof(AppSettings).GetProperty("ConfigPath", BindingFlags.Public | BindingFlags.Static);
+        PropertyInfo? prop = typeof(AppSettings).GetProperty("ConfigPath", BindingFlags.Public | BindingFlags.Static);
         prop!.SetValue(null, "Z:\\InvalidFolder\\settings.json");
 
-        var loaded = AppSettings.Load();
+        AppSettings loaded = AppSettings.Load();
         loaded.Should().NotBeNull();
 
         AppSettings.InitPaths(_tempDir);
@@ -155,26 +155,26 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Load_MigratesMissingMetricColorsOnly()
     {
-        var json = """
-        {
-          "overlay": {
-            "metricColors": {
-              "cpu_pct": "#123456"
-            },
-            "groupColors": {
-              "cpu": "#0068B5",
-              "gpu": "#76B900",
-              "ram": "#005BAB",
-              "network": "#006DB6",
-              "battery": "#005691",
-              "disk": "#1428A0"
-            }
-          }
+        string json = """
+    {
+      "overlay": {
+        "metricColors": {
+          "cpu_pct": "#123456"
+        },
+        "groupColors": {
+          "cpu": "#0068B5",
+          "gpu": "#76B900",
+          "ram": "#005BAB",
+          "network": "#006DB6",
+          "battery": "#005691",
+          "disk": "#1428A0"
         }
-        """;
+      }
+    }
+    """;
         File.WriteAllText(AppSettings.ConfigPath, json);
 
-        var settings = AppSettings.Load();
+        AppSettings settings = AppSettings.Load();
 
         settings.Overlay.MetricColors.Should().ContainKey("gpu_temp");
         settings.Overlay.MetricColors["cpu_pct"].Should().Be("#123456");
@@ -183,20 +183,20 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Load_MigratesMissingGroupColorsOnly()
     {
-        var defaults = Core.Models.BrandColorDefaults.BuildDefaultMetricColors();
-        var json = $$"""
-        {
-          "overlay": {
-            "metricColors": {{System.Text.Json.JsonSerializer.Serialize(defaults)}},
-            "groupColors": {
-              "cpu": "#0068B5"
-            }
-          }
+        Dictionary<string, string> defaults = Core.Models.BrandColorDefaults.BuildDefaultMetricColors();
+        string json = $$"""
+    {
+      "overlay": {
+        "metricColors": {{System.Text.Json.JsonSerializer.Serialize(defaults)}},
+        "groupColors": {
+          "cpu": "#0068B5"
         }
-        """;
+      }
+    }
+    """;
         File.WriteAllText(AppSettings.ConfigPath, json);
 
-        var settings = AppSettings.Load();
+        AppSettings settings = AppSettings.Load();
 
         settings.Overlay.GroupColors.Should().ContainKey("gpu");
     }
@@ -204,11 +204,11 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void Save_HandlesFileWriteExceptionGracefully()
     {
-        var settings = new AppSettings();
-        var prop = typeof(AppSettings).GetProperty("ConfigPath", BindingFlags.Public | BindingFlags.Static);
+        AppSettings settings = new();
+        PropertyInfo? prop = typeof(AppSettings).GetProperty("ConfigPath", BindingFlags.Public | BindingFlags.Static);
         prop!.SetValue(null, "Z:\\InvalidDrivePath\\settings.json");
 
-        var act = () => settings.Save();
+        Action act = settings.Save;
         act.Should().NotThrow();
 
         AppSettings.InitPaths(_tempDir);
@@ -217,7 +217,7 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void ConfigSubModels_AllPropertiesCoverage()
     {
-        var appSettings = new AppSettings
+        AppSettings appSettings = new()
         {
             RunAtStartup = true,
             ShowSystemTrayIcon = true,
@@ -229,7 +229,7 @@ public sealed class AppSettingsTests : IDisposable
         appSettings.EnableFileLogging.Should().BeFalse();
         appSettings.WindowTheme.Should().Be("custom");
 
-        var monitoring = new MonitoringConfig
+        MonitoringConfig monitoring = new()
         {
             PollIntervalMs = 2000,
             EnableCpu = false,
@@ -270,7 +270,7 @@ public sealed class AppSettingsTests : IDisposable
         appSettings.Monitoring = monitoring;
         appSettings.Monitoring.Should().BeSameAs(monitoring);
 
-        var overlay = new OverlayConfig
+        OverlayConfig overlay = new()
         {
             Visible = true,
             Placement = "right",
@@ -314,7 +314,7 @@ public sealed class AppSettingsTests : IDisposable
         appSettings.Overlay = overlay;
         appSettings.Overlay.Should().BeSameAs(overlay);
 
-        var alerts = new AlertConfig
+        AlertConfig alerts = new()
         {
             Enabled = true,
             AlertCpuTemp = true,
@@ -375,7 +375,7 @@ public sealed class AppSettingsTests : IDisposable
         appSettings.Alerts = alerts;
         appSettings.Alerts.Should().BeSameAs(alerts);
 
-        var netUsage = new NetUsageConfig { Enabled = false };
+        NetUsageConfig netUsage = new() { Enabled = false };
         netUsage.Enabled.Should().BeFalse();
         appSettings.NetUsage = netUsage;
         appSettings.NetUsage.Should().BeSameAs(netUsage);
@@ -403,7 +403,7 @@ public sealed class AppSettingsTests : IDisposable
         {
             // Test beta mode default
             UpdateConfig.DefaultIncludePrereleases = true;
-            var betaCfg = new UpdateConfig();
+            UpdateConfig betaCfg = new();
             betaCfg.IncludePrereleases.Should().BeTrue();
             betaCfg.UserExplicitlySetIncludePrereleases.Should().BeFalse();
 
@@ -414,17 +414,17 @@ public sealed class AppSettingsTests : IDisposable
 
             // Test stable mode default
             UpdateConfig.DefaultIncludePrereleases = false;
-            var stableCfg = new UpdateConfig();
+            UpdateConfig stableCfg = new();
             stableCfg.IncludePrereleases.Should().BeFalse();
 
             // Test config migration when running beta build
             UpdateConfig.DefaultIncludePrereleases = true;
-            var appSettings = new AppSettings();
+            AppSettings appSettings = new();
             appSettings.Updates.IncludePrereleases = false;
             appSettings.Updates.UserExplicitlySetIncludePrereleases = false;
             appSettings.Save();
 
-            var loaded = AppSettings.Load();
+            AppSettings loaded = AppSettings.Load();
             loaded.Updates.IncludePrereleases.Should().BeTrue();
 
             // Test config migration respects explicit user setting
@@ -432,7 +432,7 @@ public sealed class AppSettingsTests : IDisposable
             loaded.Updates.UserExplicitlySetIncludePrereleases = true;
             loaded.Save();
 
-            var loadedExplicit = AppSettings.Load();
+            AppSettings loadedExplicit = AppSettings.Load();
             loadedExplicit.Updates.IncludePrereleases.Should().BeFalse();
         }
         finally
@@ -444,16 +444,16 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void OverlayConfig_MultiDisplay_DefaultsAndSerialization()
     {
-        var cfg = new OverlayConfig();
+        OverlayConfig cfg = new();
         cfg.DisplayMode.Should().Be("primary");
         cfg.EnabledDisplays.Should().ContainSingle().Which.Should().Be("primary");
 
-        var settings = new AppSettings();
+        AppSettings settings = new();
         settings.Overlay.DisplayMode = "custom";
         settings.Overlay.EnabledDisplays = ["primary", "display_2", "display_3"];
         settings.Save();
 
-        var loaded = AppSettings.Load();
+        AppSettings loaded = AppSettings.Load();
         loaded.Overlay.DisplayMode.Should().Be("custom");
         loaded.Overlay.EnabledDisplays.Should().BeEquivalentTo("primary", "display_2", "display_3");
     }
@@ -461,9 +461,9 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void MigrateConfig_ClampsSubSecondPollIntervalTo1000()
     {
-        var settings = new AppSettings();
+        AppSettings settings = new();
         settings.Monitoring.PollIntervalMs = 500;
-        var method = typeof(AppSettings).GetMethod("MigrateConfig", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo method = typeof(AppSettings).GetMethod("MigrateConfig", BindingFlags.NonPublic | BindingFlags.Static)!;
         method.Invoke(null, [settings]);
 
         settings.Monitoring.PollIntervalMs.Should().Be(1000);
@@ -472,7 +472,7 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void AppSettings_CopyFrom_CopiesAllPropertiesCorrectly()
     {
-        var source = new AppSettings
+        AppSettings source = new()
         {
             RunAtStartup = true,
             StartMinimized = true,
@@ -482,7 +482,7 @@ public sealed class AppSettingsTests : IDisposable
             SystemLogLevel = "Debug",
             WindowTheme = "light"
         };
-        var target = new AppSettings();
+        AppSettings target = new();
 
         target.CopyFrom(source);
 
@@ -498,7 +498,7 @@ public sealed class AppSettingsTests : IDisposable
     [Fact]
     public void UpdateConfig_Properties_ReadWriteAndDefaults()
     {
-        var cfg = new UpdateConfig
+        UpdateConfig cfg = new()
         {
             CheckFrequency = "daily",
             IncludePrereleases = true,

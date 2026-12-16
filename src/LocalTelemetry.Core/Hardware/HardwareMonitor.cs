@@ -7,6 +7,8 @@ using System.Runtime.Versioning;
 using LocalTelemetry.Core.Hardware.PawnIo;
 using LocalTelemetry.Core.Diagnostics;
 using LocalTelemetry.Core.Models;
+using LocalTelemetry.Core.Config;
+using System.Text.RegularExpressions;
 
 namespace LocalTelemetry.Core.Hardware;
 
@@ -102,10 +104,9 @@ public sealed class HardwareMonitor : IDisposable
     private string _cpuVendor = string.Empty;
     private string _gpuVendor = string.Empty;
     private string _gpuName = string.Empty;
-    private bool _hasDedicatedGpu;
 
     /// <summary>Gets whether an active dedicated graphics card is present.</summary>
-    public bool HasDedicatedGpu => _hasDedicatedGpu;
+    public bool HasDedicatedGpu { get; private set; }
 
     // One-shot logging flags (prevent per-tick repeat warnings)
     private int _onceCpuTempIntelMsrNull;
@@ -180,7 +181,7 @@ public sealed class HardwareMonitor : IDisposable
             InitCpuFreq();
             InitIntelPwrGadget();
             InitGpu();
-            var mc = _cfg.Monitoring;
+            MonitoringConfig mc = _cfg.Monitoring;
             if (mc.EnableCpu)
             {
                 InitPawnIo();
@@ -189,20 +190,28 @@ public sealed class HardwareMonitor : IDisposable
             InitDiskType();
 
             if (mc.EnableDisk)
+            {
                 InitDiskCounters();
+            }
 
             if (mc.EnableRam)
+            {
                 InitRamLogging();
+            }
 
             InitBatteryLogging();
 
             int ms = Math.Max(100, _cfg.Monitoring.PollIntervalMs);
             if (!SuppressTimerForTesting)
+            {
                 _timer = new Timer(_ => Poll(), null, ms, ms);
+            }
 
             // Prime NIC counters immediately so network shows real data from second poll
             if (_cfg.Monitoring.EnableNet)
+            {
                 EnsureNicCounters();
+            }
         }
         catch (Exception ex)
         {
@@ -217,8 +226,8 @@ public sealed class HardwareMonitor : IDisposable
         _perDiskCounters = CreatePerDiskCounters();
         if (_perDiskCounters is not null)
         {
-            var archPairs = _diskBusTypes.Select(b => ((string?)null, (string?)b)).ToList();
-            var archLabels = ComputeDiskArchitectureLabels(archPairs);
+            List<(string?, string?)> archPairs = [.. _diskBusTypes.Select(b => ((string?)null, (string?)b))];
+            List<string> archLabels = ComputeDiskArchitectureLabels(archPairs);
             for (int i = 0; i < _perDiskCounters.Count; i++)
             {
                 string label = i < archLabels.Count ? archLabels[i] : $"Disk {i + 1}";
@@ -232,22 +241,28 @@ public sealed class HardwareMonitor : IDisposable
     private void InitRamLogging()
     {
         double installedGb = _sysInfo.GetInstalledRamGb();
-        var memStatus = new NativeMethods.MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
+        NativeMethods.MemoryStatusEx memStatus = new() { dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
         if (NativeMethods.GlobalMemoryStatusEx(ref memStatus) && memStatus.ullTotalPhys > 0)
         {
             double usableGb = memStatus.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
             Log.Debug($"Installed system memory {installedGb:F1} GB ({usableGb:F1} GB usable)");
         }
         else
+        {
             Log.Debug($"Installed system memory {installedGb:F1} GB");
+        }
     }
 
     private void InitBatteryLogging()
     {
         if (_sysInfo.HasBattery())
+        {
             Log.Debug($"Battery detected {_sysInfo.GetBatteryManufacturer()} {_sysInfo.GetBatteryDeviceName()}, design capacity {_sysInfo.GetBatteryDesignCapacity()}");
+        }
         else
+        {
             Log.Debug("Battery not detected");
+        }
     }
 
     // Init helpers
@@ -256,7 +271,9 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInInitFreqForTesting)
+            {
                 throw new InvalidOperationException("Simulated init freq error");
+            }
 
             int count = Environment.ProcessorCount;
             int size = count * Marshal.SizeOf<NativeMethods.ProcessorPowerInformation>();
@@ -270,9 +287,12 @@ public sealed class HardwareMonitor : IDisposable
                     uint maxMhz = 0;
                     for (int i = 0; i < count; i++)
                     {
-                        var ppi = Marshal.PtrToStructure<NativeMethods.ProcessorPowerInformation>(
+                        NativeMethods.ProcessorPowerInformation ppi = Marshal.PtrToStructure<NativeMethods.ProcessorPowerInformation>(
                             buf + i * Marshal.SizeOf<NativeMethods.ProcessorPowerInformation>());
-                        if (ppi.MaxMhz > maxMhz) maxMhz = ppi.MaxMhz;
+                        if (ppi.MaxMhz > maxMhz)
+                        {
+                            maxMhz = ppi.MaxMhz;
+                        }
                     }
                     _maxCpuMhz = maxMhz;
                 }
@@ -290,11 +310,15 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInIntelPwrGadgetInitForTesting)
+            {
                 throw new InvalidOperationException("Simulated Intel Power Gadget init error");
+            }
 
             _intelPwrGadget = new IntelPowerGadget();
             if (_intelPwrGadget.IsAvailable)
+            {
                 Log.Info("Intel Power Gadget detected and active for CPU telemetry");
+            }
         }
         catch (Exception ex)
         {
@@ -307,9 +331,11 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInPawnIoInitForTesting)
+            {
                 throw new InvalidOperationException("Simulated PawnIO init error");
+            }
 
-            if (TryConnectPawnIo(out var device, isInitialProbe: true))
+            if (TryConnectPawnIo(out IPawnIoTransport? device, isInitialProbe: true))
             {
                 SetupCpuSensors(device!);
                 return;
@@ -339,7 +365,10 @@ public sealed class HardwareMonitor : IDisposable
     private bool TryConnectPawnIo(out IPawnIoTransport? device, bool isInitialProbe)
     {
         device = _pawnIoManager.TryCreate();
-        if (device is not null) return true;
+        if (device is not null)
+        {
+            return true;
+        }
 
         if (isInitialProbe)
         {
@@ -353,7 +382,10 @@ public sealed class HardwareMonitor : IDisposable
             {
                 Thread.Sleep(100);
                 device = _pawnIoManager.TryCreate();
-                if (device is not null) return true;
+                if (device is not null)
+                {
+                    return true;
+                }
             }
 
             device = null;
@@ -364,7 +396,10 @@ public sealed class HardwareMonitor : IDisposable
         {
             Thread.Sleep(500);
             device = _pawnIoManager.TryCreate();
-            if (device is not null) return true;
+            if (device is not null)
+            {
+                return true;
+            }
         }
 
         device = null;
@@ -393,7 +428,7 @@ public sealed class HardwareMonitor : IDisposable
 
     private void InitIntelSensors(IPawnIoTransport device)
     {
-        var intelBlob = _pawnIoManager.LoadResourceBytes("IntelMSR.bin");
+        byte[]? intelBlob = _pawnIoManager.LoadResourceBytes("IntelMSR.bin");
         if (intelBlob is not null && _pawnIoManager.LoadModule(device, intelBlob))
         {
             _intelMsr = new IntelMsrReader(device);
@@ -403,7 +438,7 @@ public sealed class HardwareMonitor : IDisposable
 
     private void InitAmdSensors(IPawnIoTransport device)
     {
-        var amdBlob = _pawnIoManager.LoadResourceBytes("AMDFamily17.bin");
+        byte[]? amdBlob = _pawnIoManager.LoadResourceBytes("AMDFamily17.bin");
         if (amdBlob is not null && _pawnIoManager.LoadModule(device, amdBlob))
         {
             _amdMsr = new AmdMsrReader(device);
@@ -411,7 +446,7 @@ public sealed class HardwareMonitor : IDisposable
         }
         else
         {
-            var ryzenBlob = _pawnIoManager.LoadResourceBytes("RyzenSMU.bin");
+            byte[]? ryzenBlob = _pawnIoManager.LoadResourceBytes("RyzenSMU.bin");
             if (ryzenBlob is not null && _pawnIoManager.LoadModule(device, ryzenBlob))
             {
                 _amdMsr = new AmdMsrReader(device);
@@ -425,7 +460,10 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInGpuInitForTesting)
+            {
                 throw new InvalidOperationException("Simulated NV GPU init error");
+            }
+
             _nvGpu = new NvGpuMonitor();
         }
         catch (Exception ex) { Log.Error(ex, "Failed to initialize NVIDIA graphics monitor"); _nvGpu = null; }
@@ -436,10 +474,15 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInGpuInitForTesting)
+            {
                 throw new InvalidOperationException("Simulated Intel GPU init error");
+            }
+
             _intelGpu = new IntelGpuMonitor();
             if (_intelGpu.IsAvailable)
+            {
                 Log.Debug($"Intel graphics adapter initialized ({_intelGpu.GpuName})");
+            }
         }
         catch (Exception ex) { Log.Error(ex, "Failed to initialize Intel graphics monitor"); _intelGpu = null; }
     }
@@ -449,12 +492,19 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInGpuInitForTesting)
+            {
                 throw new InvalidOperationException("Simulated WDDM GPU init error");
+            }
+
             _wddmGpu = new WddmGpuMonitor();
             if (_wddmGpu.IsAvailable)
+            {
                 Log.Debug("Windows graphics display driver monitor ready");
+            }
             else
+            {
                 Log.Warn("Windows graphics driver monitor unavailable, falling back to vendor monitor");
+            }
         }
         catch (Exception ex) { Log.Error(ex, "Failed to initialize Windows graphics driver monitor"); _wddmGpu = null; }
     }
@@ -464,10 +514,15 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInGpuInitForTesting)
+            {
                 throw new InvalidOperationException("Simulated AMD GPU init error");
+            }
+
             _amdGpu = new AmdGpuMonitor();
             if (_amdGpu.IsAvailable)
+            {
                 Log.Debug($"Detected AMD graphics adapter {_amdGpu.GpuName}");
+            }
         }
         catch (Exception ex) { Log.Error(ex, "Failed to initialize AMD graphics monitor"); _amdGpu = null; }
     }
@@ -476,22 +531,22 @@ public sealed class HardwareMonitor : IDisposable
     {
         DetectCpuVendor();
 
-        var displayGuid = NativeMethods.GUID_DISPLAY;
+        Guid displayGuid = NativeMethods.GUID_DISPLAY;
         EnumerateDisplayAdaptersWithFlags(displayGuid, NativeMethods.DIGCF_PRESENT);
 
         // If no dedicated adapter was found with DIGCF_PRESENT, check all installed adapters (e.g. asleep in D3cold)
-        if (!_hasDedicatedGpu)
+        if (!HasDedicatedGpu)
         {
             EnumerateDisplayAdaptersWithFlags(displayGuid, 0);
         }
 
         // If still not found, check cached hardware state from previous runs
-        if (!_hasDedicatedGpu)
+        if (!HasDedicatedGpu)
         {
             TryRestoreDedicatedGpuFromPreviousState();
         }
 
-        string adapterLog = FormatActiveGpuAdapterLog(_gpuName, _gpuVendor, _hasDedicatedGpu);
+        string adapterLog = FormatActiveGpuAdapterLog(_gpuName, _gpuVendor, HasDedicatedGpu);
         Log.Info($"Active graphics adapter is {adapterLog}");
         InitWddmGpu();
         ActiveGpuLuid = WddmGpuMonitor.GetAdapterLuid(_gpuName);
@@ -501,7 +556,10 @@ public sealed class HardwareMonitor : IDisposable
     private void EnumerateDisplayAdaptersWithFlags(Guid displayGuid, uint flags)
     {
         IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero, IntPtr.Zero, flags);
-        if (devInfoSet.ToInt64() == -1) return;
+        if (devInfoSet.ToInt64() == -1)
+        {
+            return;
+        }
 
         try
         {
@@ -515,11 +573,17 @@ public sealed class HardwareMonitor : IDisposable
 
     private void TryRestoreDedicatedGpuFromPreviousState()
     {
-        var prevState = HardwareInventory.ReadPreviousState();
-        if (prevState?.Graphics is not { Count: > 0 }) return;
+        HardwareState? prevState = HardwareInventory.ReadPreviousState();
+        if (prevState?.Graphics is not { Count: > 0 })
+        {
+            return;
+        }
 
-        var prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrEmpty(prevDed)) return;
+        string? prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(prevDed))
+        {
+            return;
+        }
 
         string vendor = IntelVendor;
         if (prevDed.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase))
@@ -534,7 +598,7 @@ public sealed class HardwareMonitor : IDisposable
         int parenIdx = prevDed.IndexOf(" (Dedicated", StringComparison.OrdinalIgnoreCase);
         string name = parenIdx > 0 ? prevDed[..parenIdx] : prevDed;
 
-        _hasDedicatedGpu = true;
+        HasDedicatedGpu = true;
         _gpuVendor = vendor;
         _gpuName = name;
         if (vendor == NvidiaVendor)
@@ -550,10 +614,12 @@ public sealed class HardwareMonitor : IDisposable
     private static string FormatActiveGpuAdapterLog(string gpuName, string gpuVendor, bool hasDedicatedGpu)
     {
         string kind = hasDedicatedGpu ? "Dedicated" : "Integrated";
-        if (!string.IsNullOrEmpty(gpuName))
-            return $"{gpuName} ({kind}, {gpuVendor})";
-
-        return !string.IsNullOrEmpty(gpuVendor) ? $"{gpuVendor} ({kind})" : "None";
+        return (gpuName, gpuVendor) switch
+        {
+            ({ Length: > 0 }, _) => $"{gpuName} ({kind}, {gpuVendor})",
+            (_, { Length: > 0 }) => $"{gpuVendor} ({kind})",
+            _ => "None",
+        };
     }
 
     private void EnumerateDisplayAdapters(IntPtr devInfoSet)
@@ -570,11 +636,17 @@ public sealed class HardwareMonitor : IDisposable
         while (NativeMethods.SetupDiEnumDeviceInfo(devInfoSet, i++, ref devInfo))
         {
             string name = GetDevProp(devInfoSet, devInfo, NativeMethods.SPDRP_DEVICEDESC);
-            if (string.IsNullOrEmpty(name)) continue;
+            if (string.IsNullOrEmpty(name))
+            {
+                continue;
+            }
 
             string hwId = GetDevProp(devInfoSet, devInfo, NativeMethods.SPDRP_HARDWAREID);
             string? vendor = DetectGpuVendor(hwId, name);
-            if (vendor is null) continue;
+            if (vendor is null)
+            {
+                continue;
+            }
 
             bool dedicated = IsDedicatedAdapter(vendor, name, devInfoSet, devInfo);
             Log.Debug($"Detected graphics adapter '{name}' (Vendor {vendor}, dedicated {dedicated})");
@@ -584,7 +656,7 @@ public sealed class HardwareMonitor : IDisposable
                 foundDedicated = true;
                 if (TrySelectActiveGpuAdapter(vendor, name, true))
                 {
-                    _hasDedicatedGpu = true;
+                    HasDedicatedGpu = true;
                     return;
                 }
             }
@@ -597,11 +669,11 @@ public sealed class HardwareMonitor : IDisposable
 
         if (foundDedicated)
         {
-            _hasDedicatedGpu = true;
+            HasDedicatedGpu = true;
         }
-        else if (!_hasDedicatedGpu && firstIntegratedVendor is not null)
+        else if (!HasDedicatedGpu && firstIntegratedVendor is not null)
         {
-            _hasDedicatedGpu = false;
+            HasDedicatedGpu = false;
             _gpuVendor = firstIntegratedVendor;
             _gpuName = firstIntegratedName;
         }
@@ -635,7 +707,10 @@ public sealed class HardwareMonitor : IDisposable
 
     internal static bool IsKnownIntegratedGpu(string name, string? vendor)
     {
-        if (string.IsNullOrEmpty(name)) return false;
+        if (string.IsNullOrEmpty(name))
+        {
+            return false;
+        }
 
         if (vendor == IntelVendor)
         {
@@ -645,18 +720,15 @@ public sealed class HardwareMonitor : IDisposable
 
         if (vendor == AmdVendor)
         {
-            if (name.Contains("RX", StringComparison.OrdinalIgnoreCase)
+            bool isDiscreteAmd = name.Contains("RX", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("PRO", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("VII", StringComparison.OrdinalIgnoreCase)
-                || name.Contains("WX", StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
+                || name.Contains("WX", StringComparison.OrdinalIgnoreCase);
 
-            return name.Contains("Radeon(TM) Graphics", StringComparison.OrdinalIgnoreCase)
+            return !isDiscreteAmd && (name.Contains("Radeon(TM) Graphics", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("Radeon Graphics", StringComparison.OrdinalIgnoreCase)
                 || System.Text.RegularExpressions.Regex.IsMatch(name,
-                    @"\b(Vega \d+|\d{3}M)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(250));
+                    @"\b(Vega \d+|\d{3}M)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(250)));
         }
 
         return false;
@@ -664,19 +736,16 @@ public sealed class HardwareMonitor : IDisposable
 
     private static bool IsDedicatedAdapter(string? vendor, string name, IntPtr devInfoSet, NativeMethods.SpDevinfoData devInfo)
     {
-        if (IsKnownIntegratedGpu(name, vendor))
-            return false;
-
-        return vendor == NvidiaVendor
+        return !IsKnownIntegratedGpu(name, vendor) && (vendor == NvidiaVendor
             || (vendor == IntelVendor && name.Contains("Arc", StringComparison.OrdinalIgnoreCase))
             || (vendor == AmdVendor && System.Text.RegularExpressions.Regex.IsMatch(name,
                 @"\b(RX|PRO|VII|WX|W[36]\d{3})\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(250)))
-            || IsDiscreteBus(devInfoSet, devInfo);
+            || IsDiscreteBus(devInfoSet, devInfo));
     }
 
     private void InitVendorGpuMonitor()
     {
-        if (_hasDedicatedGpu)
+        if (HasDedicatedGpu)
         {
             if (_gpuVendor == NvidiaVendor) { return; }
             if (_gpuVendor == AmdVendor) { InitAmdGpu(); return; }
@@ -686,16 +755,22 @@ public sealed class HardwareMonitor : IDisposable
 
         // Integrated GPU monitoring is strictly for systems with NO dedicated GPU
         if (_gpuVendor == IntelVendor) { InitIntelGpu(); }
-        else Log.Debug("No compatible GPU monitor found");
+        else
+        {
+            Log.Debug("No compatible GPU monitor found");
+        }
     }
 
     private static bool IsDiscreteBus(IntPtr devInfoSet, NativeMethods.SpDevinfoData devInfo)
     {
         string loc = GetDevProp(devInfoSet, devInfo, NativeMethods.SPDRP_LOCATION_INFORMATION);
-        if (string.IsNullOrEmpty(loc)) return false;
-        var m = System.Text.RegularExpressions.Regex.Match(loc, @"(?i)PCI\s*bus\s*(\d+)", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(250));
-        if (!m.Success) return false;
-        return int.TryParse(m.Groups[1].Value, out int bus) && bus > 0;
+        if (string.IsNullOrEmpty(loc))
+        {
+            return false;
+        }
+
+        Match m = System.Text.RegularExpressions.Regex.Match(loc, @"(?i)PCI\s*bus\s*(\d+)", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(250));
+        return m.Success && int.TryParse(m.Groups[1].Value, out int bus) && bus > 0;
     }
 
     private static string GetDevProp(IntPtr devInfoSet, NativeMethods.SpDevinfoData devInfo, uint property)
@@ -715,13 +790,13 @@ public sealed class HardwareMonitor : IDisposable
 
     private static string? DetectGpuVendor(string hwId, string name)
     {
-        if (hwId.Contains("VEN_10DE") || name.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase))
-            return NvidiaVendor;
-        if (hwId.Contains("VEN_1002") || name.Contains(AmdVendor, StringComparison.OrdinalIgnoreCase) || name.Contains("Radeon", StringComparison.OrdinalIgnoreCase))
-            return AmdVendor;
-        if (hwId.Contains("VEN_8086") || name.Contains(IntelVendor, StringComparison.OrdinalIgnoreCase))
-            return IntelVendor;
-        return null;
+        return (hwId, name) switch
+        {
+            _ when hwId.Contains("VEN_10DE") || name.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase) => NvidiaVendor,
+            _ when hwId.Contains("VEN_1002") || name.Contains(AmdVendor, StringComparison.OrdinalIgnoreCase) || name.Contains("Radeon", StringComparison.OrdinalIgnoreCase) => AmdVendor,
+            _ when hwId.Contains("VEN_8086") || name.Contains(IntelVendor, StringComparison.OrdinalIgnoreCase) => IntelVendor,
+            _ => null,
+        };
     }
 
     private void DetectCpuVendor()
@@ -734,13 +809,15 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInStorageDrivesInitForTesting)
+            {
                 throw new InvalidOperationException("Simulated storage drives error");
+            }
 
-            var diskInfos = DiskQuery.QueryAllDrives();
+            List<DiskInfo> diskInfos = DiskQuery.QueryAllDrives();
             _primaryDiskType = diskInfos.Count > 0 ? (diskInfos[0].DisplayType ?? diskInfos[0].BusType ?? "DISK") : "DISK";
-            _diskBusTypes = diskInfos.Select(d => d.DisplayType ?? d.BusType ?? "DISK").ToList();
-            var archPairs = diskInfos.Select(d => (d.DisplayType, (string?)d.BusType)).ToList();
-            var archLabels = ComputeDiskArchitectureLabels(archPairs);
+            _diskBusTypes = [.. diskInfos.Select(d => d.DisplayType ?? d.BusType ?? "DISK")];
+            List<(string? DisplayType, string? BusType)> archPairs = [.. diskInfos.Select(d => ((string?)d.DisplayType, (string?)d.BusType))];
+            List<string> archLabels = ComputeDiskArchitectureLabels(archPairs);
             for (int i = 0; i < diskInfos.Count; i++)
             {
                 string label = i < archLabels.Count ? archLabels[i] : $"Disk {i + 1}";
@@ -760,36 +837,62 @@ public sealed class HardwareMonitor : IDisposable
     public static string ExtractDiskArchitecture(string? displayType, string? busType)
     {
         string raw = !string.IsNullOrWhiteSpace(displayType) ? displayType : (busType ?? string.Empty);
-        if (string.IsNullOrWhiteSpace(raw)) return "Disk";
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "Disk";
+        }
 
-        if (raw.Contains("NVMe", StringComparison.OrdinalIgnoreCase)) return "NVMe";
-        if (raw.Contains("SATA", StringComparison.OrdinalIgnoreCase)) return "SATA";
-        if (raw.Contains("SCSI", StringComparison.OrdinalIgnoreCase)) return "SCSI";
-        if (raw.Contains("USB", StringComparison.OrdinalIgnoreCase)) return "USB";
-        if (raw.Contains("SSD", StringComparison.OrdinalIgnoreCase)) return "SSD";
-        if (raw.Contains("HDD", StringComparison.OrdinalIgnoreCase)) return "HDD";
+        if (raw.Contains("NVMe", StringComparison.OrdinalIgnoreCase))
+        {
+            return "NVMe";
+        }
+
+        if (raw.Contains("SATA", StringComparison.OrdinalIgnoreCase))
+        {
+            return "SATA";
+        }
+
+        if (raw.Contains("SCSI", StringComparison.OrdinalIgnoreCase))
+        {
+            return "SCSI";
+        }
+
+        if (raw.Contains("USB", StringComparison.OrdinalIgnoreCase))
+        {
+            return "USB";
+        }
+
+        if (raw.Contains("SSD", StringComparison.OrdinalIgnoreCase))
+        {
+            return "SSD";
+        }
+
+        if (raw.Contains("HDD", StringComparison.OrdinalIgnoreCase))
+        {
+            return "HDD";
+        }
 
         string clean = raw.Trim().ToUpperInvariant();
         if (clean.StartsWith("BUSTYPE", StringComparison.OrdinalIgnoreCase))
+        {
             clean = clean[7..].Trim();
-        if (clean == "DISK" || clean == "UNKNOWN" || string.IsNullOrWhiteSpace(clean))
-            return "Disk";
+        }
 
-        return clean;
+        return clean == "DISK" || clean == "UNKNOWN" || string.IsNullOrWhiteSpace(clean) ? "Disk" : clean;
     }
 
     /// <summary>Computes indexed architecture labels (e.g. "NVMe 1", "NVMe 2") for a list of disks.</summary>
     public static List<string> ComputeDiskArchitectureLabels(IReadOnlyList<(string? DisplayType, string? BusType)> disks)
     {
-        var archs = disks.Select(d => ExtractDiskArchitecture(d.DisplayType, d.BusType)).ToList();
-        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        foreach (var a in archs)
+        List<string> archs = [.. disks.Select(d => ExtractDiskArchitecture(d.DisplayType, d.BusType))];
+        Dictionary<string, int> counts = [with(StringComparer.OrdinalIgnoreCase)];
+        foreach (string a in archs)
         {
             counts[a] = counts.TryGetValue(a, out int c) ? c + 1 : 1;
         }
 
-        var positions = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var labels = new List<string>(disks.Count);
+        Dictionary<string, int> positions = [with(StringComparer.OrdinalIgnoreCase)];
+        List<string> labels = [with(disks.Count)];
         for (int i = 0; i < archs.Count; i++)
         {
             string arch = archs[i];
@@ -817,8 +920,8 @@ public sealed class HardwareMonitor : IDisposable
         (PerformanceCounter read, PerformanceCounter write) a,
         (PerformanceCounter read, PerformanceCounter write) b)
     {
-        int ai = int.TryParse(ExtractDiskIndex(a.read.InstanceName), out var ia) ? ia : 0;
-        int bi = int.TryParse(ExtractDiskIndex(b.read.InstanceName), out var ib) ? ib : 0;
+        int ai = int.TryParse(ExtractDiskIndex(a.read.InstanceName), out int ia) ? ia : 0;
+        int bi = int.TryParse(ExtractDiskIndex(b.read.InstanceName), out int ib) ? ib : 0;
         return ai.CompareTo(bi);
     }
 
@@ -827,18 +930,27 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInPerDiskCountersForTesting)
-                throw new InvalidOperationException("Simulated per disk counters error");
-
-            var cat = new PerformanceCounterCategory(PhysicalDiskCategory);
-            string[] instances = cat.GetInstanceNames();
-            var result = new List<(PerformanceCounter read, PerformanceCounter write)>();
-            var seen = new HashSet<string>();
-
-            foreach (var inst in instances)
             {
-                if (inst == "_Total") continue;
+                throw new InvalidOperationException("Simulated per disk counters error");
+            }
+
+            PerformanceCounterCategory cat = new(PhysicalDiskCategory);
+            string[] instances = cat.GetInstanceNames();
+            List<(PerformanceCounter read, PerformanceCounter write)> result = [];
+            HashSet<string> seen = [];
+
+            foreach (string inst in instances)
+            {
+                if (inst == "_Total")
+                {
+                    continue;
+                }
+
                 string diskIndex = ExtractDiskIndex(inst);
-                if (string.IsNullOrEmpty(diskIndex) || !seen.Add(diskIndex)) continue;
+                if (string.IsNullOrEmpty(diskIndex) || !seen.Add(diskIndex))
+                {
+                    continue;
+                }
 
                 result.Add((
                     new PerformanceCounter(PhysicalDiskCategory, "Disk Read Bytes/sec", inst),
@@ -860,16 +972,27 @@ public sealed class HardwareMonitor : IDisposable
     private static string ExtractDiskIndex(string instanceName)
     {
         int end = 0;
-        while (end < instanceName.Length && char.IsDigit(instanceName[end])) end++;
+        while (end < instanceName.Length && char.IsDigit(instanceName[end]))
+        {
+            end++;
+        }
+
         return end > 0 ? instanceName[..end] : "";
     }
 
     // Poll
     private void Poll()
     {
-        if (_isSuspended || _isPowerSuspended || _isSessionLocked || _disposed) return;
-        if (Interlocked.CompareExchange(ref _isPolling, 1, 0) != 0)
+        if (_isSuspended || _isPowerSuspended || _isSessionLocked || _disposed)
+        {
             return;
+        }
+
+        if (Interlocked.CompareExchange(ref _isPolling, 1, 0) != 0)
+        {
+            return;
+        }
+
         try { SnapshotReady?.Invoke(BuildSnapshot()); }
         catch (Exception ex) { Log.Error(ex, "Transient poll error."); }
         finally { Volatile.Write(ref _isPolling, 0); }
@@ -894,7 +1017,7 @@ public sealed class HardwareMonitor : IDisposable
     {
         if (_cfg.EnableFileLogging)
         {
-            var mc = _cfg.Monitoring;
+            MonitoringConfig mc = _cfg.Monitoring;
             return new MetricDemands(
                 mc.EnableCpu,
                 mc.EnableCpu,
@@ -911,16 +1034,18 @@ public sealed class HardwareMonitor : IDisposable
                 mc.EnableBattery);
         }
 
-        var row = _cfg.Overlay?.Columns is { Count: > 0 } cols
+        HashSet<string>? row = _cfg.Overlay?.Columns is { Count: > 0 } cols
             ? new HashSet<string>(cols.SelectMany(c => c).Where(s => !string.IsNullOrEmpty(s)), StringComparer.OrdinalIgnoreCase)
             : null;
-        var alerts = _cfg.Alerts is { Enabled: true } a ? a : null;
+        AlertConfig? alerts = _cfg.Alerts is { Enabled: true } a ? a : null;
 
         return ComputeMetricDemands(row, alerts);
     }
 
     private static bool NeedMetric(HashSet<string>? row, string metric, bool alert)
-        => (row is not null && row.Contains(metric)) || alert;
+    {
+        return (row is not null && row.Contains(metric)) || alert;
+    }
 
     private static MetricDemands ComputeMetricDemands(HashSet<string>? row, Config.AlertConfig? alerts)
     {
@@ -962,17 +1087,20 @@ public sealed class HardwareMonitor : IDisposable
 
     private TelemetrySnapshot BuildSnapshot()
     {
-        var mc = _cfg.Monitoring;
-        var demands = GetMetricDemands();
+        MonitoringConfig mc = _cfg.Monitoring;
+        MetricDemands demands = GetMetricDemands();
 
-        var (cpuPct, cpuTemp, cpuFreq, cpuPower) = CollectCpuMetricsWithDemands(mc, demands);
+        (float cpuPct, float cpuTemp, float cpuFreq, float cpuPower) = CollectCpuMetricsWithDemands(mc, demands);
         float ramPct = 0, ramUsedGb = 0, ramTotalGb = 0;
-        if (mc.EnableRam && demands.NeedRam) ReadMemory(out ramPct, out ramUsedGb, out ramTotalGb);
+        if (mc.EnableRam && demands.NeedRam)
+        {
+            ReadMemory(out ramPct, out ramUsedGb, out ramTotalGb);
+        }
 
-        var (gpuPct, gpuTemp, gpuVramUsed, gpuClock, gpuPower) = CollectGpuMetricsWithDemands(mc, demands);
-        var (netDown, netUp, nicName) = CollectNetMetricsWithDemands(mc, demands);
-        var (diskRead, diskWrite, disks) = CollectDiskMetricsWithDemands(mc, demands);
-        var (batteryPct, batteryCharging, batteryOnAC, batteryRate) = CollectBatteryMetricsWithDemands(mc, demands);
+        (float gpuPct, float gpuTemp, float gpuVramUsed, float gpuClock, float gpuPower) = CollectGpuMetricsWithDemands(mc, demands);
+        (double netDown, double netUp, string? nicName) = CollectNetMetricsWithDemands(mc, demands);
+        (double diskRead, double diskWrite, List<DiskSnapshot>? disks) = CollectDiskMetricsWithDemands(mc, demands);
+        (float batteryPct, bool batteryCharging, bool batteryOnAC, float batteryRate) = CollectBatteryMetricsWithDemands(mc, demands);
 
         LogTickMetrics(mc,
             (cpuPct, cpuTemp, cpuFreq, cpuPower),
@@ -984,7 +1112,7 @@ public sealed class HardwareMonitor : IDisposable
         long netTotal = 0;
         if (mc.EnableNet && demands.NeedNet)
         {
-            var (d, u) = TrafficHistoryStore.GetToday();
+            (long d, long u) = TrafficHistoryStore.GetToday();
             netTotal = d + u;
         }
 
@@ -1019,7 +1147,11 @@ public sealed class HardwareMonitor : IDisposable
 
     private (float cpuPct, float cpuTemp, float cpuFreq, float cpuPower) CollectCpuMetricsWithDemands(Config.MonitoringConfig mc, MetricDemands demands)
     {
-        if (!mc.EnableCpu) return (0, 0, 0, 0);
+        if (!mc.EnableCpu)
+        {
+            return (0, 0, 0, 0);
+        }
+
         float pct = demands.NeedCpuPct ? ReadCpuPct() : 0f;
         float temp = demands.NeedCpuTemp ? ReadCpuTemp() : 0f;
         float freq = demands.NeedCpuFreq ? ReadCpuFreq() : 0f;
@@ -1029,7 +1161,11 @@ public sealed class HardwareMonitor : IDisposable
 
     private (float gpuPct, float gpuTemp, float gpuVramUsed, float gpuClock, float gpuPower) CollectGpuMetricsWithDemands(Config.MonitoringConfig mc, MetricDemands demands)
     {
-        if (!mc.EnableGpu) return (0, 0, 0, 0, 0);
+        if (!mc.EnableGpu)
+        {
+            return (0, 0, 0, 0, 0);
+        }
+
         if (!demands.NeedGpuPct && !demands.NeedGpuTemp && !demands.NeedGpuVram && !demands.NeedGpuFreq && !demands.NeedGpuPower)
         {
             return (0, 0, 0, 0, 0);
@@ -1047,18 +1183,25 @@ public sealed class HardwareMonitor : IDisposable
 
     private (double netDown, double netUp, string nicName) CollectNetMetricsWithDemands(Config.MonitoringConfig mc, MetricDemands demands)
     {
-        if (!mc.EnableNet || !demands.NeedNet) return (0, 0, string.Empty);
+        if (!mc.EnableNet || !demands.NeedNet)
+        {
+            return (0, 0, string.Empty);
+        }
+
         EnsureNicCounters();
-        var (down, up) = ReadNetBytes();
+        (double down, double up) = ReadNetBytes();
         return (down, up, _nicInstanceName ?? string.Empty);
     }
 
     private (double diskRead, double diskWrite, List<DiskSnapshot> disks) CollectDiskMetricsWithDemands(Config.MonitoringConfig mc, MetricDemands demands)
     {
-        if (!mc.EnableDisk || !demands.NeedDisk) return (0, 0, []);
+        if (!mc.EnableDisk || !demands.NeedDisk)
+        {
+            return (0, 0, []);
+        }
 
         double diskRead = 0, diskWrite = 0;
-        var disks = new List<DiskSnapshot>();
+        List<DiskSnapshot> disks = [];
 
         if (_perDiskCounters is not null)
         {
@@ -1071,7 +1214,7 @@ public sealed class HardwareMonitor : IDisposable
 
             for (int i = 0; i < _perDiskCounters.Count; i++)
             {
-                var (read, write) = _perDiskCounters[i];
+                (PerformanceCounter? read, PerformanceCounter? write) = _perDiskCounters[i];
                 float r = ReadPdh(read) / (1000f * 1000f);
                 float w = ReadPdh(write) / (1000f * 1000f);
                 diskRead += r;
@@ -1101,14 +1244,14 @@ public sealed class HardwareMonitor : IDisposable
 
     private int? ResolveDiskTemperature(int diskIndex, bool shouldQueryTemps)
     {
-        if (!shouldQueryTemps && _cachedDiskTemps.TryGetValue(diskIndex, out var cached))
+        if (!shouldQueryTemps && _cachedDiskTemps.TryGetValue(diskIndex, out int? cached))
         {
             return cached;
         }
 
         try
         {
-            var smart = DiskQuery.QuerySmartTelemetry(diskIndex, "Healthy");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(diskIndex, "Healthy");
             int? tempC = smart.TemperatureC;
             _cachedDiskTemps[diskIndex] = tempC;
             return tempC;
@@ -1122,24 +1265,33 @@ public sealed class HardwareMonitor : IDisposable
 
     private (float batteryPct, bool batteryCharging, bool batteryOnAC, float batteryRate) CollectBatteryMetricsWithDemands(Config.MonitoringConfig mc, MetricDemands demands)
     {
-        if (!mc.EnableBattery || !demands.NeedBattery) return (0, false, true, 0);
-        return ReadBattery();
+        return !mc.EnableBattery || !demands.NeedBattery ? ((float batteryPct, bool batteryCharging, bool batteryOnAC, float batteryRate))(0, false, true, 0) : ((float batteryPct, bool batteryCharging, bool batteryOnAC, float batteryRate))ReadBattery();
     }
 
     internal (float cpuPct, float cpuTemp, float cpuFreq, float cpuPower) CollectCpuMetrics(Config.MonitoringConfig mc)
-        => CollectCpuMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    {
+        return CollectCpuMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    }
 
     internal (float gpuPct, float gpuTemp, float gpuVramUsed, float gpuClock, float gpuPower) CollectGpuMetrics(Config.MonitoringConfig mc)
-        => CollectGpuMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    {
+        return CollectGpuMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    }
 
     internal (double netDown, double netUp, string nicName) CollectNetMetrics(Config.MonitoringConfig mc)
-        => CollectNetMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    {
+        return CollectNetMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    }
 
     internal (double diskRead, double diskWrite, List<DiskSnapshot> disks) CollectDiskMetrics(Config.MonitoringConfig mc)
-        => CollectDiskMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    {
+        return CollectDiskMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    }
 
     internal (float batteryPct, bool batteryCharging, bool batteryOnAC, float batteryRate) CollectBatteryMetrics(Config.MonitoringConfig mc)
-        => CollectBatteryMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    {
+        return CollectBatteryMetricsWithDemands(mc, new MetricDemands(true, true, true, true, true, true, true, true, true, true, true, true, true));
+    }
 
     private void LogTickMetrics(
         Config.MonitoringConfig mc,
@@ -1149,10 +1301,26 @@ public sealed class HardwareMonitor : IDisposable
         (float pct, float temp, float power, float clock) gpu,
         (float pct, bool isCharging, bool isOnAC, float rate) battery)
     {
-        if (mc.EnableCpu && ShouldLogTick("cpu", 2)) Log.InfoMetric($"CPU {cpu.pct:F0}%, {cpu.temp:F0}°C, frequency {cpu.freq:F2}GHz, power {cpu.power:F1}W");
-        if (mc.EnableRam && ShouldLogTick("ram", 2)) Log.InfoMetric($"RAM {ram.pct:F1}% used ({ram.usedGb:F1}/{ram.totalGb:F1} GB)");
-        if (mc.EnableDisk && ShouldLogTick("disk", 2)) Log.InfoMetric($"Disk read {disk.read:F2} MB/s, write {disk.write:F2} MB/s across {disk.diskCount} drive(s)");
-        if (mc.EnableGpu && ShouldLogTick("gpu", 2)) Log.InfoMetric($"GPU {gpu.pct:F0}%, {gpu.temp:F0}°C, power {gpu.power:F1}W, clock {gpu.clock:F0}MHz");
+        if (mc.EnableCpu && ShouldLogTick("cpu", 2))
+        {
+            Log.InfoMetric($"CPU {cpu.pct:F0}%, {cpu.temp:F0}°C, frequency {cpu.freq:F2}GHz, power {cpu.power:F1}W");
+        }
+
+        if (mc.EnableRam && ShouldLogTick("ram", 2))
+        {
+            Log.InfoMetric($"RAM {ram.pct:F1}% used ({ram.usedGb:F1}/{ram.totalGb:F1} GB)");
+        }
+
+        if (mc.EnableDisk && ShouldLogTick("disk", 2))
+        {
+            Log.InfoMetric($"Disk read {disk.read:F2} MB/s, write {disk.write:F2} MB/s across {disk.diskCount} drive(s)");
+        }
+
+        if (mc.EnableGpu && ShouldLogTick("gpu", 2))
+        {
+            Log.InfoMetric($"GPU {gpu.pct:F0}%, {gpu.temp:F0}°C, power {gpu.power:F1}W, clock {gpu.clock:F0}MHz");
+        }
+
         if (mc.EnableBattery && battery.pct > 0 && ShouldLogTick("battery", 2))
         {
             string batteryState = GetBatteryStateDescription(battery.isCharging, battery.isOnAC);
@@ -1162,9 +1330,12 @@ public sealed class HardwareMonitor : IDisposable
 
     private static string GetBatteryStateDescription(bool batteryCharging, bool batteryOnAC)
     {
-        if (batteryCharging) return "charging";
-        if (batteryOnAC) return "charged";
-        return "discharging";
+        return (batteryCharging, batteryOnAC) switch
+        {
+            (true, _) => "charging",
+            (false, true) => "charged",
+            (false, false) => "discharging",
+        };
     }
 
     // CPU % via GetSystemTimes
@@ -1173,7 +1344,9 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInReadCpuPctForTesting)
+            {
                 throw new InvalidOperationException("Simulated CPU pct error");
+            }
 
             if (!NativeMethods.GetSystemTimes(out long idle, out long kernel, out long user))
             {
@@ -1185,7 +1358,11 @@ public sealed class HardwareMonitor : IDisposable
             {
                 _prevIdle = idle; _prevKernel = kernel; _prevUser = user;
                 _hasPrevTimes = true;
-                if (ShouldLogTick("cpu", 2)) Log.Debug("CPU load counter primed (GetSystemTimes)");
+                if (ShouldLogTick("cpu", 2))
+                {
+                    Log.Debug("CPU load counter primed (GetSystemTimes)");
+                }
+
                 return 0f;
             }
 
@@ -1197,7 +1374,10 @@ public sealed class HardwareMonitor : IDisposable
             if (totalDelta <= 0)
             {
                 if (ShouldLogTick("cpu", 2))
+                {
                     Log.Debug("CPU load calculation encountered zero delta; retaining previous reading");
+                }
+
                 return _prevCpuPct;
             }
 
@@ -1219,14 +1399,19 @@ public sealed class HardwareMonitor : IDisposable
     {
         // APERF/MPERF via PawnIO - matches Task Manager "Speed" column
         float msr = ReadCpuFreqMsr();
-        if (msr > 0) return msr;
+        if (msr > 0)
+        {
+            return msr;
+        }
 
         // Intel: use Intel Power Gadget (signed by Intel)
         if (_intelPwrGadget is not null && _intelPwrGadget.IsAvailable)
         {
             double mhz = _intelPwrGadget.GetFrequency();
             if (!double.IsNaN(mhz) && mhz > 0)
+            {
                 return (float)(mhz / 1000.0);
+            }
         }
 
         return 0f;
@@ -1247,18 +1432,27 @@ public sealed class HardwareMonitor : IDisposable
 
     private float ReadCpuFreqMsr()
     {
-        if (_pawnIoDevice is null || _maxCpuMhz <= 0) return 0f;
+        if (_pawnIoDevice is null || _maxCpuMhz <= 0)
+        {
+            return 0f;
+        }
 
         try
         {
-            var aperfResult = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrAperfInput, 1);
+            ulong[] aperfResult = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrAperfInput, 1);
             if (aperfResult.Length < 1 || aperfResult[0] == 0)
+            {
                 return 0f;
+            }
+
             ulong aperf = aperfResult[0];
 
-            var mperfResult = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrMperfInput, 1);
+            ulong[] mperfResult = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrMperfInput, 1);
             if (mperfResult.Length < 1 || mperfResult[0] == 0)
+            {
                 return 0f;
+            }
+
             ulong mperf = mperfResult[0];
 
             if (!_hasMsrFreqPrimed)
@@ -1266,7 +1460,11 @@ public sealed class HardwareMonitor : IDisposable
                 _prevAperf = aperf;
                 _prevMperf = mperf;
                 _hasMsrFreqPrimed = true;
-                if (ShouldLogTick("cpu", 2)) Log.Debug("CPU frequency counters primed (APERF/MPERF)");
+                if (ShouldLogTick("cpu", 2))
+                {
+                    Log.Debug("CPU frequency counters primed (APERF/MPERF)");
+                }
+
                 return 0f;
             }
 
@@ -1275,7 +1473,10 @@ public sealed class HardwareMonitor : IDisposable
             _prevAperf = aperf;
             _prevMperf = mperf;
 
-            if (dMperf == 0) return 0f;
+            if (dMperf == 0)
+            {
+                return 0f;
+            }
 
             float ratio = (float)dAperf / dMperf;
             float freq = ratio * _maxCpuMhz / 1000f;
@@ -1294,22 +1495,34 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInReadGpuPctForTesting)
+            {
                 throw new InvalidOperationException("Simulated GPU pct error");
+            }
 
             if (_cfg.Monitoring.GpuUsageSource == "wddm" &&
                 _wddmGpu is { IsAvailable: true })
             {
-                if (ShouldLogTick("gpu", 10)) Log.Debug("GPU utilization using WDDM source");
+                if (ShouldLogTick("gpu", 10))
+                {
+                    Log.Debug("GPU utilization using WDDM source");
+                }
+
                 return _wddmGpu.GetUsagePct();
             }
 
             if (TryReadDriverGpuPct(gpu, out float driverPct))
+            {
                 return driverPct;
+            }
 
             // Fallback to WDDM when driver source is unavailable or sleeping
             if (_wddmGpu is { IsAvailable: true })
             {
-                if (ShouldLogTick("gpu", 10)) Log.Debug("GPU vendor driver unavailable, falling back to WDDM");
+                if (ShouldLogTick("gpu", 10))
+                {
+                    Log.Debug("GPU vendor driver unavailable, falling back to WDDM");
+                }
+
                 return _wddmGpu.GetUsagePct();
             }
         }
@@ -1317,7 +1530,11 @@ public sealed class HardwareMonitor : IDisposable
         {
             LogMetricErrorOnce("gpu", "gpu_pct_exception", $"Failed to read GPU utilization: {ex.Message}");
         }
-        if (ShouldLogTick("gpu", 10)) Log.Debug("GPU utilization source unavailable, returning 0");
+        if (ShouldLogTick("gpu", 10))
+        {
+            Log.Debug("GPU utilization source unavailable, returning 0");
+        }
+
         return 0f;
     }
 
@@ -1326,14 +1543,22 @@ public sealed class HardwareMonitor : IDisposable
         usagePct = 0f;
         if (gpu.HasValue && gpu.Value.UsagePct >= 0)
         {
-            if (ShouldLogTick("gpu", 10)) Log.Debug("GPU utilization using NVML source");
+            if (ShouldLogTick("gpu", 10))
+            {
+                Log.Debug("GPU utilization using NVML source");
+            }
+
             usagePct = gpu.Value.UsagePct;
             return true;
         }
 
         if (_nvGpu is not null)
         {
-            if (ShouldLogTick("gpu", 10)) Log.Debug("GPU utilization using NVML source");
+            if (ShouldLogTick("gpu", 10))
+            {
+                Log.Debug("GPU utilization using NVML source");
+            }
+
             gpu = _nvGpu.Query();
             if (gpu.HasValue && gpu.Value.UsagePct >= 0)
             {
@@ -1344,7 +1569,11 @@ public sealed class HardwareMonitor : IDisposable
 
         if (_amdGpu is { IsAvailable: true })
         {
-            if (ShouldLogTick("gpu", 10)) Log.Debug("GPU utilization using ADL source");
+            if (ShouldLogTick("gpu", 10))
+            {
+                Log.Debug("GPU utilization using ADL source");
+            }
+
             usagePct = _amdGpu.GetUsagePct();
             return true;
         }
@@ -1357,9 +1586,11 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (TryReadHardwareGpuTemp(gpu, out float temp))
+            {
                 return temp;
+            }
 
-            if (!_hasDedicatedGpu && !string.IsNullOrEmpty(_gpuVendor))
+            if (!HasDedicatedGpu && !string.IsNullOrEmpty(_gpuVendor))
             {
                 return ReadCpuTemp();
             }
@@ -1375,18 +1606,26 @@ public sealed class HardwareMonitor : IDisposable
     {
         temp = 0f;
         if (TryGetNvGpuTemp(gpu, out temp))
+        {
             return true;
+        }
 
         if (_amdGpu is { IsAvailable: true })
         {
             temp = _amdGpu.GetTempC();
-            if (temp > 0) return true;
+            if (temp > 0)
+            {
+                return true;
+            }
         }
 
         if (_intelGpu is { IsAvailable: true })
         {
             temp = _intelGpu.GetTempC();
-            if (temp > 0) return true;
+            if (temp > 0)
+            {
+                return true;
+            }
         }
 
         return false;
@@ -1402,7 +1641,7 @@ public sealed class HardwareMonitor : IDisposable
 
         if (_nvGpu is not null)
         {
-            var queried = _nvGpu.Query();
+            NvGpuMonitor.NvGpuData? queried = _nvGpu.Query();
             if (queried is { TempC: >= 0 })
             {
                 temp = queried.Value.TempC;
@@ -1464,7 +1703,7 @@ public sealed class HardwareMonitor : IDisposable
         if (_amdGpu is { IsAvailable: true })
         {
             float amdVram = _amdGpu.GetVram().usedMb;
-            if (amdVram > 0 && amdVram <= MaxDedicatedVramMb)
+            if (amdVram is > 0 and <= MaxDedicatedVramMb)
             {
                 vram = amdVram;
                 return true;
@@ -1474,7 +1713,7 @@ public sealed class HardwareMonitor : IDisposable
         if (_intelGpu is { IsAvailable: true })
         {
             float intelVram = _intelGpu.GetVram().usedMb;
-            if (intelVram > 0 && intelVram <= MaxDedicatedVramMb)
+            if (intelVram is > 0 and <= MaxDedicatedVramMb)
             {
                 vram = intelVram;
                 return true;
@@ -1489,16 +1728,28 @@ public sealed class HardwareMonitor : IDisposable
     {
         try
         {
-            if (gpu.HasValue && gpu.Value.CoreClockMHz > 0) return gpu.Value.CoreClockMHz;
+            if (gpu.HasValue && gpu.Value.CoreClockMHz > 0)
+            {
+                return gpu.Value.CoreClockMHz;
+            }
+
             if (_nvGpu is not null)
             {
                 gpu = _nvGpu.Query();
-                if (gpu.HasValue && gpu.Value.CoreClockMHz > 0) return gpu.Value.CoreClockMHz;
+                if (gpu.HasValue && gpu.Value.CoreClockMHz > 0)
+                {
+                    return gpu.Value.CoreClockMHz;
+                }
             }
             if (_amdGpu is not null && _amdGpu.IsAvailable)
+            {
                 return _amdGpu.GetClockMHz();
+            }
+
             if (_intelGpu is not null && _intelGpu.IsAvailable)
+            {
                 return _intelGpu.GetClockMHz();
+            }
         }
         catch (Exception ex)
         {
@@ -1511,18 +1762,28 @@ public sealed class HardwareMonitor : IDisposable
     {
         try
         {
-            if (gpu.HasValue && gpu.Value.PowerDrawW > 0) return gpu.Value.PowerDrawW;
+            if (gpu.HasValue && gpu.Value.PowerDrawW > 0)
+            {
+                return gpu.Value.PowerDrawW;
+            }
+
             if (_nvGpu is not null)
             {
                 gpu = _nvGpu.Query();
-                if (gpu.HasValue && gpu.Value.PowerDrawW > 0) return gpu.Value.PowerDrawW;
+                if (gpu.HasValue && gpu.Value.PowerDrawW > 0)
+                {
+                    return gpu.Value.PowerDrawW;
+                }
             }
             if (_amdGpu is not null && _amdGpu.IsAvailable)
             {
                 float w = _amdGpu.GetPowerDrawW();
-                if (w > 0) return w;
+                if (w > 0)
+                {
+                    return w;
+                }
             }
-            if (!_hasDedicatedGpu && _gpuVendor == IntelVendor)
+            if (!HasDedicatedGpu && _gpuVendor == IntelVendor)
             {
                 return ReadIntelGpuPowerRapl();
             }
@@ -1537,22 +1798,31 @@ public sealed class HardwareMonitor : IDisposable
     private float ReadIntelGpuPowerRapl()
     {
         if (_pawnIoDevice is null)
+        {
             return 0f;
+        }
 
         if (_energyUnit <= 0)
+        {
             ReadRaplPowerUnit();
+        }
+
         if (_energyUnit <= 0)
+        {
             return 0f;
+        }
 
         try
         {
-            var pp1Result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrPp1EnergyStatusInput, 1);
+            ulong[] pp1Result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrPp1EnergyStatusInput, 1);
             if (pp1Result.Length < 1)
+            {
                 return 0f;
+            }
 
             ulong energy = pp1Result[0] & 0xFFFFFFFF;
 
-            var now = DateTime.UtcNow;
+            DateTime now = DateTime.UtcNow;
             if (!_hasGpuEnergyPrimed)
             {
                 _prevGpuEnergy = energy;
@@ -1566,7 +1836,10 @@ public sealed class HardwareMonitor : IDisposable
             _prevGpuEnergy = energy;
             _prevGpuEnergyTime = now;
 
-            if (dt <= 0) return 0f;
+            if (dt <= 0)
+            {
+                return 0f;
+            }
 
             double joules = dEnergy * _energyUnit;
             float watts = (float)(joules / dt);
@@ -1582,10 +1855,14 @@ public sealed class HardwareMonitor : IDisposable
     // RAPL CPU power (MSR_PKG_ENERGY_STATUS delta)
     private void ReadRaplPowerUnit()
     {
-        if (_pawnIoDevice is null) return;
+        if (_pawnIoDevice is null)
+        {
+            return;
+        }
+
         try
         {
-            var result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrRaplPowerUnitInput, 1);
+            ulong[] result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrRaplPowerUnitInput, 1);
             if (result.Length >= 1)
             {
                 int pUnits = (int)(result[0] & 0xF);
@@ -1608,10 +1885,14 @@ public sealed class HardwareMonitor : IDisposable
 
     private uint? ReadCpuTdp()
     {
-        if (_pawnIoDevice is null) return null;
+        if (_pawnIoDevice is null)
+        {
+            return null;
+        }
+
         try
         {
-            var result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrRaplPowerUnitInput, 1);
+            ulong[] result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrRaplPowerUnitInput, 1);
             if (result.Length >= 1)
             {
                 int pUnits = (int)(result[0] & 0xF);
@@ -1621,14 +1902,18 @@ public sealed class HardwareMonitor : IDisposable
         catch (Exception ex) { LogMetricErrorOnce("cpu", "cpu_tdp_rapl_unit", $"Failed to read RAPL power unit for TDP calculation: {ex.Message}"); }
         try
         {
-            var result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrPkgPowerSkuInput, 1);
+            ulong[] result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrPkgPowerSkuInput, 1);
             if (result.Length >= 1)
             {
                 double tdpRaw = result[0] & 0x7FFF;
                 if (tdpRaw > 0)
                 {
                     uint tdp = (uint)Math.Round(tdpRaw * _powerUnitDivisor);
-                    if (ShouldLogTick("cpu", 2)) Log.Debug($"RAPL TDP configured: {tdp} W (MSR 0x{result[0]:X})");
+                    if (ShouldLogTick("cpu", 2))
+                    {
+                        Log.Debug($"RAPL TDP configured: {tdp} W (MSR 0x{result[0]:X})");
+                    }
+
                     return tdp;
                 }
             }
@@ -1643,16 +1928,23 @@ public sealed class HardwareMonitor : IDisposable
     private float ReadCpuPowerRapl()
     {
         if (_pawnIoDevice is null)
+        {
             return 0f;
+        }
 
         if (_energyUnit <= 0)
+        {
             ReadRaplPowerUnit();
+        }
+
         if (_energyUnit <= 0)
+        {
             return 0f;
+        }
 
         if (_tdpWatts is null)
         {
-            var tdp = ReadCpuTdp();
+            uint? tdp = ReadCpuTdp();
             if (tdp.HasValue)
             {
                 _tdpWatts = tdp.Value;
@@ -1662,18 +1954,25 @@ public sealed class HardwareMonitor : IDisposable
 
         try
         {
-            var pkgResult = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrPkgEnergyStatusInput, 1);
+            ulong[] pkgResult = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrPkgEnergyStatusInput, 1);
             if (pkgResult.Length < 1)
+            {
                 return 0f;
+            }
+
             ulong energy = pkgResult[0];
 
-            var now = DateTime.UtcNow;
+            DateTime now = DateTime.UtcNow;
             if (!_hasEnergyPrimed)
             {
                 _prevPkgEnergy = energy;
                 _prevEnergyTime = now;
                 _hasEnergyPrimed = true;
-                if (ShouldLogTick("cpu", 2)) Log.Debug("RAPL energy counter primed");
+                if (ShouldLogTick("cpu", 2))
+                {
+                    Log.Debug("RAPL energy counter primed");
+                }
+
                 return 0f;
             }
 
@@ -1682,7 +1981,10 @@ public sealed class HardwareMonitor : IDisposable
             _prevPkgEnergy = energy;
             _prevEnergyTime = now;
 
-            if (dt <= 0) return 0f;
+            if (dt <= 0)
+            {
+                return 0f;
+            }
 
             double joules = dEnergy * _energyUnit;
             float watts = (float)(joules / dt);
@@ -1699,13 +2001,20 @@ public sealed class HardwareMonitor : IDisposable
     private float ReadCpuTemp()
     {
         if (_cpuVendor == IntelVendor)
+        {
             return ReadIntelCpuTemp();
+        }
 
         if (_cpuVendor == AmdVendor)
+        {
             return ReadAmdCpuTemp();
+        }
 
         if (ShouldLogTick("cpu", 1) && Interlocked.CompareExchange(ref _onceCpuTempUnknownVendor, 1, 0) == 0)
+        {
             Log.ErrorMetric($"Unknown CPU vendor '{_cpuVendor}' for temperature monitoring");
+        }
+
         return 0f;
     }
 
@@ -1714,23 +2023,38 @@ public sealed class HardwareMonitor : IDisposable
         if (_intelMsr is null)
         {
             if (ShouldLogTick("cpu", 1) && Interlocked.CompareExchange(ref _onceCpuTempIntelMsrNull, 1, 0) == 0)
+            {
                 Log.ErrorMetric("Intel MSR temperature reader is not initialized");
+            }
+
             return 0f;
         }
         if (!_intelMsr.IsAvailable)
         {
             if (ShouldLogTick("cpu", 1) && Interlocked.CompareExchange(ref _onceCpuTempIntelMsrNotAvail, 1, 0) == 0)
+            {
                 Log.ErrorMetric("Intel MSR temperature reader is not available");
+            }
+
             return 0f;
         }
         float temp = _intelMsr.ReadTemperature();
-        if (temp > 0) return temp;
+        if (temp > 0)
+        {
+            return temp;
+        }
 
         float wmiTemp = ReadWmiCpuTemp();
-        if (wmiTemp > 0) return wmiTemp;
+        if (wmiTemp > 0)
+        {
+            return wmiTemp;
+        }
 
         if (ShouldLogTick("cpu", 1) && Interlocked.CompareExchange(ref _onceCpuTempIntelMsrZero, 1, 0) == 0)
+        {
             Log.ErrorMetric("Intel MSR temperature reader returned zero");
+        }
+
         return 0f;
     }
 
@@ -1746,15 +2070,16 @@ public sealed class HardwareMonitor : IDisposable
         }
 
         float temp = _amdMsr.ReadTemperature();
-        if (temp > 0) return temp;
-
-        return LogAndFallbackAmdTemp(ref _onceCpuTempAmdMsrZero, "AMD MSR temperature reader returned zero");
+        return temp > 0 ? temp : LogAndFallbackAmdTemp(ref _onceCpuTempAmdMsrZero, "AMD MSR temperature reader returned zero");
     }
 
     private float LogAndFallbackAmdTemp(ref int loggedFlag, string errorMessage)
     {
         float fallbackTemp = ReadWmiCpuTemp();
-        if (fallbackTemp > 0) return fallbackTemp;
+        if (fallbackTemp > 0)
+        {
+            return fallbackTemp;
+        }
 
         if (ShouldLogTick("cpu", 1) && Interlocked.CompareExchange(ref loggedFlag, 1, 0) == 0)
         {
@@ -1788,8 +2113,8 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             _lastWmiCpuTempQueryTicks = now;
-            using var searcher = new ManagementObjectSearcher(@"root\wmi", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
-            using var coll = searcher.Get();
+            using ManagementObjectSearcher searcher = new(@"root\wmi", "SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature");
+            using ManagementObjectCollection coll = searcher.Get();
             foreach (ManagementBaseObject obj in coll)
             {
                 using (obj)
@@ -1828,16 +2153,21 @@ public sealed class HardwareMonitor : IDisposable
     private void EnsureNicCounters()
     {
         string pref = _cfg.Monitoring.PreferredNic;
-        if (string.IsNullOrEmpty(pref)) pref = "auto";
+        if (string.IsNullOrEmpty(pref))
+        {
+            pref = "auto";
+        }
 
         if (pref == _lastPreferredNic && _nicInterface is { OperationalStatus: OperationalStatus.Up })
+        {
             return;
+        }
 
         _lastPreferredNic = pref;
 
         try
         {
-            var (selected, _) = SelectActiveNicOverride is not null
+            (NetworkInterface? selected, bool _) = SelectActiveNicOverride is not null
                 ? SelectActiveNicOverride()
                 : SelectActiveNic(pref);
             if (selected is not null)
@@ -1875,21 +2205,20 @@ public sealed class HardwareMonitor : IDisposable
     private static (NetworkInterface? selected, bool hasGateway) SelectActiveNic(string pref)
     {
         if (!NetworkInterface.GetIsNetworkAvailable())
+        {
             return (null, false);
+        }
 
-        var allNics = NetworkInterface.GetAllNetworkInterfaces()
+        List<NetworkInterface> allNics = [.. NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up
                      && (n.NetworkInterfaceType == NetworkInterfaceType.Ethernet
                       || n.NetworkInterfaceType == (NetworkInterfaceType)62
                       || n.NetworkInterfaceType == (NetworkInterfaceType)69
                       || n.NetworkInterfaceType == NetworkInterfaceType.Wireless80211
                       || n.NetworkInterfaceType == (NetworkInterfaceType)117)
-                     && !IsVirtualAdapter(n))
-            .ToList();
+                     && !IsVirtualAdapter(n))];
 
-        var withGateway = allNics
-            .Where(HasActiveGateway)
-            .ToList();
+        List<NetworkInterface> withGateway = [.. allNics.Where(HasActiveGateway)];
 
         NetworkInterface? selected = null;
         if (pref != "auto")
@@ -1916,11 +2245,13 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInGatewayCheckForTesting)
+            {
                 throw new InvalidOperationException("Simulated gateway error");
+            }
 
-            var gw = n.GetIPProperties()?.GatewayAddresses;
+            GatewayIPAddressInformationCollection? gw = n.GetIPProperties()?.GatewayAddresses;
             return gw is not null && gw.Count > 0
-                && gw.Any(g => g.Address is not null && !g.Address.ToString().StartsWith("0."));
+                && gw.Any(g => g.Address is not null && !g.Address.ToString().StartsWith("0.", StringComparison.Ordinal));
         }
         catch (Exception ex)
         {
@@ -1934,19 +2265,21 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInPrimeNicForTesting)
+            {
                 throw new InvalidOperationException("Simulated prime NIC error");
+            }
 
             long rx, tx;
             try
             {
-                var stats = selected.GetIPStatistics();
+                IPInterfaceStatistics stats = selected.GetIPStatistics();
                 rx = stats.BytesReceived;
                 tx = stats.BytesSent;
             }
             catch (Exception ex)
             {
                 Log.Debug(ex, $"GetIPStatistics failed on interface '{selected.Name}', querying GetIPv4Statistics");
-                var stats4 = selected.GetIPv4Statistics();
+                IPv4InterfaceStatistics stats4 = selected.GetIPv4Statistics();
                 rx = stats4.BytesReceived;
                 tx = stats4.BytesSent;
             }
@@ -2006,14 +2339,14 @@ public sealed class HardwareMonitor : IDisposable
             long rx, tx;
             try
             {
-                var stats = _nicInterface.GetIPStatistics();
+                IPInterfaceStatistics stats = _nicInterface.GetIPStatistics();
                 rx = stats.BytesReceived;
                 tx = stats.BytesSent;
             }
             catch (Exception ex)
             {
                 Log.Debug(ex, $"GetIPStatistics failed on interface '{_nicInterface.Name}', querying GetIPv4Statistics");
-                var stats4 = _nicInterface.GetIPv4Statistics();
+                IPv4InterfaceStatistics stats4 = _nicInterface.GetIPv4Statistics();
                 rx = stats4.BytesReceived;
                 tx = stats4.BytesSent;
             }
@@ -2038,13 +2371,20 @@ public sealed class HardwareMonitor : IDisposable
             _prevTx = tx;
             _prevNicTime = DateTime.UtcNow;
             _nicPrimed = true;
-            if (ShouldLogTick("net", 2)) Log.Debug($"Network adapter '{_nicInterface!.Name}' primed: RX {rx} bytes, TX {tx} bytes");
+            if (ShouldLogTick("net", 2))
+            {
+                Log.Debug($"Network adapter '{_nicInterface!.Name}' primed: RX {rx} bytes, TX {tx} bytes");
+            }
+
             return (0, 0);
         }
 
-        var now = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
         double secs = (now - _prevNicTime).TotalSeconds;
-        if (secs <= 0) return (0, 0);
+        if (secs <= 0)
+        {
+            return (0, 0);
+        }
 
         double downBps = Math.Max(0, (rx - _prevRx) / secs);
         double upBps = Math.Max(0, (tx - _prevTx) / secs);
@@ -2053,7 +2393,11 @@ public sealed class HardwareMonitor : IDisposable
         _prevTx = tx;
         _prevNicTime = now;
 
-        if (ShouldLogTick("net", 2)) Log.InfoMetric($"Network '{_nicInterface!.Name}' throughput {downBps:F1} B/s down, {upBps:F1} B/s up");
+        if (ShouldLogTick("net", 2))
+        {
+            Log.InfoMetric($"Network '{_nicInterface!.Name}' throughput {downBps:F1} B/s down, {upBps:F1} B/s up");
+        }
+
         return (downBps, upBps);
     }
 
@@ -2063,12 +2407,18 @@ public sealed class HardwareMonitor : IDisposable
         NativeMethods.SystemPowerStatus sps;
         if (SystemPowerStatusOverride is not null)
         {
-            var res = SystemPowerStatusOverride();
-            if (!res.HasValue) return (0f, false, false, 0f);
+            NativeMethods.SystemPowerStatus? res = SystemPowerStatusOverride();
+            if (!res.HasValue)
+            {
+                return (0f, false, false, 0f);
+            }
+
             sps = res.Value;
         }
         else if (!NativeMethods.GetSystemPowerStatus(out sps))
+        {
             return (0f, false, false, 0f);
+        }
 
         // BatteryFlag: 128 = no system battery
         if (sps.BatteryFlag == 128)
@@ -2078,7 +2428,10 @@ public sealed class HardwareMonitor : IDisposable
         }
 
         float pct = sps.BatteryLifePercent;
-        if (pct > 100) return (0f, false, false, 0f); // 255 = unknown → no battery info
+        if (pct > 100)
+        {
+            return (0f, false, false, 0f); // 255 = unknown → no battery info
+        }
 
         // BatteryFlag: bit 3 (0x08) = charging.
         bool isOnAC = sps.ACLineStatus == 1;
@@ -2093,31 +2446,46 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInReadBatteryForTesting)
+            {
                 throw new InvalidOperationException("Simulated read battery error");
+            }
 
             if (MockBatteryRatesForTesting is { } mockRates)
             {
                 if (mockRates.chargeRate is not null && mockRates.chargeRate.Value > 0)
+                {
                     return mockRates.chargeRate.Value / 1000f;
+                }
+
                 if (mockRates.dischargeRate is not null && mockRates.dischargeRate.Value > 0)
+                {
                     return -(mockRates.dischargeRate.Value / 1000f);
+                }
             }
 
             _batterySearcher ??= new ManagementObjectSearcher(
                 new ManagementScope(@"\\.\ROOT\WMI"),
                 new ObjectQuery("SELECT RemainingCapacity, ChargeRate, DischargeRate FROM BatteryStatus"));
 
-            using var coll = _batterySearcher.Get();
-            using var mo = coll.Cast<ManagementBaseObject>().FirstOrDefault();
-            if (mo is null) return 0f;
+            using ManagementObjectCollection coll = _batterySearcher.Get();
+            using ManagementBaseObject? mo = coll.Cast<ManagementBaseObject>().FirstOrDefault();
+            if (mo is null)
+            {
+                return 0f;
+            }
 
             // Direct charge/discharge rate (milliwatts) - same source as HWInfo
             object? cr = mo["ChargeRate"];
             object? dr = mo["DischargeRate"];
-            if (cr is not null && Convert.ToInt64(cr) > 0)
-                return Convert.ToInt64(cr) / 1000f;
-            if (dr is not null && Convert.ToInt64(dr) > 0)
-                return -(Convert.ToInt64(dr) / 1000f);
+            if (cr is not null && Convert.ToInt64(cr, System.Globalization.CultureInfo.InvariantCulture) > 0)
+            {
+                return Convert.ToInt64(cr, System.Globalization.CultureInfo.InvariantCulture) / 1000f;
+            }
+
+            if (dr is not null && Convert.ToInt64(dr, System.Globalization.CultureInfo.InvariantCulture) > 0)
+            {
+                return -(Convert.ToInt64(dr, System.Globalization.CultureInfo.InvariantCulture) / 1000f);
+            }
 
             // Fall back to capacity delta if no direct rate
             return ComputeBatteryRateFromCapacityDelta(mo["RemainingCapacity"]);
@@ -2131,10 +2499,13 @@ public sealed class HardwareMonitor : IDisposable
 
     private float ComputeBatteryRateFromCapacityDelta(object? cap)
     {
-        long remainingMwH = cap is not null ? Convert.ToInt64(cap) : 0;
-        if (remainingMwH <= 0) return 0f;
+        long remainingMwH = cap is not null ? Convert.ToInt64(cap, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        if (remainingMwH <= 0)
+        {
+            return 0f;
+        }
 
-        var now = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
         float rateW = 0f;
         if (_hasBatteryPrimed)
         {
@@ -2158,9 +2529,11 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInReadMemoryForTesting)
+            {
                 throw new InvalidOperationException("Simulated read memory error");
+            }
 
-            var ms = new NativeMethods.MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
+            NativeMethods.MemoryStatusEx ms = new() { dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
             if (NativeMethods.GlobalMemoryStatusEx(ref ms) && ms.ullTotalPhys > 0)
             {
                 ulong used = ms.ullTotalPhys - ms.ullAvailPhys;
@@ -2200,11 +2573,17 @@ public sealed class HardwareMonitor : IDisposable
 
     private void OnDisplayOrDriverChanged()
     {
-        if (_isSuspended) return;
+        if (_isSuspended)
+        {
+            return;
+        }
+
         try
         {
             if (ThrowInDisplaySettingsChangedForTesting)
+            {
                 throw new InvalidOperationException("Simulated display change error");
+            }
 
             Log.Debug("Display settings or refresh rate changed; refreshing WDDM display adapter state");
             _wddmGpu?.Reset();
@@ -2220,13 +2599,31 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInResetGpuForTesting)
+            {
                 throw new InvalidOperationException("Simulated reset GPU error");
+            }
 
-            var backends = new List<string>();
-            if (_nvGpu is not null) backends.Add("NVIDIA NVML");
-            if (_wddmGpu is not null) backends.Add("WDDM");
-            if (_amdGpu is not null) backends.Add("AMD ADL");
-            if (_intelGpu is not null) backends.Add("Intel IGCL");
+            List<string> backends = [];
+            if (_nvGpu is not null)
+            {
+                backends.Add("NVIDIA NVML");
+            }
+
+            if (_wddmGpu is not null)
+            {
+                backends.Add("WDDM");
+            }
+
+            if (_amdGpu is not null)
+            {
+                backends.Add("AMD ADL");
+            }
+
+            if (_intelGpu is not null)
+            {
+                backends.Add("Intel IGCL");
+            }
+
             string backendDesc = backends.Count > 0 ? string.Join(", ", backends) : "None";
 
             Log.Info($"Resetting GPU monitors due to {reason} ({backendDesc})");
@@ -2248,7 +2645,9 @@ public sealed class HardwareMonitor : IDisposable
         try
         {
             if (ThrowInPowerSuspendedForTesting)
+            {
                 throw new InvalidOperationException("Simulated power suspend error");
+            }
 
             _timer?.Change(Timeout.Infinite, Timeout.Infinite);
             Log.Debug("Polling timer paused for suspend");
@@ -2288,10 +2687,15 @@ public sealed class HardwareMonitor : IDisposable
 
     internal void ExecutePowerResumeWarmUp()
     {
-        if (_disposed || _isSessionLocked) return;
+        if (_disposed || _isSessionLocked)
+        {
+            return;
+        }
 
         if (ThrowInPowerResumeWarmUpForTesting)
+        {
             throw new InvalidOperationException("Simulated power resume warm-up error");
+        }
 
         ResetGpuMonitors("system power resume");
         _lastPreferredNic = UnsetPreferredNic;
@@ -2304,11 +2708,17 @@ public sealed class HardwareMonitor : IDisposable
 
     private void OnNetworkTopologyChanged()
     {
-        if (_isSuspended || _isPowerSuspended || _isSessionLocked) return;
+        if (_isSuspended || _isPowerSuspended || _isSessionLocked)
+        {
+            return;
+        }
+
         try
         {
             if (ThrowInNetworkChangeForTesting)
+            {
                 throw new InvalidOperationException("Simulated network change error");
+            }
 
             Log.Debug("Network topology changed, refreshing NIC binding");
             _lastPreferredNic = UnsetPreferredNic;
@@ -2322,11 +2732,17 @@ public sealed class HardwareMonitor : IDisposable
 
     private void OnDevicePnPChanged()
     {
-        if (_isSuspended || _isPowerSuspended || _isSessionLocked) return;
+        if (_isSuspended || _isPowerSuspended || _isSessionLocked)
+        {
+            return;
+        }
+
         try
         {
             if (ThrowInDevicePnPForTesting)
+            {
                 throw new InvalidOperationException("Simulated device PnP error");
+            }
 
             Log.Debug("Device PnP event, refreshing disk cache");
             DiskQuery.RefreshDiskCache();
@@ -2341,7 +2757,11 @@ public sealed class HardwareMonitor : IDisposable
 
     private void OnSessionLockStateChanged(bool isLocked)
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _isSessionLocked = isLocked;
         _isSuspended = _isPowerSuspended || _isSessionLocked;
 
@@ -2375,7 +2795,11 @@ public sealed class HardwareMonitor : IDisposable
     /// <summary>Releases all managed and unmanaged resources.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
 
         _lifecycleManager.DisplayOrDriverChanged -= OnDisplayOrDriverChanged;
@@ -2390,7 +2814,7 @@ public sealed class HardwareMonitor : IDisposable
         _diskWrite?.Dispose();
         if (_perDiskCounters is not null)
         {
-            foreach (var (read, write) in _perDiskCounters)
+            foreach ((PerformanceCounter? read, PerformanceCounter? write) in _perDiskCounters)
             {
                 read?.Dispose();
                 write?.Dispose();
@@ -2410,7 +2834,11 @@ public sealed class HardwareMonitor : IDisposable
     // Helpers
     private static float ReadPdh(PerformanceCounter? ctr)
     {
-        if (ctr is null) return 0f;
+        if (ctr is null)
+        {
+            return 0f;
+        }
+
         try { return Math.Max(0f, ctr.NextValue()); }
         catch (Exception ex)
         {
@@ -2440,11 +2868,14 @@ public sealed class HardwareMonitor : IDisposable
 
     private void LogMetricErrorOnce(string category, string errorKey, string message)
     {
-        if (!ShouldLogTick(category, 1)) return;
+        if (!ShouldLogTick(category, 1))
+        {
+            return;
+        }
+
         if (_loggedMetricErrors.TryAdd(errorKey, 0))
         {
             Log.ErrorMetric(message);
         }
     }
 }
-

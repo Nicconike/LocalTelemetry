@@ -12,7 +12,7 @@ on:
             - "src/LocalTelemetry.Notifier/**"
             - "Directory.Build.props"
             - "global.json"
-            - "LocalTelemetry.sln"
+            - "LocalTelemetry.slnx"
 
 permissions:
     contents: read

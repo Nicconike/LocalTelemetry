@@ -32,7 +32,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [Fact]
     public void TaskbarOverlayManager_Show_WithPrimaryMode_SpawnsOnlyPrimary()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DisplayMode = "primary";
 
@@ -42,11 +42,11 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             new DisplayInfo { Id = "display_2", Index = 1, IsPrimary = false, TaskbarHwnd = new IntPtr(0x2002) }
         ];
 
-        var createdOverlays = new List<TaskbarOverlay>();
-        using var manager = new TaskbarOverlayManager(cfg);
+        List<TaskbarOverlay> createdOverlays = [];
+        using TaskbarOverlayManager manager = new(cfg);
         manager.OverlayFactory = (c, d) =>
         {
-            var overlay = new TaskbarOverlay(c, d);
+            TaskbarOverlay overlay = new(c, d);
             createdOverlays.Add(overlay);
             return overlay;
         };
@@ -62,7 +62,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [Fact]
     public void TaskbarOverlayManager_Show_WithAllMode_SpawnsAllAvailableTaskbars()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DisplayMode = "all";
 
@@ -73,11 +73,11 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             new DisplayInfo { Id = "display_3", Index = 2, IsPrimary = false, TaskbarHwnd = IntPtr.Zero }
         ];
 
-        var createdOverlays = new List<TaskbarOverlay>();
-        using var manager = new TaskbarOverlayManager(cfg);
+        List<TaskbarOverlay> createdOverlays = [];
+        using TaskbarOverlayManager manager = new(cfg);
         manager.OverlayFactory = (c, d) =>
         {
-            var overlay = new TaskbarOverlay(c, d);
+            TaskbarOverlay overlay = new(c, d);
             createdOverlays.Add(overlay);
             return overlay;
         };
@@ -92,7 +92,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [Fact]
     public void TaskbarOverlayManager_Show_WithCustomMode_SpawnsOnlySelected()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DisplayMode = "custom";
         cfg.Overlay.EnabledDisplays = ["display_2"];
@@ -103,11 +103,11 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             new DisplayInfo { Id = "display_2", Index = 1, IsPrimary = false, TaskbarHwnd = new IntPtr(0x2002) }
         ];
 
-        var createdOverlays = new List<TaskbarOverlay>();
-        using var manager = new TaskbarOverlayManager(cfg);
+        List<TaskbarOverlay> createdOverlays = [];
+        using TaskbarOverlayManager manager = new(cfg);
         manager.OverlayFactory = (c, d) =>
         {
-            var overlay = new TaskbarOverlay(c, d);
+            TaskbarOverlay overlay = new(c, d);
             createdOverlays.Add(overlay);
             return overlay;
         };
@@ -121,7 +121,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [Fact]
     public void TaskbarOverlayManager_UpdateSnapshot_BroadcastsToAllActiveOverlays()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DisplayMode = "all";
 
@@ -131,12 +131,12 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             new DisplayInfo { Id = "display_2", Index = 1, IsPrimary = false, TaskbarHwnd = new IntPtr(0x2002) }
         ];
 
-        var snap = new TelemetrySnapshot { CpuUsagePct = 42f };
-        using var manager = new TaskbarOverlayManager(cfg);
-        var createdOverlays = new List<TaskbarOverlay>();
+        TelemetrySnapshot snap = new() { CpuUsagePct = 42f };
+        using TaskbarOverlayManager manager = new(cfg);
+        List<TaskbarOverlay> createdOverlays = [];
         manager.OverlayFactory = (c, d) =>
         {
-            var overlay = new TaskbarOverlay(c, d);
+            TaskbarOverlay overlay = new(c, d);
             createdOverlays.Add(overlay);
             return overlay;
         };
@@ -144,9 +144,9 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         manager.Show();
         manager.UpdateSnapshot(snap);
 
-        foreach (var overlay in createdOverlays)
+        foreach (TaskbarOverlay overlay in createdOverlays)
         {
-            var snapField = typeof(TaskbarOverlay).GetField("_snap", BindingFlags.NonPublic | BindingFlags.Instance);
+            FieldInfo? snapField = typeof(TaskbarOverlay).GetField("_snap", BindingFlags.NonPublic | BindingFlags.Instance);
             snapField?.GetValue(overlay).Should().Be(snap);
         }
     }
@@ -154,7 +154,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [Fact]
     public void TaskbarOverlayManager_DoubleClick_ForwardedToManagerEvent()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DisplayMode = "primary";
 
@@ -163,7 +163,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             new DisplayInfo { Id = "primary", Index = 0, IsPrimary = true, TaskbarHwnd = new IntPtr(0x1001) }
         ];
 
-        using var manager = new TaskbarOverlayManager(cfg);
+        using TaskbarOverlayManager manager = new(cfg);
         TaskbarOverlay? created = null;
         manager.OverlayFactory = (c, d) =>
         {
@@ -185,7 +185,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [Fact]
     public void SettingsDtoMapping_MultiDisplayProperties_RoundTrips()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.DisplayMode = "custom";
         cfg.Overlay.EnabledDisplays = ["primary", "display_2"];
 
@@ -195,13 +195,13 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             new DisplayInfo { Id = "display_2", FriendlyName = "Secondary Display", IsPrimary = false, TaskbarHwnd = new IntPtr(0x2002) }
         ];
 
-        var dto = SettingsDtoMapping.ToDto(cfg);
+        SettingsDto dto = SettingsDtoMapping.ToDto(cfg);
         dto.Overlay.DisplayMode.Should().Be("custom");
         dto.Overlay.EnabledDisplays.Should().BeEquivalentTo("primary", "display_2");
         dto.Overlay.DetectedDisplays.Should().HaveCount(2);
         dto.Overlay.DetectedDisplays[0].Name.Should().Be("Primary Display");
 
-        var targetCfg = new AppSettings();
+        AppSettings targetCfg = new();
         SettingsDtoMapping.ApplyTo(targetCfg, dto);
         targetCfg.Overlay.DisplayMode.Should().Be("custom");
         targetCfg.Overlay.EnabledDisplays.Should().BeEquivalentTo("primary", "display_2");
@@ -210,7 +210,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [Fact]
     public void TaskbarOverlayManager_Show_WithSecondaryMode_SpawnsOnlySecondary()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DisplayMode = "secondary";
 
@@ -220,11 +220,11 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             new DisplayInfo { Id = "display_2", Index = 1, IsPrimary = false, TaskbarHwnd = new IntPtr(0x2002) }
         ];
 
-        var createdOverlays = new List<TaskbarOverlay>();
-        using var manager = new TaskbarOverlayManager(cfg);
+        List<TaskbarOverlay> createdOverlays = [];
+        using TaskbarOverlayManager manager = new(cfg);
         manager.OverlayFactory = (c, d) =>
         {
-            var overlay = new TaskbarOverlay(c, d);
+            TaskbarOverlay overlay = new(c, d);
             createdOverlays.Add(overlay);
             return overlay;
         };
@@ -239,7 +239,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [Fact]
     public void TaskbarOverlayManager_Show_WithSecondaryMode_SingleDisplayFallbackToPrimary()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DisplayMode = "secondary";
 
@@ -248,11 +248,11 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             new DisplayInfo { Id = "primary", Index = 0, IsPrimary = true, TaskbarHwnd = new IntPtr(0x1001) }
         ];
 
-        var createdOverlays = new List<TaskbarOverlay>();
-        using var manager = new TaskbarOverlayManager(cfg);
+        List<TaskbarOverlay> createdOverlays = [];
+        using TaskbarOverlayManager manager = new(cfg);
         manager.OverlayFactory = (c, d) =>
         {
-            var overlay = new TaskbarOverlay(c, d);
+            TaskbarOverlay overlay = new(c, d);
             createdOverlays.Add(overlay);
             return overlay;
         };
@@ -267,19 +267,21 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [WpfFact]
     public void TaskbarOverlayManager_Lifecycle_Sync_Timers_And_Constraints()
     {
-        var displays = new List<DisplayInfo>
-        {
+        List<DisplayInfo> displays =
+        [
             new() { Id = "primary", Index = 0, IsPrimary = true, FriendlyName = "Display 1", TaskbarHwnd = new IntPtr(0x1001) },
             new() { Id = "display_2", Index = 1, IsPrimary = false, FriendlyName = "Display 2", TaskbarHwnd = new IntPtr(0x2002) }
-        };
+        ];
         DisplayInfo.EnumerateDisplaysOverride = () => displays;
 
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DisplayMode = "all";
 
-        var manager = new TaskbarOverlayManager(cfg);
-        manager.OverlayFactory = (c, d) => new TaskbarOverlay(c, d);
+        TaskbarOverlayManager manager = new(cfg)
+        {
+            OverlayFactory = (c, d) => new TaskbarOverlay(c, d)
+        };
 
         // Before Show: properties return defaults
         manager.IsTaskbarSpaceConstrained.Should().BeFalse();
@@ -307,7 +309,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         manager.GetActiveOverlays().Should().HaveCount(1);
 
         // Forward constraint event via reflection
-        var onConstraint = typeof(TaskbarOverlayManager).GetMethod("OnPrimaryConstraintChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        MethodInfo? onConstraint = typeof(TaskbarOverlayManager).GetMethod("OnPrimaryConstraintChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         onConstraint!.Invoke(manager, [true, 180]);
         constraintFired.Should().BeTrue();
 
@@ -317,7 +319,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         manager.StopMouseHook();
         manager.RecoverTaskbars("TestRecovery");
 
-        var onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        MethodInfo? onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         onDisplayChanged!.Invoke(manager, [null, EventArgs.Empty]);
 
         // Dispose and verify no-op paths after disposal
@@ -330,12 +332,12 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [WpfFact]
     public void TaskbarOverlayManager_SystemEventsHook_Coverage()
     {
-        var cfg = new AppSettings();
-        var origSkipHook = TaskbarOverlayManager.SkipDisplaySettingsChangedHookForTesting;
+        AppSettings cfg = new();
+        bool origSkipHook = TaskbarOverlayManager.SkipDisplaySettingsChangedHookForTesting;
         try
         {
             TaskbarOverlayManager.SkipDisplaySettingsChangedHookForTesting = false;
-            var manager = new TaskbarOverlayManager(cfg);
+            TaskbarOverlayManager manager = new(cfg);
             manager.Should().NotBeNull();
             manager.Dispose();
         }
@@ -348,15 +350,15 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
     [WpfFact]
     public void TaskbarOverlayManager_OnDisplaySettingsChanged_ErrorHandling_Coverage()
     {
-        var cfg = new AppSettings();
-        using var manager = new TaskbarOverlayManager(cfg);
+        AppSettings cfg = new();
+        using TaskbarOverlayManager manager = new(cfg);
 
-        var origEnum = DisplayInfo.EnumerateDisplaysOverride;
+        Func<List<DisplayInfo>>? origEnum = DisplayInfo.EnumerateDisplaysOverride;
         try
         {
             DisplayInfo.EnumerateDisplaysOverride = () => throw new InvalidOperationException("Simulated display change sync error");
-            var onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-            var act = () => onDisplayChanged.Invoke(manager, [null, EventArgs.Empty]);
+            MethodInfo onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            Func<object?> act = () => onDisplayChanged.Invoke(manager, [null, EventArgs.Empty]);
             act.Should().NotThrow();
         }
         finally

@@ -83,6 +83,8 @@ describe('types.ts structure & compatibility', () => {
                 sustainedSecs: 3,
                 cooldownSecs: 30,
                 fireOncePerSession: false,
+                alertDiskTemp: false,
+                diskTempMaxC: 0
             },
             netUsage: { enabled: false },
             updates: { checkFrequency: 'weekly', includePrereleases: true },

@@ -21,7 +21,10 @@
                         return;
                     }
                 } catch (err) {
-                    console.debug("Failed parsing pristine settings during alert master toggle revert", err);
+                    console.debug(
+                        "Failed parsing pristine settings during alert master toggle revert",
+                        err,
+                    );
                 }
             }
             return;

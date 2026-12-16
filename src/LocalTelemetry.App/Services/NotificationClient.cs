@@ -36,7 +36,7 @@ public class NotificationClient : IDisposable
     /// <param name="cancellationToken">Cancellation token for the pipe operation.</param>
     public virtual async Task SendToastAsync(string title, string body, string? tag = null, CancellationToken cancellationToken = default)
     {
-        var msg = new NotificationMessage
+        NotificationMessage msg = new()
         {
             Action = "ShowToast",
             Title = title,
@@ -81,7 +81,7 @@ public class NotificationClient : IDisposable
         {
             for (int attempt = 0; attempt < maxRetries; attempt++)
             {
-                var result = await ExecuteAttemptAsync(msg, attempt, timeout, cancellationToken);
+                AttemptResult result = await ExecuteAttemptAsync(msg, attempt, timeout, cancellationToken);
                 if (result != AttemptResult.Retry)
                 {
                     return;
@@ -96,7 +96,7 @@ public class NotificationClient : IDisposable
 
     private async Task<AttemptResult> ExecuteAttemptAsync(NotificationMessage msg, int attempt, int timeout, CancellationToken cancellationToken)
     {
-        using var pipe = new NamedPipeClientStream(".", _pipeName, PipeDirection.Out, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        using NamedPipeClientStream pipe = new(".", _pipeName, PipeDirection.Out, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try
         {
             await pipe.ConnectAsync(timeout, cancellationToken);

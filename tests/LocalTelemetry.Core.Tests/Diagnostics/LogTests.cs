@@ -27,13 +27,13 @@ public sealed class LogTests : IDisposable
     public void Dispose()
     {
         Log.Shutdown();
-        try { if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        try { if (Directory.Exists(_tempDir)) { Directory.Delete(_tempDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
     }
 
     [Fact]
     public void ModuleName_ParsesCallerPathsCorrectly()
     {
-        var method = typeof(Log).GetMethod("ModuleName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(Log).GetMethod("ModuleName", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         method.Invoke(null, [null]).Should().Be("?");
@@ -133,7 +133,7 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void Log_Init_HandlesInvalidPathGracefully()
     {
-        var act = () => Log.Init("Z:\\InvalidPath\\sys.log", "Z:\\InvalidPath\\metric.log");
+        Action act = () => Log.Init("Z:\\InvalidPath\\sys.log", "Z:\\InvalidPath\\metric.log");
         act.Should().NotThrow();
 
         Log.Info("Message when sysWriter is null");
@@ -144,7 +144,7 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void SystemLog_RotatesWhenOversized()
     {
-        var maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
+        PropertyInfo? maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
         maxBytesProp.Should().NotBeNull();
 
         long original = (long)maxBytesProp.GetValue(null)!;
@@ -170,7 +170,7 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void SystemLog_LiveRollsWhenThresholdExceededDuringWrite()
     {
-        var maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
+        PropertyInfo? maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
         maxBytesProp.Should().NotBeNull();
         long original = (long)maxBytesProp.GetValue(null)!;
 
@@ -201,7 +201,7 @@ public sealed class LogTests : IDisposable
         string dedicatedMetricLog = Path.Combine(_tempDir, "metric_banner_" + Guid.NewGuid().ToString("N") + ".log");
         Log.Init(dedicatedSysLog, dedicatedMetricLog, enableMetrics: true);
 
-        Log.SessionStart("1.0.0-test", isAdmin: true, configPath: "test_config.json", mode: "Standard", osName: "Windows 11 Pro (build 26200)");
+        Log.SessionStart("1.0.0-test", isAdmin: true, mode: "Standard");
         Log.SessionEnd("Windows System Shutdown", TimeSpan.FromMinutes(5));
         // Simulate secondary invocation from OnExit
         Log.SessionEnd("Application Quit", TimeSpan.FromMinutes(5));
@@ -210,7 +210,7 @@ public sealed class LogTests : IDisposable
 
         string content = File.ReadAllText(dedicatedSysLog);
         // Verify starts on line 1 without leading blank line
-        content.StartsWith("--------------------------------------------------------------------------------").Should().BeTrue();
+        content.StartsWith("--------------------------------------------------------------------------------", StringComparison.Ordinal).Should().BeTrue();
         content.Should().Contain("LocalTelemetry v1.0.0-test Started");
         content.Should().Contain("Admin: Yes");
         content.Should().Contain("Mode: Standard");
@@ -222,7 +222,7 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void MidnightRollover_SwitchesDateAndEmitsBanner()
     {
-        var dateField = typeof(Log).GetField("_currentDate", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? dateField = typeof(Log).GetField("_currentDate", BindingFlags.NonPublic | BindingFlags.Static);
         dateField.Should().NotBeNull();
 
         // Simulate yesterday
@@ -232,7 +232,7 @@ public sealed class LogTests : IDisposable
         Log.Shutdown();
 
         string content = File.ReadAllText(_sysLogPath);
-        string todayStr = DateTime.Today.ToString("dd-MM-yyyy");
+        string todayStr = DateTime.Today.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
         content.Should().Contain($"--- {todayStr} ---");
         content.Should().Contain("Message after date change");
     }
@@ -281,7 +281,7 @@ public sealed class LogTests : IDisposable
         string dedicatedMetricLog = Path.Combine(_tempDir, "metric_osfallback_" + Guid.NewGuid().ToString("N") + ".log");
         Log.Init(dedicatedSysLog, dedicatedMetricLog, enableMetrics: false);
 
-        Log.SessionStart("1.2.3", isAdmin: false, configPath: "test.json", mode: "Floating", osName: null);
+        Log.SessionStart("1.2.3", isAdmin: false, mode: "Floating");
         Log.Shutdown();
 
         string content = File.ReadAllText(dedicatedSysLog);
@@ -330,14 +330,14 @@ public sealed class LogTests : IDisposable
 
         // Session 1
         Log.Init(dedicatedSysLog, dedicatedMetricLog, enableMetrics: false);
-        Log.SessionStart("1.0.0", isAdmin: true, configPath: "test.json", mode: "Standard");
+        Log.SessionStart("1.0.0", isAdmin: true, mode: "Standard");
         Log.Info("Session 1 running");
         Log.SessionEnd("Application Quit", TimeSpan.FromMinutes(10));
         Log.Shutdown();
 
         // Session 2 in the same log file
         Log.Init(dedicatedSysLog, dedicatedMetricLog, enableMetrics: false);
-        Log.SessionStart("1.0.0", isAdmin: true, configPath: "test.json", mode: "Standard");
+        Log.SessionStart("1.0.0", isAdmin: true, mode: "Standard");
         Log.Info("Session 2 running");
         Log.Shutdown();
 
@@ -374,7 +374,7 @@ public sealed class LogTests : IDisposable
         File.WriteAllText(archive3, "old archive 3 to be deleted");
         File.WriteAllText(dedicatedSysLog, new string('A', 200));
 
-        var maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
+        PropertyInfo? maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
         long original = (long)maxBytesProp!.GetValue(null)!;
 
         try
@@ -413,7 +413,7 @@ public sealed class LogTests : IDisposable
         Log.InfoMetric("Metric before rollover");
 
         // Simulate midnight date change
-        var dateField = typeof(Log).GetField("_currentDate", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? dateField = typeof(Log).GetField("_currentDate", BindingFlags.NonPublic | BindingFlags.Static);
         dateField!.SetValue(null, DateOnly.FromDateTime(DateTime.Today.AddDays(-1)));
 
         // Write after rollover
@@ -429,7 +429,7 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void ErrorProperties_CanBeSetAndQueried()
     {
-        var ex = new InvalidOperationException("Test error");
+        InvalidOperationException ex = new("Test error");
         Log.LastInitError = ex;
         Log.LastWriteError = ex;
         Log.LastRotationError = ex;
@@ -450,13 +450,13 @@ public sealed class LogTests : IDisposable
         File.WriteAllText(Path.Combine(_tempDir, "sys_rot_shift.2.log"), "archive_2");
         File.WriteAllText(Path.Combine(_tempDir, "sys_rot_shift.3.log"), "archive_3");
 
-        var maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
+        PropertyInfo? maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
         long original = (long)maxBytesProp!.GetValue(null)!;
         maxBytesProp.SetValue(null, 10L); // threshold = 10 bytes
 
         try
         {
-            var rotateMethod = typeof(Log).GetMethod("RotateSystemLog", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? rotateMethod = typeof(Log).GetMethod("RotateSystemLog", BindingFlags.NonPublic | BindingFlags.Static);
             rotateMethod!.Invoke(null, [logPath]);
 
             File.ReadAllText(Path.Combine(_tempDir, "sys_rot_shift.1.log")).Should().Be("current_log_content");
@@ -476,9 +476,8 @@ public sealed class LogTests : IDisposable
         string dedicatedMetricLog = Path.Combine(_tempDir, "metric_session_" + Guid.NewGuid().ToString("N") + ".log");
         Log.Init(dedicatedSysLog, dedicatedMetricLog, enableMetrics: true);
 
-        // 1. SessionStart with custom osName
-        Log.SessionStart("1.0.0", isAdmin: true, "C:\\test\\config.json", "Full", "Windows 11 Enterprise");
-        Log.SessionStart("1.0.0", isAdmin: false, "C:\\test\\config.json", "Overlay", null); // default osName
+        Log.SessionStart("1.0.0", isAdmin: true, "Full");
+        Log.SessionStart("1.0.0", isAdmin: false, "Overlay");
 
         // 2. SessionEnd with <1h and >=1h
         Log.SessionEnd("User Exit", TimeSpan.FromMinutes(35));
@@ -493,13 +492,13 @@ public sealed class LogTests : IDisposable
         Log.EnableMetrics(true);
 
         // 4. Live system log roll via CheckLiveSystemLogRoll
-        var maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
+        PropertyInfo? maxBytesProp = typeof(Log).GetProperty("MaxSystemLogBytes", BindingFlags.NonPublic | BindingFlags.Static);
         long original = (long)maxBytesProp!.GetValue(null)!;
         maxBytesProp.SetValue(null, 10L); // 10 bytes
 
         try
         {
-            var checkRoll = typeof(Log).GetMethod("CheckLiveSystemLogRoll", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? checkRoll = typeof(Log).GetMethod("CheckLiveSystemLogRoll", BindingFlags.NonPublic | BindingFlags.Static);
             checkRoll?.Invoke(null, null);
 
             // Write through public method to trigger live log roll
@@ -518,20 +517,20 @@ public sealed class LogTests : IDisposable
     public void Log_ErrorBranches_And_RotationEdgeCases()
     {
         // 1. DeleteArchiveIfExists with non-existent and un-deletable file
-        var delMethod = typeof(Log).GetMethod("DeleteArchiveIfExists", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? delMethod = typeof(Log).GetMethod("DeleteArchiveIfExists", BindingFlags.NonPublic | BindingFlags.Static);
         delMethod.Should().NotBeNull();
         delMethod.Invoke(null, [Path.Combine(_tempDir, "non_existent_file.log")]);
 
         string lockedFile = Path.Combine(_tempDir, "locked_to_delete.log");
         File.WriteAllText(lockedFile, "locked content");
-        using (var fs = new FileStream(lockedFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (FileStream fs = new(lockedFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             delMethod.Invoke(null, [lockedFile]);
             Log.LastRotationError.Should().NotBeNull();
         }
 
         // 2. ShiftArchiveIfExists with non-existent and locked target file
-        var shiftMethod = typeof(Log).GetMethod("ShiftArchiveIfExists", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? shiftMethod = typeof(Log).GetMethod("ShiftArchiveIfExists", BindingFlags.NonPublic | BindingFlags.Static);
         shiftMethod.Should().NotBeNull();
         shiftMethod.Invoke(null, [Path.Combine(_tempDir, "non_existent_source.log"), Path.Combine(_tempDir, "target.log")]);
 
@@ -539,27 +538,27 @@ public sealed class LogTests : IDisposable
         string destFile = Path.Combine(_tempDir, "shift_dst.log");
         File.WriteAllText(sourceFile, "src content");
         File.WriteAllText(destFile, "dst content");
-        using (var fs = new FileStream(destFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (FileStream fs = new(destFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             shiftMethod.Invoke(null, [sourceFile, destFile]);
             Log.LastRotationError.Should().NotBeNull();
         }
 
         // 3. RotateSystemLog exception handling
-        var rotateMethod = typeof(Log).GetMethod("RotateSystemLog", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? rotateMethod = typeof(Log).GetMethod("RotateSystemLog", BindingFlags.NonPublic | BindingFlags.Static);
         rotateMethod.Should().NotBeNull();
         rotateMethod.Invoke(null, ["invalid_path_with_illegal_char|<>:?.log"]);
         Log.LastRotationError.Should().NotBeNull();
 
         // 4. SessionStart / SessionEnd error handling when stream throws
-        var originalWriter = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
-        var throwStream = new ThrowOnWriteOnlyStream();
-        var throwWriter = new StreamWriter(throwStream) { AutoFlush = true };
+        object? originalWriter = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        ThrowOnWriteOnlyStream throwStream = new();
+        StreamWriter throwWriter = new(throwStream) { AutoFlush = true };
         try
         {
             typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, throwWriter);
 
-            Log.SessionStart("1.0.0", true, "config.json", "Test");
+            Log.SessionStart("1.0.0", true, "Test");
             Log.LastWriteError.Should().NotBeNull();
 
             typeof(Log).GetField("_sessionEnded", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, false);
@@ -589,7 +588,7 @@ public sealed class LogTests : IDisposable
             string archivePath = Path.Combine(_tempDir, "sys.1.log");
             File.Exists(archivePath).Should().BeTrue();
 
-            var currentDateField = typeof(Log).GetField("_currentDate", BindingFlags.NonPublic | BindingFlags.Static)!;
+            FieldInfo currentDateField = typeof(Log).GetField("_currentDate", BindingFlags.NonPublic | BindingFlags.Static)!;
             currentDateField.SetValue(null, DateOnly.FromDateTime(DateTime.Today.AddDays(-1)));
 
             Log.LastWriteError = null;
@@ -605,7 +604,7 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void Log_RotateSystemLog_Exception_Coverage()
     {
-        var rotateMethod = typeof(Log).GetMethod("RotateSystemLog", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? rotateMethod = typeof(Log).GetMethod("RotateSystemLog", BindingFlags.NonPublic | BindingFlags.Static);
         rotateMethod.Should().NotBeNull();
 
         // 2. Lock file exclusively with length >= MaxSystemLogBytes so File.Move throws IOException
@@ -617,12 +616,10 @@ public sealed class LogTests : IDisposable
             Directory.CreateDirectory(conflictDir);
             string fakeLog = Path.Combine(conflictDir, "app.log");
             File.WriteAllText(fakeLog, "content exceeding length");
-            using (var lockStream = File.Open(fakeLog, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-            {
-                Log.LastRotationError = null;
-                rotateMethod.Invoke(null, [fakeLog]);
-                Log.LastRotationError.Should().NotBeNull();
-            }
+            using FileStream lockStream = File.Open(fakeLog, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            Log.LastRotationError = null;
+            rotateMethod.Invoke(null, [fakeLog]);
+            Log.LastRotationError.Should().NotBeNull();
         }
         finally
         {
@@ -633,11 +630,11 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void Log_CloseWriters_Exception_Coverage()
     {
-        var origSys = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
-        var origMetric = typeof(Log).GetField("_metricWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        object? origSys = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        object? origMetric = typeof(Log).GetField("_metricWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
 
-        var throwStreamSys = new ThrowOnWriteOnlyStream { ShouldThrow = false, ThrowOnFlush = true };
-        var throwStreamMetric = new ThrowOnWriteOnlyStream { ShouldThrow = false, ThrowOnFlush = true };
+        ThrowOnWriteOnlyStream throwStreamSys = new() { ShouldThrow = false, ThrowOnFlush = true };
+        ThrowOnWriteOnlyStream throwStreamMetric = new() { ShouldThrow = false, ThrowOnFlush = true };
 
         try
         {
@@ -649,7 +646,7 @@ public sealed class LogTests : IDisposable
             Log.LastWriteError = null;
             Log.LastMetricError = null;
 
-            var closeMethod = typeof(Log).GetMethod("CloseWriters", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? closeMethod = typeof(Log).GetMethod("CloseWriters", BindingFlags.NonPublic | BindingFlags.Static);
             closeMethod!.Invoke(null, null);
 
             Log.LastWriteError.Should().NotBeNull();
@@ -665,9 +662,9 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void Log_Write_Exception_Coverage()
     {
-        var origSys = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
-        var throwStream = new ThrowOnWriteOnlyStream { ShouldThrow = true };
-        var throwWriter = new StreamWriter(throwStream) { AutoFlush = true };
+        object? origSys = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        ThrowOnWriteOnlyStream throwStream = new() { ShouldThrow = true };
+        StreamWriter throwWriter = new(throwStream) { AutoFlush = true };
 
         try
         {
@@ -690,13 +687,13 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void Log_CheckMidnightRollover_Exceptions_Coverage()
     {
-        var origSys = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
-        var origMetric = typeof(Log).GetField("_metricWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
-        var currentDateField = typeof(Log).GetField("_currentDate", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var origDate = currentDateField.GetValue(null);
+        object? origSys = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        object? origMetric = typeof(Log).GetField("_metricWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        FieldInfo currentDateField = typeof(Log).GetField("_currentDate", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? origDate = currentDateField.GetValue(null);
 
-        var throwStreamSys = new ThrowOnWriteOnlyStream { ShouldThrow = true };
-        var throwStreamMetric = new ThrowOnWriteOnlyStream { ShouldThrow = false, ThrowOnFlush = true };
+        ThrowOnWriteOnlyStream throwStreamSys = new() { ShouldThrow = true };
+        ThrowOnWriteOnlyStream throwStreamMetric = new() { ShouldThrow = false, ThrowOnFlush = true };
 
         try
         {
@@ -710,7 +707,7 @@ public sealed class LogTests : IDisposable
             Log.LastWriteError = null;
             Log.LastMetricError = null;
 
-            var rolloverMethod = typeof(Log).GetMethod("CheckMidnightRollover", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? rolloverMethod = typeof(Log).GetMethod("CheckMidnightRollover", BindingFlags.NonPublic | BindingFlags.Static);
             rolloverMethod!.Invoke(null, null);
 
             Log.LastWriteError.Should().NotBeNull();
@@ -727,16 +724,16 @@ public sealed class LogTests : IDisposable
     [Fact]
     public void Log_CheckLiveSystemLogRoll_Exceptions_Coverage()
     {
-        var origSys = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
-        var origPath = typeof(Log).GetField("_systemLogPath", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
-        var origMax = Log.MaxSystemLogBytes;
+        object? origSys = typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        object? origPath = typeof(Log).GetField("_systemLogPath", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null);
+        long origMax = Log.MaxSystemLogBytes;
 
-        var checkMethod = typeof(Log).GetMethod("CheckLiveSystemLogRoll", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? checkMethod = typeof(Log).GetMethod("CheckLiveSystemLogRoll", BindingFlags.NonPublic | BindingFlags.Static);
 
         try
         {
             // Case 1: BaseStream.Length throws
-            var throwStream = new ThrowOnWriteOnlyStream { ShouldThrow = false, ThrowOnLength = true };
+            ThrowOnWriteOnlyStream throwStream = new() { ShouldThrow = false, ThrowOnLength = true };
             typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!
                 .SetValue(null, new StreamWriter(throwStream));
             typeof(Log).GetField("_systemLogPath", BindingFlags.NonPublic | BindingFlags.Static)!
@@ -750,17 +747,15 @@ public sealed class LogTests : IDisposable
             Log.MaxSystemLogBytes = 1;
             string testFile = Path.Combine(_tempDir, "test_roll.log");
             File.WriteAllText(testFile, "initial content exceeding limit");
-            using (var fileStream = new FileStream(testFile, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
-            {
-                var writer = new StreamWriter(fileStream);
-                typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, writer);
-                typeof(Log).GetField("_systemLogPath", BindingFlags.NonPublic | BindingFlags.Static)!
-                    .SetValue(null, @"Z:\NonExistentDriveDirectory\sub\sys.log");
+            using FileStream fileStream = new(testFile, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+            StreamWriter writer = new(fileStream);
+            typeof(Log).GetField("_sysWriter", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, writer);
+            typeof(Log).GetField("_systemLogPath", BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, @"Z:\NonExistentDriveDirectory\sub\sys.log");
 
-                Log.LastInitError = null;
-                checkMethod.Invoke(null, null);
-                Log.LastInitError.Should().NotBeNull();
-            }
+            Log.LastInitError = null;
+            checkMethod.Invoke(null, null);
+            Log.LastInitError.Should().NotBeNull();
         }
         finally
         {
@@ -817,18 +812,39 @@ public sealed class LogTests : IDisposable
         public override long Position { get => 0; set => throw new NotSupportedException(); }
         public override void Flush()
         {
-            if (ThrowOnFlush) throw new IOException("Flush error");
+            if (ThrowOnFlush)
+            {
+                throw new IOException("Flush error");
+            }
         }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
         public override void Write(byte[] buffer, int offset, int count)
         {
-            if (ShouldThrow) throw new IOException("Simulated disk error");
+            if (ShouldThrow)
+            {
+                throw new IOException("Simulated disk error");
+            }
         }
         public override void Write(ReadOnlySpan<byte> buffer)
         {
-            if (ShouldThrow) throw new IOException("Simulated disk error");
+            if (ShouldThrow)
+            {
+                throw new IOException("Simulated disk error");
+            }
         }
     }
 }

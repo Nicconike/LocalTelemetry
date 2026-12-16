@@ -83,4 +83,3 @@ public sealed record DiskSnapshot
     /// <summary>Disk temperature in degrees Celsius, or null if unavailable.</summary>
     public int? TemperatureC { get; init; }
 }
-

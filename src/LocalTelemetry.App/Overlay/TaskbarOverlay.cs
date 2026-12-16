@@ -158,12 +158,14 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
         _dpi = GetDpi();
         InitializeThemePolling();
         UpdateKeyColor();
-        var sz = MeasureSize();
+        Size sz = MeasureSize();
         _overlayWidth = sz.Width;
         _overlayHeight = sz.Height;
 
         if (!SkipEmbedForTesting)
+        {
             _embedder.Embed(Handle, sz);
+        }
 
         StartWatchAndPositionTimers();
 
@@ -181,16 +183,21 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void TryReshowExistingWindow()
     {
-        if (Visible) return;
+        if (Visible)
+        {
+            return;
+        }
 
         Log.Debug("Re-showing existing taskbar overlay window");
         _dpi = GetDpi();
         _lastRenderedSnap = TelemetrySnapshot.Empty;
-        var resz = MeasureSize();
+        Size resz = MeasureSize();
         _overlayWidth = resz.Width;
         _overlayHeight = resz.Height;
         if (!SkipEmbedForTesting)
+        {
             _embedder.Embed(Handle, resz);
+        }
 
         if (!SkipEmbedForTesting && _embedder.State != OverlayDeploymentState.Active)
         {
@@ -206,14 +213,22 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     {
         Visible = true;
         if (!SkipShowWindowForTesting)
+        {
             NativeMethods.ShowWindow(Handle, NativeMethods.SW_SHOWNOACTIVATE);
+        }
+
         if (!SkipShowWindowForTesting)
+        {
             RefreshOverlay();
+        }
     }
 
     private void InitializeThemePolling()
     {
-        if (!_cfg.Overlay.FollowWindowsTheme) return;
+        if (!_cfg.Overlay.FollowWindowsTheme)
+        {
+            return;
+        }
 
         DetectSystemTheme();
         if (!SkipTimersForTesting && _themeTimer is null)
@@ -225,7 +240,10 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void StartWatchAndPositionTimers()
     {
-        if (SkipTimersForTesting || _watchTimer is not null) return;
+        if (SkipTimersForTesting || _watchTimer is not null)
+        {
+            return;
+        }
 
         _lastTrayHwnd = _embedder.GetTargetTrayWnd();
         _watchTimer = new System.Threading.Timer(_ => WatchTick(), null, 5_000, 5_000);
@@ -243,7 +261,11 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     /// <summary>Resumes background timers when workstation is active and unlocked.</summary>
     public void ResumeTimers()
     {
-        if (SkipTimersForTesting) return;
+        if (SkipTimersForTesting)
+        {
+            return;
+        }
+
         _watchTimer?.Change(5_000, 5_000);
         _posTimer?.Change(1_000, 1_000);
         _themeTimer?.Change(20_000, 20_000);
@@ -262,9 +284,14 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
         Visible = false;
         StopMouseHook();
         if (!SkipShowWindowForTesting)
+        {
             NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE);
+        }
+
         if (!SkipEmbedForTesting)
+        {
             _embedder.Detach(Handle);
+        }
     }
 
     /// <summary>
@@ -274,7 +301,11 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     /// <param name="snap">The latest telemetry snapshot.</param>
     public void UpdateSnapshot(TelemetrySnapshot snap)
     {
-        if (!_cfg.Overlay.Visible || _disposed || Handle == IntPtr.Zero) return;
+        if (!_cfg.Overlay.Visible || _disposed || Handle == IntPtr.Zero)
+        {
+            return;
+        }
+
         _snap = snap;
 
         _uiCtx.Post(_ =>
@@ -282,7 +313,9 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             try
             {
                 if (_disposed || Handle == IntPtr.Zero || !ValuesChanged(snap, _lastRenderedSnap))
+                {
                     return;
+                }
 
                 ApplyOverlayDimensions(MeasureSize());
 
@@ -352,7 +385,11 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     {
         _flash = true;
         _flashEnd = DateTime.UtcNow + duration;
-        if (Handle == IntPtr.Zero || _disposed) return;
+        if (Handle == IntPtr.Zero || _disposed)
+        {
+            return;
+        }
+
         _uiCtx.Post(_ =>
         {
             Invalidate();
@@ -398,20 +435,32 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     /// </summary>
     public void RefreshOverlay()
     {
-        if (Handle == IntPtr.Zero || _disposed || !Visible || !_cfg.Overlay.Visible) return;
+        if (Handle == IntPtr.Zero || _disposed || !Visible || !_cfg.Overlay.Visible)
+        {
+            return;
+        }
+
         if (!_refreshLogged) { _refreshLogged = true; Log.Debug("Refreshed overlay display"); }
         _uiCtx.Post(_ =>
         {
-            if (_disposed || Handle == IntPtr.Zero) return;
+            if (_disposed || Handle == IntPtr.Zero)
+            {
+                return;
+            }
+
             DetectSystemTheme();
             _cachedFont?.Dispose();
             _cachedFont = null;
             _fontCacheKey = string.Empty;
-            foreach (var b in _brushCache.Values) b.Dispose();
+            foreach (SolidBrush b in _brushCache.Values)
+            {
+                b.Dispose();
+            }
+
             _brushCache.Clear();
             UpdateKeyColor();
             _dpi = GetDpi();
-            var sz = MeasureSize();
+            Size sz = MeasureSize();
             _overlayWidth = sz.Width;
             _overlayHeight = sz.Height;
             _embedder.Reposition(Handle, sz);
@@ -472,7 +521,10 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             case NativeMethods.WM_LBUTTONDBLCLK:
                 _lastClickTime = DateTime.MinValue;
                 if (!string.IsNullOrEmpty(_cfg.Overlay.DoubleClickAction))
+                {
                     OnDoubleClick?.Invoke(_cfg.Overlay.DoubleClickAction);
+                }
+
                 return;
             case NativeMethods.WM_RBUTTONUP:
             case NativeMethods.WM_CONTEXTMENU:
@@ -492,7 +544,11 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             {
                 try
                 {
-                    if (_disposed || !Visible) return;
+                    if (_disposed || !Visible)
+                    {
+                        return;
+                    }
+
                     RecoverTaskbar("display configuration change");
                 }
                 finally
@@ -514,9 +570,12 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void HandleLButtonDown()
     {
-        var now = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
         uint doubleClickMaxMs = NativeMethods.GetDoubleClickTime();
-        if (doubleClickMaxMs == 0) doubleClickMaxMs = 500;
+        if (doubleClickMaxMs == 0)
+        {
+            doubleClickMaxMs = 500;
+        }
 
         if ((now - _lastClickTime).TotalMilliseconds <= doubleClickMaxMs)
         {
@@ -550,7 +609,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void ShowOverlayContextMenu()
     {
-        var pos = Cursor.Position;
+        Point pos = Cursor.Position;
         Log.Debug($"Right-click detected at screen coordinates ({pos.X}, {pos.Y})");
         if (ShowContextMenuAction is null)
         {
@@ -561,7 +620,10 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
         try
         {
             if (!SkipMouseHookForTesting)
+            {
                 StartMouseHook();
+            }
+
             ShowContextMenuAction.Invoke(pos);
         }
         catch (Exception ex)
@@ -573,13 +635,17 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void WmPaint()
     {
-        var ps = new NativeMethods.PaintStruct();
-        var hdc = NativeMethods.BeginPaint(Handle, ref ps);
-        if (hdc == IntPtr.Zero) return;
+        NativeMethods.PaintStruct ps = new();
+        nint hdc = NativeMethods.BeginPaint(Handle, ref ps);
+        if (hdc == IntPtr.Zero)
+        {
+            return;
+        }
+
         try
         {
-            using var g = Graphics.FromHdc(hdc);
-            using var buf = BufferedGraphicsManager.Current.Allocate(g, new Rectangle(0, 0, _overlayWidth, _overlayHeight));
+            using Graphics g = Graphics.FromHdc(hdc);
+            using BufferedGraphics buf = BufferedGraphicsManager.Current.Allocate(g, new Rectangle(0, 0, _overlayWidth, _overlayHeight));
             buf.Graphics.Clear(_keyColor);
             DrawContent(buf.Graphics);
             buf.Render(g);
@@ -591,7 +657,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     {
         _dpi = GetDpi();
         UpdateKeyColor();
-        var sz = MeasureSize();
+        Size sz = MeasureSize();
         _overlayWidth = sz.Width;
         _overlayHeight = sz.Height;
         _embedder.Reposition(Handle, sz);
@@ -603,15 +669,17 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(
                 @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var raw = key?.GetValue("SystemUsesLightTheme", 0);
+            object? raw = key?.GetValue("SystemUsesLightTheme", 0);
             bool isLight = raw is int val && val == 1;
             bool changed = isLight != _isLightTheme;
             _isLightTheme = isLight;
 
             if (changed)
+            {
                 Log.Debug($"System color theme detected as {(isLight ? "light" : "dark")}");
+            }
         }
         catch (Exception ex)
         {
@@ -621,19 +689,30 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void ThemeTick()
     {
-        if (SkipTimersForTesting) return;
+        if (SkipTimersForTesting)
+        {
+            return;
+        }
+
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(
                 @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-            var raw = key?.GetValue("SystemUsesLightTheme", 0);
+            object? raw = key?.GetValue("SystemUsesLightTheme", 0);
             bool isLight = raw is int val && val == 1;
-            if (isLight == _isLightTheme) return;
+            if (isLight == _isLightTheme)
+            {
+                return;
+            }
 
             Log.Info($"Windows color theme changed to {(isLight ? "light" : "dark")}; applying matching theme");
             _uiCtx.Post(_ =>
             {
-                if (_disposed) return;
+                if (_disposed)
+                {
+                    return;
+                }
+
                 RefreshOverlay();
             }, null);
         }
@@ -647,19 +726,11 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     {
         try
         {
-            string hex;
-            if (_cfg.Overlay.FollowWindowsTheme && _isLightTheme)
-            {
-                hex = "f0f0f0";
-            }
-            else
-            {
-                hex = _cfg.Overlay.BgColor?.TrimStart('#') ?? "1c1b19";
-            }
+            string hex = _cfg.Overlay.FollowWindowsTheme && _isLightTheme ? "f0f0f0" : _cfg.Overlay.BgColor?.TrimStart('#') ?? "1c1b19";
 
-            var r = Convert.ToInt32(hex[..2], 16);
-            var g = Convert.ToInt32(hex[2..4], 16);
-            var b = Convert.ToInt32(hex[4..6], 16);
+            int r = Convert.ToInt32(hex[..2], 16);
+            int g = Convert.ToInt32(hex[2..4], 16);
+            int b = Convert.ToInt32(hex[4..6], 16);
             _keyColor = Color.FromArgb(r, g, b);
         }
         catch (Exception ex)
@@ -669,7 +740,9 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
         }
         _embedder.KeyColor = _keyColor;
         if (Handle != IntPtr.Zero)
+        {
             _embedder.UpdateLayeredSettings(Handle);
+        }
     }
 
     private void DrawContent(Graphics g)
@@ -678,7 +751,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
         if (_flash && DateTime.UtcNow < _flashEnd)
         {
-            using var flashBrush = new SolidBrush(Color.FromArgb(60, 255, 80, 0));
+            using SolidBrush flashBrush = new(Color.FromArgb(60, 255, 80, 0));
             g.FillRectangle(flashBrush, 0, 0, _overlayWidth, _overlayHeight);
         }
         else
@@ -690,17 +763,21 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void DrawItems(Graphics g)
     {
-        var oc = _cfg.Overlay;
-        var mc = _cfg.Monitoring;
+        OverlayConfig oc = _cfg.Overlay;
+        MonitoringConfig mc = _cfg.Monitoring;
 
-        var font = BuildFont();
+        Font font = BuildFont();
         Color labelColor = _isLightTheme ? Color.Black : Color.White;
-        var drawFlags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+        TextFormatFlags drawFlags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
 
         int rowH = TextRenderer.MeasureText(g, "Ay↓g", font, Size.Empty, drawFlags).Height + 6;
         int colCount = oc.Columns.Count;
-        var cols = BuildColumns(g, font, drawFlags, oc, mc, colCount);
-        if (cols.Count == 0) return;
+        List<ColumnInfo> cols = BuildColumns(g, font, drawFlags, oc, mc, colCount);
+        if (cols.Count == 0)
+        {
+            return;
+        }
+
         bool hasRow2 = cols.Any(c => c.BotOn);
 
         int vPad = (int)(8 * _dpi + 0.5f);
@@ -725,17 +802,21 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
         }
 
         int x = gap;
-        foreach (var col in cols)
+        foreach (ColumnInfo col in cols)
         {
             int colW = col.FullW;
-            if (x + colW > _overlayWidth && x > gap) break;
+            if (x + colW > _overlayWidth && x > gap)
+            {
+                break;
+            }
+
             int colonEndX = x + col.LabelPartPx + col.ColonW;
 
             if (col.TopOn)
             {
                 TextRenderer.DrawText(g, col.TopLabel, font, new Rectangle(x, yTop, col.LabelPartPx, rowH), labelColor, drawFlags);
                 TextRenderer.DrawText(g, ":", font, new Rectangle(x + col.LabelPartPx, yTop, col.ColonW, rowH), labelColor, drawFlags);
-                var vb = MakeValueBrush(col.TopId, oc);
+                SolidBrush vb = MakeValueBrush(col.TopId, oc);
                 TextRenderer.DrawText(g, " " + col.TopVal, font, new Rectangle(colonEndX, yTop, col.TopValW, rowH), vb.Color, drawFlags);
             }
 
@@ -743,7 +824,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             {
                 TextRenderer.DrawText(g, col.BotLabel, font, new Rectangle(x, yBot, col.LabelPartPx, rowH), labelColor, drawFlags);
                 TextRenderer.DrawText(g, ":", font, new Rectangle(x + col.LabelPartPx, yBot, col.ColonW, rowH), labelColor, drawFlags);
-                var vb = MakeValueBrush(col.BotId, oc);
+                SolidBrush vb = MakeValueBrush(col.BotId, oc);
                 TextRenderer.DrawText(g, " " + col.BotVal, font, new Rectangle(colonEndX, yBot, col.BotValW, rowH), vb.Color, drawFlags);
             }
 
@@ -760,34 +841,46 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     private List<ColumnInfo> BuildColumns(Graphics g, Font font, TextFormatFlags flags,
         OverlayConfig oc, MonitoringConfig mc, int colCount)
     {
-        var cols = new List<ColumnInfo>();
-        var rawParts = CollectRawParts(oc, mc, colCount);
-        if (rawParts.Count == 0) return cols;
-
-        int[] maxLenPerCol = new int[colCount];
-        foreach (var rp in rawParts)
+        List<ColumnInfo> cols = [];
+        List<(int colIdx, bool isTop, string id, string rawPart)> rawParts = CollectRawParts(oc, mc, colCount);
+        if (rawParts.Count == 0)
         {
-            if (rp.rawPart.Length > maxLenPerCol[rp.colIdx])
-                maxLenPerCol[rp.colIdx] = rp.rawPart.Length;
+            return cols;
         }
 
-        var topEntryByCol = new (int colIdx, bool isTop, string id, string rawPart)[colCount];
-        var botEntryByCol = new (int colIdx, bool isTop, string id, string rawPart)[colCount];
-        foreach (var rp in rawParts)
+        int[] maxLenPerCol = new int[colCount];
+        foreach ((int colIdx, _, _, string rawPart) in rawParts)
+        {
+            if (rawPart.Length > maxLenPerCol[colIdx])
+            {
+                maxLenPerCol[colIdx] = rawPart.Length;
+            }
+        }
+
+        (int colIdx, bool isTop, string id, string rawPart)[] topEntryByCol = new (int colIdx, bool isTop, string id, string rawPart)[colCount];
+        (int colIdx, bool isTop, string id, string rawPart)[] botEntryByCol = new (int colIdx, bool isTop, string id, string rawPart)[colCount];
+        foreach ((int colIdx, bool isTop, string id, string rawPart) rp in rawParts)
         {
             if (rp.isTop)
+            {
                 topEntryByCol[rp.colIdx] = rp;
+            }
             else
+            {
                 botEntryByCol[rp.colIdx] = rp;
+            }
         }
 
         int colonW = TextRenderer.MeasureText(g, ":", font, Size.Empty, flags).Width;
-        var ctx = new RenderMeasureContext(g, font, flags, mc, colonW);
+        RenderMeasureContext ctx = new(g, font, flags, mc, colonW);
         for (int i = 0; i < colCount; i++)
         {
-            var topEntry = topEntryByCol[i];
-            var botEntry = botEntryByCol[i];
-            if (topEntry.rawPart == null && botEntry.rawPart == null) continue;
+            (int colIdx, bool isTop, string id, string rawPart) topEntry = topEntryByCol[i];
+            (int colIdx, bool isTop, string id, string rawPart) botEntry = botEntryByCol[i];
+            if (topEntry.rawPart == null && botEntry.rawPart == null)
+            {
+                continue;
+            }
 
             cols.Add(BuildSingleColumn(ctx, topEntry, botEntry, maxLenPerCol[i]));
         }
@@ -798,25 +891,24 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private bool CheckMetricAvailable(string id)
     {
-        if (_snap != TelemetrySnapshot.Empty)
-        {
-            return IsMetricAvailable(id, _snap);
-        }
-
-        return id is not (Metrics.BatteryPct or Metrics.BatteryRate) || SystemInfo.HasBattery();
+        return _snap != TelemetrySnapshot.Empty
+            ? IsMetricAvailable(id, _snap)
+            : id is not (Metrics.BatteryPct or Metrics.BatteryRate) || SystemInfo.HasBattery();
     }
 
-    private bool IsEligible(string id, MonitoringConfig mc) =>
-        !string.IsNullOrEmpty(id) && IsMetricEnabled(id, mc) && CheckMetricAvailable(id);
+    private bool IsEligible(string id, MonitoringConfig mc)
+    {
+        return !string.IsNullOrEmpty(id) && IsMetricEnabled(id, mc) && CheckMetricAvailable(id);
+    }
 
     private List<(int colIdx, bool isTop, string id, string rawPart)> CollectRawParts(
         OverlayConfig oc, MonitoringConfig mc, int colCount)
     {
-        var rawParts = new List<(int colIdx, bool isTop, string id, string rawPart)>();
+        List<(int colIdx, bool isTop, string id, string rawPart)> rawParts = [];
 
         for (int i = 0; i < colCount; i++)
         {
-            var col = oc.Columns[i];
+            List<string> col = oc.Columns[i];
             string topId = col.Count > 0 ? col[0] : "";
             string botId = col.Count > 1 ? col[1] : "";
 
@@ -836,7 +928,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private string ResolveMetricLabel(string metricId)
     {
-        Metrics.AllMetricsById.TryGetValue(metricId, out var desc);
+        Metrics.AllMetricsById.TryGetValue(metricId, out MetricDescriptor? desc);
         return desc is not null && desc.Group == "disk"
             ? GetDiskLabel(metricId)
             : desc?.ShortLabel ?? "???";
@@ -886,7 +978,10 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     private string GetDiskLabel(string id)
     {
         int last = id.LastIndexOf('_');
-        if (last <= 5) return _snap.PrimaryDiskType;
+        if (last <= 5)
+        {
+            return _snap.PrimaryDiskType;
+        }
 
         string diskId = id[5..last];
         string aspect = id[(last + 1)..];
@@ -896,13 +991,13 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             "temp" => "T",
             _ => "W",
         };
-        int idx = diskId.StartsWith("disk") && int.TryParse(diskId[4..], out int di) ? di : -1;
+        int idx = diskId.StartsWith("disk", StringComparison.Ordinal) && int.TryParse(diskId[4..], out int di) ? di : -1;
 
         if (idx >= 0 && idx < _snap.Disks.Count && !string.IsNullOrEmpty(_snap.Disks[idx].BusType))
         {
             string baseLabel = GetDiskBaseLabel(_snap.Disks[idx].BusType);
-            var (sameTypeCount, typePos) = CountDisksOfSameType(baseLabel, idx);
-            string num = sameTypeCount > 1 ? typePos.ToString() : "";
+            (int sameTypeCount, int typePos) = CountDisksOfSameType(baseLabel, idx);
+            string num = sameTypeCount > 1 ? typePos.ToString(System.Globalization.CultureInfo.InvariantCulture) : "";
             return $"{baseLabel}{num}{suffix}";
         }
 
@@ -911,10 +1006,13 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private static string GetDiskBaseLabel(string rawType)
     {
-        if (rawType.Contains("NVMe", StringComparison.OrdinalIgnoreCase)) return "NVMe";
-        if (rawType.Contains("HDD", StringComparison.OrdinalIgnoreCase)) return "HDD";
-        if (rawType.Contains("SATA", StringComparison.OrdinalIgnoreCase)) return "SATA";
-        return rawType;
+        return rawType switch
+        {
+            _ when rawType.Contains("NVMe", StringComparison.OrdinalIgnoreCase) => "NVMe",
+            _ when rawType.Contains("HDD", StringComparison.OrdinalIgnoreCase) => "HDD",
+            _ when rawType.Contains("SATA", StringComparison.OrdinalIgnoreCase) => "SATA",
+            _ => rawType,
+        };
     }
 
     private (int sameTypeCount, int typePos) CountDisksOfSameType(string baseLabel, int targetIdx)
@@ -927,28 +1025,37 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             if (otherBase.Equals(baseLabel, StringComparison.OrdinalIgnoreCase))
             {
                 sameTypeCount++;
-                if (di <= targetIdx) typePos++;
+                if (di <= targetIdx)
+                {
+                    typePos++;
+                }
             }
         }
         return (sameTypeCount, typePos);
     }
 
-    private static bool IsMetricEnabled(string id, MonitoringConfig mc) => id switch
+    private static bool IsMetricEnabled(string id, MonitoringConfig mc)
     {
-        Metrics.CpuPct or Metrics.CpuFreq or Metrics.CpuPower or Metrics.CpuTemp => mc.EnableCpu,
-        Metrics.RamPct or Metrics.RamUsed => mc.EnableRam,
-        Metrics.GpuPct or Metrics.GpuTemp or Metrics.GpuVram or Metrics.GpuFreq or Metrics.GpuPower => mc.EnableGpu,
-        Metrics.NetDown or Metrics.NetUp or Metrics.NetTotal => mc.EnableNet,
-        Metrics.BatteryPct or Metrics.BatteryRate => mc.EnableBattery,
-        string s when s.StartsWith("disk_") => mc.EnableDisk,
-        _ => true,
-    };
+        return id switch
+        {
+            Metrics.CpuPct or Metrics.CpuFreq or Metrics.CpuPower or Metrics.CpuTemp => mc.EnableCpu,
+            Metrics.RamPct or Metrics.RamUsed => mc.EnableRam,
+            Metrics.GpuPct or Metrics.GpuTemp or Metrics.GpuVram or Metrics.GpuFreq or Metrics.GpuPower => mc.EnableGpu,
+            Metrics.NetDown or Metrics.NetUp or Metrics.NetTotal => mc.EnableNet,
+            Metrics.BatteryPct or Metrics.BatteryRate => mc.EnableBattery,
+            string s when s.StartsWith("disk_", StringComparison.Ordinal) => mc.EnableDisk,
+            _ => true,
+        };
+    }
 
-    private static bool IsMetricAvailable(string id, TelemetrySnapshot snap) => id switch
+    private static bool IsMetricAvailable(string id, TelemetrySnapshot snap)
     {
-        Metrics.BatteryPct or Metrics.BatteryRate => snap.BatteryPct > 0,
-        _ => true,
-    };
+        return id switch
+        {
+            Metrics.BatteryPct or Metrics.BatteryRate => snap.BatteryPct > 0,
+            _ => true,
+        };
+    }
 
     private static Color AdjustForTheme(Color c, bool isLightTheme)
     {
@@ -990,42 +1097,43 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
         if (isAlert)
         {
-            var alertColor = AdjustForTheme(Color.FromArgb(255, 68, 68), _isLightTheme);
+            Color alertColor = AdjustForTheme(Color.FromArgb(255, 68, 68), _isLightTheme);
             int alertArgb = alertColor.ToArgb();
-            if (_brushCache.TryGetValue(alertArgb, out var cachedAlert))
+            if (_brushCache.TryGetValue(alertArgb, out SolidBrush? cachedAlert))
+            {
                 return cachedAlert;
-            var alertBrush = new SolidBrush(alertColor);
+            }
+
+            SolidBrush alertBrush = new(alertColor);
             _brushCache[alertArgb] = alertBrush;
             return alertBrush;
         }
 
-        string hex;
-        if (oc.MetricColors.TryGetValue(id, out var userColor) && !string.IsNullOrEmpty(userColor))
-        {
-            hex = userColor;
-        }
-        else if (oc.DefaultMetricColors.TryGetValue(id, out var defColor) && !string.IsNullOrEmpty(defColor))
-        {
-            hex = defColor;
-        }
-        else
-        {
-            hex = oc.ValueColor;
-        }
-        var c = AdjustForTheme(WindowHelpers.ParseHex(hex, Color.White), _isLightTheme);
+        string hex = NonEmptyOrNull(oc.MetricColors.GetValueOrDefault(id))
+            ?? NonEmptyOrNull(oc.DefaultMetricColors.GetValueOrDefault(id))
+            ?? oc.ValueColor;
+        Color c = AdjustForTheme(WindowHelpers.ParseHex(hex, Color.White), _isLightTheme);
         int argb = c.ToArgb();
-        if (_brushCache.TryGetValue(argb, out var cached))
+        if (_brushCache.TryGetValue(argb, out SolidBrush? cached))
+        {
             return cached;
-        var brush = new SolidBrush(c);
+        }
+
+        SolidBrush brush = new(c);
         _brushCache[argb] = brush;
         return brush;
+    }
+
+    private static string? NonEmptyOrNull(string? value)
+    {
+        return string.IsNullOrEmpty(value) ? null : value;
     }
 
     private Size MeasureSize()
     {
         _autoScaleFactor = 1.0f;
         _spacingScaleFactor = 1.0f;
-        var unconstrained = MeasureSizeInternal();
+        Size unconstrained = MeasureSizeInternal();
         _embedder.NaturalOverlayWidth = unconstrained.Width;
         int available = _embedder.CalculateAvailableSlotWidth();
         if (available <= 0)
@@ -1044,7 +1152,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
         {
             // Stage 1: Compress inter-chip spacing first to preserve full font legibility
             _spacingScaleFactor = 0.5f;
-            var compressed = MeasureSizeInternal();
+            Size compressed = MeasureSizeInternal();
             if (compressed.Width <= available)
             {
                 return new Size(compressed.Width, compressed.Height);
@@ -1053,7 +1161,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             // Stage 2: Calculate the exact continuous scale percentage required to fit the slot
             float ratio = (float)available / compressed.Width;
             _autoScaleFactor = Math.Clamp(ratio, 0.60f, 1.0f);
-            var scaled = MeasureSizeInternal();
+            Size scaled = MeasureSizeInternal();
             if (scaled.Width > available && _autoScaleFactor > 0.60f)
             {
                 float secondRatio = (float)available / scaled.Width;
@@ -1067,21 +1175,23 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private Size MeasureSizeInternal()
     {
-        var oc = _cfg.Overlay;
-        var mc = _cfg.Monitoring;
+        OverlayConfig oc = _cfg.Overlay;
+        MonitoringConfig mc = _cfg.Monitoring;
 
-        using var bmp = new Bitmap(1, 1);
-        using var g = Graphics.FromImage(bmp);
-        var font = BuildFont();
+        using Bitmap bmp = new(1, 1);
+        using Graphics g = Graphics.FromImage(bmp);
+        Font font = BuildFont();
 
         int colCount = oc.Columns.Count;
-        var flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-        var cols = BuildColumns(g, font, flags, oc, mc, colCount);
+        TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+        List<ColumnInfo> cols = BuildColumns(g, font, flags, oc, mc, colCount);
         bool hasRow2 = cols.Any(c => c.BotOn);
         int gap = Math.Max((int)(ItemSpace * _dpi * _autoScaleFactor * _spacingScaleFactor + 0.5f), 2);
         int w = gap;
-        foreach (var col in cols)
+        foreach (ColumnInfo col in cols)
+        {
             w += col.FullW + gap;
+        }
 
         // Height = measured row height + vertical padding
         int rowH = TextRenderer.MeasureText(g, "Ay↓g", font, Size.Empty, flags).Height + 2;
@@ -1095,13 +1205,16 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private Font BuildFont()
     {
-        var oc = _cfg.Overlay;
+        OverlayConfig oc = _cfg.Overlay;
         float physPx = oc.FontSizePx * _dpi * (oc.ScalePct / 100f) * _autoScaleFactor;
         string key = $"Calibri|{physPx:F1}|{oc.FontBold}";
         if (key == _fontCacheKey && _cachedFont is not null)
+        {
             return _cachedFont;
+        }
+
         _cachedFont?.Dispose();
-        var style = oc.FontBold ? FontStyle.Bold : FontStyle.Regular;
+        FontStyle style = oc.FontBold ? FontStyle.Bold : FontStyle.Regular;
         _cachedFont = new Font("Calibri", physPx, style, GraphicsUnit.Pixel);
         _fontCacheKey = key;
         return _cachedFont;
@@ -1109,34 +1222,57 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void Invalidate()
     {
-        if (Handle == IntPtr.Zero) return;
+        if (Handle == IntPtr.Zero)
+        {
+            return;
+        }
+
         NativeMethods.InvalidateRect(Handle, IntPtr.Zero, false);
         NativeMethods.UpdateWindow(Handle);
     }
 
     private float GetDpi()
     {
-        if (Handle == IntPtr.Zero) return 1f;
-        var dpi = NativeMethods.GetDpiForWindow(Handle);
+        if (Handle == IntPtr.Zero)
+        {
+            return 1f;
+        }
+
+        uint dpi = NativeMethods.GetDpiForWindow(Handle);
         return dpi > 0 ? dpi / 96f : 1f;
     }
 
     private void PosTick()
     {
-        if (SkipTimersForTesting) return;
-        if (_disposed || Handle == IntPtr.Zero || !Visible || _isDisplayChangePending) return;
-        if (!_embedder.IsEmbedded || _embedder.State == OverlayDeploymentState.Failed) return;
+        if (SkipTimersForTesting)
+        {
+            return;
+        }
+
+        if (_disposed || Handle == IntPtr.Zero || !Visible || _isDisplayChangePending)
+        {
+            return;
+        }
+
+        if (!_embedder.IsEmbedded || _embedder.State == OverlayDeploymentState.Failed)
+        {
+            return;
+        }
 
         _uiCtx.Post(_ =>
         {
-            if (_disposed || Handle == IntPtr.Zero) return;
+            if (_disposed || Handle == IntPtr.Zero)
+            {
+                return;
+            }
+
             float dpi = GetDpi();
             if (MathF.Abs(dpi - _dpi) > 0.001f)
             {
                 HandleDpiChanged();
                 return;
             }
-            var sz = MeasureSize();
+            Size sz = MeasureSize();
             if (sz.Width != _overlayWidth || sz.Height != _overlayHeight)
             {
                 _overlayWidth = sz.Width;
@@ -1166,7 +1302,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             }
         }
 
-        var cp = new CreateParams
+        CreateParams cp = new()
         {
             Caption = "LocalTelemetry_Overlay",
             ClassStyle = NativeMethods.CS_DBLCLKS,
@@ -1191,14 +1327,17 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     /// <param name="reason">Diagnostic reason for the recovery attempt.</param>
     public void RecoverTaskbar(string reason)
     {
-        if (_disposed || !_cfg.Overlay.Visible) return;
+        if (_disposed || !_cfg.Overlay.Visible)
+        {
+            return;
+        }
 
         Log.Debug($"Re-embedding taskbar overlay due to {reason}");
         try
         {
             EnsureWindowCreated();
 
-            var sz = MeasureSize();
+            Size sz = MeasureSize();
             _overlayWidth = sz.Width;
             _overlayHeight = sz.Height;
             if (!SkipEmbedForTesting && Handle != IntPtr.Zero)
@@ -1218,22 +1357,40 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void WatchTick()
     {
-        if (SkipTimersForTesting) return;
-        if (!_cfg.Overlay.Visible || _disposed) return;
+        if (SkipTimersForTesting)
+        {
+            return;
+        }
 
-        var current = _embedder.GetTargetTrayWnd();
-        if (current == IntPtr.Zero) return;
+        if (!_cfg.Overlay.Visible || _disposed)
+        {
+            return;
+        }
+
+        nint current = _embedder.GetTargetTrayWnd();
+        if (current == IntPtr.Zero)
+        {
+            return;
+        }
 
         bool trayChanged = current != _lastTrayHwnd;
         bool windowDead = Handle == IntPtr.Zero || !NativeMethods.IsWindow(Handle);
         bool embedderRecovering = _embedder.State is OverlayDeploymentState.Recovering;
 
-        if (!trayChanged && !windowDead && !embedderRecovering) return;
+        if (!trayChanged && !windowDead && !embedderRecovering)
+        {
+            return;
+        }
+
         _lastTrayHwnd = current;
 
         _uiCtx.Post(_ =>
         {
-            if (_disposed) return;
+            if (_disposed)
+            {
+                return;
+            }
+
             string reason = "taskbar window recovery";
             if (trayChanged)
             {
@@ -1250,9 +1407,9 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     private void StopTimers()
     {
-        using var w = _watchTimer;
-        using var p = _posTimer;
-        using var t = _themeTimer;
+        using System.Threading.Timer? w = _watchTimer;
+        using System.Threading.Timer? p = _posTimer;
+        using System.Threading.Timer? t = _themeTimer;
         _watchTimer = null;
         _posTimer = null;
         _themeTimer = null;
@@ -1263,26 +1420,41 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
         Visible = false;
         StopMouseHook();
         StopTimers();
         _cachedFont?.Dispose();
-        foreach (var b in _brushCache.Values) b.Dispose();
+        foreach (SolidBrush b in _brushCache.Values)
+        {
+            b.Dispose();
+        }
+
         _brushCache.Clear();
 
         if (Handle != IntPtr.Zero)
         {
             if (!SkipEmbedForTesting)
+            {
                 _embedder.Detach(Handle);
+            }
+
             DestroyHandle();
         }
     }
 
     private void StartMouseHook()
     {
-        if (SkipMouseHookForTesting || _mouseHook != IntPtr.Zero || _mouseHookDelegate is not null) return;
+        if (SkipMouseHookForTesting || _mouseHook != IntPtr.Zero || _mouseHookDelegate is not null)
+        {
+            return;
+        }
+
         try
         {
             _mouseHookDelegate = MouseHookCallback;
@@ -1332,8 +1504,12 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
     internal Rectangle GetScreenBounds()
     {
-        if (Handle == IntPtr.Zero || _overlayWidth <= 0 || _overlayHeight <= 0) return Rectangle.Empty;
-        var pt = new NativeMethods.Point { X = 0, Y = 0 };
+        if (Handle == IntPtr.Zero || _overlayWidth <= 0 || _overlayHeight <= 0)
+        {
+            return Rectangle.Empty;
+        }
+
+        NativeMethods.Point pt = new() { X = 0, Y = 0 };
         NativeMethods.ClientToScreen(Handle, ref pt);
         return new Rectangle(pt.X, pt.Y, _overlayWidth, _overlayHeight);
     }
@@ -1354,7 +1530,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
                 return NativeMethods.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
             }
 
-            if (TryHandleOverlayClick(msg, lParam, out var handledResult))
+            if (TryHandleOverlayClick(msg, lParam, out nint handledResult))
             {
                 return handledResult;
             }
@@ -1369,7 +1545,7 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
 
         if (isButtonDown && IsContextMenuOpen?.Invoke() == true)
         {
-            var hookStruct = Marshal.PtrToStructure<NativeMethods.MsllHookStruct>(lParam);
+            NativeMethods.MsllHookStruct hookStruct = Marshal.PtrToStructure<NativeMethods.MsllHookStruct>(lParam);
             if (IsPointInsideContextMenu is not null)
             {
                 if (!IsPointInsideContextMenu(hookStruct.pt))
@@ -1380,8 +1556,8 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             }
             else
             {
-                var clickPt = new Point(hookStruct.pt.X, hookStruct.pt.Y);
-                var bounds = GetContextMenuBounds?.Invoke() ?? Rectangle.Empty;
+                Point clickPt = new(hookStruct.pt.X, hookStruct.pt.Y);
+                Rectangle bounds = GetContextMenuBounds?.Invoke() ?? Rectangle.Empty;
                 if (!bounds.Contains(clickPt))
                 {
                     CloseContextMenuAction?.Invoke();
@@ -1404,18 +1580,15 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             return false;
         }
 
-        var hookStruct = Marshal.PtrToStructure<NativeMethods.MsllHookStruct>(lParam);
-        var pt = new Point(hookStruct.pt.X, hookStruct.pt.Y);
-        if (!GetScreenBounds().Contains(pt))
-        {
-            return false;
-        }
-
-        return HandleOverlayMouseMessage(msg, out handledResult);
+        NativeMethods.MsllHookStruct hookStruct = Marshal.PtrToStructure<NativeMethods.MsllHookStruct>(lParam);
+        Point pt = new(hookStruct.pt.X, hookStruct.pt.Y);
+        return GetScreenBounds().Contains(pt) && HandleOverlayMouseMessage(msg, out handledResult);
     }
 
-    private static bool IsTargetOrDescendant(IntPtr hwnd, IntPtr target) =>
-        target != IntPtr.Zero && (hwnd == target || NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT) == target);
+    private static bool IsTargetOrDescendant(IntPtr hwnd, IntPtr target)
+    {
+        return target != IntPtr.Zero && (hwnd == target || NativeMethods.GetAncestor(hwnd, NativeMethods.GA_ROOT) == target);
+    }
 
     internal bool IsOverlayOrTaskbarAtPoint(NativeMethods.Point pt)
     {
@@ -1425,13 +1598,25 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
         }
 
         if (Handle == IntPtr.Zero || !NativeMethods.IsWindow(Handle) || !NativeMethods.IsWindowVisible(Handle))
+        {
             return false;
+        }
 
         IntPtr hwndAtPt = NativeMethods.WindowFromPoint(pt);
-        if (hwndAtPt == IntPtr.Zero) return false;
-        if (hwndAtPt == Handle) return true;
+        if (hwndAtPt == IntPtr.Zero)
+        {
+            return false;
+        }
 
-        if (IsTargetOrDescendant(hwndAtPt, _embedder.ParentHwnd)) return true;
+        if (hwndAtPt == Handle)
+        {
+            return true;
+        }
+
+        if (IsTargetOrDescendant(hwndAtPt, _embedder.ParentHwnd))
+        {
+            return true;
+        }
 
         IntPtr tray = _lastTrayHwnd != IntPtr.Zero ? _lastTrayHwnd : TaskbarEmbedder.FindExplorerTrayWnd();
         return IsTargetOrDescendant(hwndAtPt, tray);
@@ -1466,7 +1651,9 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
             _uiCtx.Post(_ =>
             {
                 if (!string.IsNullOrEmpty(_cfg.Overlay.DoubleClickAction))
+                {
                     OnDoubleClick?.Invoke(_cfg.Overlay.DoubleClickAction);
+                }
             }, null);
             result = (IntPtr)1;
             return true;

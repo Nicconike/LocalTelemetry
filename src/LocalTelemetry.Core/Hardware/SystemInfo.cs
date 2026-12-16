@@ -64,11 +64,17 @@ public static class SystemInfo
         try
         {
             if (ThrowInQueryWmiForTesting)
+            {
                 throw new ManagementException("Simulated WMI failure");
+            }
+
             if (ThrowInQueryWmiGenericExceptionForTesting)
+            {
                 throw new InvalidOperationException("Simulated generic WMI failure");
-            using var searcher = new ManagementObjectSearcher(query);
-            using var results = searcher.Get();
+            }
+
+            using ManagementObjectSearcher searcher = new(query);
+            using ManagementObjectCollection results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
                 using (mo)
@@ -77,7 +83,10 @@ public static class SystemInfo
                     if (val is not null)
                     {
                         string s = val.ToString()?.Trim() ?? "";
-                        if (s.Length > 0) return s;
+                        if (s.Length > 0)
+                        {
+                            return s;
+                        }
                     }
                 }
             }
@@ -92,11 +101,17 @@ public static class SystemInfo
         try
         {
             if (ThrowInQueryWmiForTesting)
+            {
                 throw new ManagementException("Simulated WMI int failure");
+            }
+
             if (ThrowInQueryWmiGenericExceptionForTesting)
+            {
                 throw new InvalidOperationException("Simulated generic WMI int failure");
-            using var searcher = new ManagementObjectSearcher(query);
-            using var results = searcher.Get();
+            }
+
+            using ManagementObjectSearcher searcher = new(query);
+            using ManagementObjectCollection results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
                 using (mo)
@@ -105,7 +120,10 @@ public static class SystemInfo
                     if (val is not null)
                     {
                         string s = val.ToString()?.Trim() ?? "";
-                        if (s.Length > 0 && int.TryParse(s, out int n)) return n;
+                        if (s.Length > 0 && int.TryParse(s, out int n))
+                        {
+                            return n;
+                        }
                     }
                 }
             }
@@ -124,51 +142,66 @@ public static class SystemInfo
     /// <returns>Socket name such as <c>LGA 1700</c> or <c>AM5</c> or empty if unknown.</returns>
     public static string GetCpuSocket()
     {
-        if (_cpuSocketCache is not null) return _cpuSocketCache;
+        if (_cpuSocketCache is not null)
+        {
+            return _cpuSocketCache;
+        }
 
         if (FallbackCpuSocketForTesting)
         {
             string derivedFall = DeriveSocketFromCpuName();
             if (derivedFall.Length > 0)
+            {
                 return _cpuSocketCache = derivedFall;
+            }
 
             string cpuidFall = CpuIdSocketLookup();
-            if (cpuidFall.Length > 0) return _cpuSocketCache = cpuidFall;
-
-            return _cpuSocketCache = "";
+            _cpuSocketCache = cpuidFall.Length > 0 ? cpuidFall : "";
+            return _cpuSocketCache;
         }
 
         // Step 1: WMI SocketDesignation (SMBIOS Type 4 Socket Designation) - brand-agnostic
         string sd = QueryWmiFirst("SELECT SocketDesignation FROM Win32_Processor", "SocketDesignation");
-        if (IsSocketName(sd) && !IsPlaceholderSocket(sd)) return _cpuSocketCache = sd;
+        if (IsSocketName(sd) && !IsPlaceholderSocket(sd))
+        {
+            return _cpuSocketCache = sd;
+        }
 
         // Step 2: SMBIOS UpgradeMethod - brand-agnostic; Other/Unknown placeholders skipped
         int upg = QueryWmiFirstInt("SELECT UpgradeMethod FROM Win32_Processor", "UpgradeMethod");
         if (upg > 0)
         {
             string mapped = SmbiosSocketName(upg);
-            if (mapped.Length > 0 && !IsPlaceholderSocket(mapped)) return _cpuSocketCache = mapped;
+            if (mapped.Length > 0 && !IsPlaceholderSocket(mapped))
+            {
+                return _cpuSocketCache = mapped;
+            }
         }
 
         // Step 3: Derive from CPU brand string (Intel / AMD / Qualcomm, no per-model dictionary)
         string derived = DeriveSocketFromCpuName();
         if (derived.Length > 0)
+        {
             return _cpuSocketCache = derived;
+        }
 
         // Step 4: CPUID (Family, Model) lookup - x86 only, last-resort fallback
         string cpuidSkt = CpuIdSocketLookup();
-        if (cpuidSkt.Length > 0) return _cpuSocketCache = cpuidSkt;
-
-        return _cpuSocketCache = sd.Length > 0 ? sd : "";
+        _cpuSocketCache = cpuidSkt.Length > 0 ? cpuidSkt : sd;
+        return _cpuSocketCache;
     }
 
     /// <summary>Looks up socket by CPUID Family + Model from known CPUs.</summary>
     private static string CpuIdSocketLookup()
     {
-        if (!X86Base.IsSupported) return "";
+        if (!X86Base.IsSupported)
+        {
+            return "";
+        }
+
         try
         {
-            var (eax, _, _, _) = X86Base.CpuId(0x01, 0);
+            (int eax, int _, int _, int _) = X86Base.CpuId(0x01, 0);
             return CpuIdSocketLookupRaw(eax);
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to resolve CPU socket via CPUID"); return ""; }
@@ -180,10 +213,13 @@ public static class SystemInfo
         int extFamily = (eax >> 20) & 0xFF;
         int model = (eax >> 4) & 0xF;
         int extModel = (eax >> 16) & 0xF;
-        if (family == 0x06 || family == 0x0F) // Intel uses family 6, AMD uses extended family
+        if (family is 0x06 or 0x0F) // Intel uses family 6, AMD uses extended family
         {
             if (family == 0x0F)
+            {
                 family += extFamily;
+            }
+
             model |= extModel << 4;
         }
 
@@ -227,21 +263,24 @@ public static class SystemInfo
     /// <summary>Reads CPU brand string via CPUID leaf 0x80000002-0x80000004 (fastest, most reliable).</summary>
     private static string? GetCpuBrandStringCpuid()
     {
-        if (!X86Base.IsSupported) return null;
+        if (!X86Base.IsSupported)
+        {
+            return null;
+        }
+
         try
         {
             Span<byte> buf = stackalloc byte[48];
             int pos = 0;
             for (uint leaf = 0x80000002; leaf <= 0x80000004; leaf++)
             {
-                var (eax, ebx, ecx, edx) = X86Base.CpuId((int)leaf, 0);
+                (int eax, int ebx, int ecx, int edx) = X86Base.CpuId((int)leaf, 0);
                 AppendCpuid(buf, ref pos, eax);
                 AppendCpuid(buf, ref pos, ebx);
                 AppendCpuid(buf, ref pos, ecx);
                 AppendCpuid(buf, ref pos, edx);
             }
-            if (pos == 0) return null;
-            return Encoding.ASCII.GetString(buf[..pos]).Trim();
+            return pos == 0 ? null : Encoding.ASCII.GetString(buf[..pos]).Trim();
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to read CPU brand string via CPUID"); return null; }
     }
@@ -258,65 +297,85 @@ public static class SystemInfo
     private static string GetCpuBrandString()
     {
         string? cpuid = SkipCpuidBrandForTesting ? null : GetCpuBrandStringCpuid();
-        if (!string.IsNullOrEmpty(cpuid)) return cpuid;
+        if (!string.IsNullOrEmpty(cpuid))
+        {
+            return cpuid;
+        }
+
         string reg = GetCpuName();
-        if (!string.IsNullOrEmpty(reg)) return reg;
-        return QueryWmiFirst("SELECT Name FROM Win32_Processor", "Name");
+        return !string.IsNullOrEmpty(reg) ? reg : QueryWmiFirst("SELECT Name FROM Win32_Processor", "Name");
     }
 
-    private static string DeriveSocketFromCpuName() => DeriveSocketFromCpuBrand(GetCpuBrandString());
+    private static string DeriveSocketFromCpuName()
+    {
+        return DeriveSocketFromCpuBrand(GetCpuBrandString());
+    }
 
     internal static string DeriveSocketFromCpuBrand(string? name)
     {
-        if (string.IsNullOrEmpty(name)) return "";
+        if (string.IsNullOrEmpty(name))
+        {
+            return "";
+        }
 
         ReadOnlySpan<char> u = name.ToUpperInvariant().AsSpan().Trim();
-        if (u.Length < 4) return "";
+        if (u.Length < 4)
+        {
+            return "";
+        }
 
         // Detect vendor from brand string
-        if (u.IndexOf("INTEL") >= 0)
-            return DeriveIntelSocket(u);
-        if (u.IndexOf("AMD") >= 0)
-            return DeriveAmdSocket(u);
-        if (u.IndexOf("SNAPDRAGON") >= 0)
-            return DeriveQualcommSocket(u);
-
-        return "";
+        return u switch
+        {
+            _ when u.IndexOf("INTEL") >= 0 => DeriveIntelSocket(u),
+            _ when u.IndexOf("AMD") >= 0 => DeriveAmdSocket(u),
+            _ when u.IndexOf("SNAPDRAGON") >= 0 => DeriveQualcommSocket(u),
+            _ => "",
+        };
     }
 
     private static string DeriveIntelSocket(ReadOnlySpan<char> s)
     {
         if (s.IndexOf("ULTRA") >= 0)
+        {
             return DeriveIntelUltraSocket(s);
+        }
 
         string traditionalSocket = DeriveIntelCoreTraditionalSocket(s);
-        if (!string.IsNullOrEmpty(traditionalSocket))
-            return traditionalSocket;
-
-        if (s.IndexOf("XEON") >= 0)
-            return IntelXeonSocket(s);
-
-        return "";
+        return traditionalSocket switch
+        {
+            { Length: > 0 } => traditionalSocket,
+            _ when s.IndexOf("XEON") >= 0 => IntelXeonSocket(s),
+            _ => "",
+        };
     }
 
     private static string DeriveIntelUltraSocket(ReadOnlySpan<char> s)
     {
         int ultraIdx = s.IndexOf("ULTRA");
-        if (ultraIdx < 0) return "";
-
-        if (!TryParseUltraModel(s, ultraIdx + 5, out var numStr, out var suffix) || numStr.Length == 0)
+        if (ultraIdx < 0)
+        {
             return "";
+        }
 
-        if (suffix.IndexOf('V') >= 0) return SocketBga2833;
+        if (!TryParseUltraModel(s, ultraIdx + 5, out ReadOnlySpan<char> numStr, out ReadOnlySpan<char> suffix) || numStr.Length == 0)
+        {
+            return "";
+        }
+
+        if (suffix.IndexOf('V') >= 0)
+        {
+            return SocketBga2833;
+        }
 
         int genDigit = numStr[0] - '0';
-        if (genDigit >= 1)
+        return (genDigit >= 1) switch
         {
-            if (suffix.IndexOf('H') >= 0) return SocketBga2049;
-            if (suffix.IndexOf('U') >= 0) return SocketBga2551;
-            return SocketLga1851;
-        }
-        return "";
+            true when suffix.IndexOf('H') >= 0 => SocketBga2049,
+            true when suffix.IndexOf('U') >= 0 => SocketBga2551,
+            true => SocketLga1851,
+            _ => "",
+        };
     }
 
     private static bool TryParseUltraModel(ReadOnlySpan<char> s, int startIndex, out ReadOnlySpan<char> numStr, out ReadOnlySpan<char> suffix)
@@ -325,20 +384,47 @@ public static class SystemInfo
         suffix = default;
 
         int i = startIndex;
-        while (i < s.Length && s[i] == ' ') i++;
-        if (i < s.Length && char.IsDigit(s[i])) i++;
-        while (i < s.Length && s[i] == ' ') i++;
-        if (i >= s.Length || !char.IsDigit(s[i])) return false;
+        while (i < s.Length && s[i] == ' ')
+        {
+            i++;
+        }
+
+        if (i < s.Length && char.IsDigit(s[i]))
+        {
+            i++;
+        }
+
+        while (i < s.Length && s[i] == ' ')
+        {
+            i++;
+        }
+
+        if (i >= s.Length || !char.IsDigit(s[i]))
+        {
+            return false;
+        }
 
         int numStart = i;
-        while (i < s.Length && char.IsDigit(s[i])) i++;
+        while (i < s.Length && char.IsDigit(s[i]))
+        {
+            i++;
+        }
+
         int numEnd = i;
 
         int sufStart = i;
-        while (i < s.Length && char.IsLetter(s[i])) i++;
+        while (i < s.Length && char.IsLetter(s[i]))
+        {
+            i++;
+        }
+
         int sufEnd = i;
 
-        if (numEnd <= numStart) return false;
+        if (numEnd <= numStart)
+        {
+            return false;
+        }
+
         numStr = s[numStart..numEnd];
         suffix = s[sufStart..sufEnd];
         return true;
@@ -349,7 +435,7 @@ public static class SystemInfo
         for (int idx = 0; idx < s.Length - 2; idx++)
         {
             if ((s[idx] == 'I' || s[idx] == 'i') && char.IsDigit(s[idx + 1])
-                && TryParseCoreModel(s, idx + 2, out var num, out var suffix))
+                && TryParseCoreModel(s, idx + 2, out ReadOnlySpan<char> num, out ReadOnlySpan<char> suffix))
             {
                 return IntelSocketByGen(num, suffix);
             }
@@ -363,17 +449,34 @@ public static class SystemInfo
         suffix = default;
 
         int sep = sepIndex;
-        while (sep < s.Length && s[sep] != '-' && s[sep] != ' ') sep++;
-        if (sep >= s.Length - 1) return false;
+        while (sep < s.Length && s[sep] != '-' && s[sep] != ' ')
+        {
+            sep++;
+        }
+
+        if (sep >= s.Length - 1)
+        {
+            return false;
+        }
 
         int numStart = sep + 1;
         int numEnd = numStart;
-        while (numEnd < s.Length && char.IsDigit(s[numEnd])) numEnd++;
-        if (numEnd <= numStart) return false;
+        while (numEnd < s.Length && char.IsDigit(s[numEnd]))
+        {
+            numEnd++;
+        }
+
+        if (numEnd <= numStart)
+        {
+            return false;
+        }
 
         int sufStart = numEnd;
         int sufEnd = sufStart;
-        while (sufEnd < s.Length && char.IsLetter(s[sufEnd])) sufEnd++;
+        while (sufEnd < s.Length && char.IsLetter(s[sufEnd]))
+        {
+            sufEnd++;
+        }
 
         num = s[numStart..numEnd];
         suffix = s[sufStart..sufEnd];
@@ -398,51 +501,58 @@ public static class SystemInfo
 
     private static string ResolveIntelGen12To14Socket(ReadOnlySpan<char> suffix)
     {
-        if (suffix.IndexOf("HX") >= 0 || suffix.IndexOf("HK") >= 0 || suffix.IndexOf('U') >= 0 || suffix.IndexOf('P') >= 0)
-            return SocketBga1744;
-        if (suffix.IndexOf('H') >= 0)
-            return SocketBga1964;
-        return SocketLga1700;
+        return suffix switch
+        {
+            _ when suffix.IndexOf("HX") >= 0 || suffix.IndexOf("HK") >= 0 || suffix.IndexOf('U') >= 0 || suffix.IndexOf('P') >= 0 => SocketBga1744,
+            _ when suffix.IndexOf('H') >= 0 => SocketBga1964,
+            _ => SocketLga1700,
+        };
     }
 
     private static string ResolveIntelGen10To11Socket(ReadOnlySpan<char> suffix)
     {
-        if (suffix.IndexOf('H') >= 0) return SocketBga1440;
-        if (suffix.IndexOf('U') >= 0) return "Socket BGA 1526";
-        return SocketLga1200;
+        return suffix switch
+        {
+            _ when suffix.IndexOf('H') >= 0 => SocketBga1440,
+            _ when suffix.IndexOf('U') >= 0 => "Socket BGA 1526",
+            _ => SocketLga1200,
+        };
     }
 
     private static string ResolveIntelGen6To9Socket(ReadOnlySpan<char> suffix)
     {
-        if (suffix.IndexOf('H') >= 0) return SocketBga1440;
-        if (suffix.Length == 0 || suffix.IndexOf('K') >= 0) return SocketLga1151;
-        return "Socket BGA";
+        return suffix switch
+        {
+            _ when suffix.IndexOf('H') >= 0 => SocketBga1440,
+            _ when suffix.Length == 0 || suffix.IndexOf('K') >= 0 => SocketLga1151,
+            _ => "Socket BGA",
+        };
     }
 
     private static string IntelXeonSocket(ReadOnlySpan<char> s)
     {
-        if (s.IndexOf("W9") >= 0 || s.IndexOf("W5") >= 0 || s.IndexOf("W7") >= 0) return "Socket LGA 4677";
-        return "Socket LGA 4189";
+        return s.IndexOf("W9") >= 0 || s.IndexOf("W5") >= 0 || s.IndexOf("W7") >= 0 ? "Socket LGA 4677" : "Socket LGA 4189";
     }
 
     private static string DeriveAmdSocket(ReadOnlySpan<char> s)
     {
-        if (s.IndexOf("THREADRIPPER") >= 0)
-            return (s.IndexOf("7000") >= 0 || s.IndexOf("7005") >= 0) ? "Socket sTR5" : "Socket sTRX4";
-
-        if (s.IndexOf("EPYC") >= 0)
+        return s switch
         {
-            if (s.IndexOf("9004") >= 0 || s.IndexOf("9005") >= 0) return "Socket SP5";
-            return s.IndexOf("8004") >= 0 ? "Socket SP6" : "Socket SP3";
-        }
-
-        return DeriveAmdRyzenSocket(s);
+            _ when s.IndexOf("THREADRIPPER") >= 0 => (s.IndexOf("7000") >= 0 || s.IndexOf("7005") >= 0) ? "Socket sTR5" : "Socket sTRX4",
+            _ when s.IndexOf("EPYC") >= 0 && (s.IndexOf("9004") >= 0 || s.IndexOf("9005") >= 0) => "Socket SP5",
+            _ when s.IndexOf("EPYC") >= 0 && s.IndexOf("8004") >= 0 => "Socket SP6",
+            _ when s.IndexOf("EPYC") >= 0 => "Socket SP3",
+            _ => DeriveAmdRyzenSocket(s),
+        };
     }
 
     private static string DeriveAmdRyzenSocket(ReadOnlySpan<char> s)
     {
         int ryzenIdx = s.IndexOf("RYZEN");
-        if (ryzenIdx < 0) return "";
+        if (ryzenIdx < 0)
+        {
+            return "";
+        }
 
         for (int i = ryzenIdx + 5; i < s.Length - 3; i++)
         {
@@ -452,7 +562,11 @@ public static class SystemInfo
                 ReadOnlySpan<char> numStr = s[i..(i + 4)];
                 int sufStart = i + 4;
                 int sufEnd = sufStart;
-                while (sufEnd < s.Length && char.IsLetter(s[sufEnd])) sufEnd++;
+                while (sufEnd < s.Length && char.IsLetter(s[sufEnd]))
+                {
+                    sufEnd++;
+                }
+
                 ReadOnlySpan<char> suffix = s[sufStart..sufEnd];
 
                 return AmdSocketByArch(numStr, suffix);
@@ -463,9 +577,7 @@ public static class SystemInfo
 
     private static string DeriveQualcommSocket(ReadOnlySpan<char> s)
     {
-        if (s.IndexOf("SNAPDRAGON X", StringComparison.OrdinalIgnoreCase) >= 0)
-            return "Socket 2050";
-        return "";
+        return s.IndexOf("SNAPDRAGON X", StringComparison.OrdinalIgnoreCase) >= 0 ? "Socket 2050" : "";
     }
 
     private static string AmdSocketByArch(ReadOnlySpan<char> num, ReadOnlySpan<char> suffix)
@@ -488,28 +600,36 @@ public static class SystemInfo
 
     private static string ResolveZen4Package(ReadOnlySpan<char> suffix)
     {
-        if (suffix.IndexOf('U') >= 0 || suffix.IndexOf("HS") >= 0 || suffix.IndexOf('H') >= 0)
-            return SocketFp8;
-        return SocketAm5;
+        return suffix.IndexOf('U') >= 0 || suffix.IndexOf("HS") >= 0 || suffix.IndexOf('H') >= 0 ? SocketFp8 : SocketAm5;
     }
 
     private static string ResolveZen4OrPackage(ReadOnlySpan<char> suffix)
     {
-        if (suffix.IndexOf("HX") >= 0) return SocketFl1;
-        if (suffix.IndexOf("HS") >= 0 || suffix.IndexOf('U') >= 0) return SocketFp8;
-        return SocketAm5;
+        return suffix switch
+        {
+            _ when suffix.IndexOf("HX") >= 0 => SocketFl1,
+            _ when suffix.IndexOf("HS") >= 0 || suffix.IndexOf('U') >= 0 => SocketFp8,
+            _ => SocketAm5,
+        };
     }
 
     private static string ResolveZen3Package(ReadOnlySpan<char> suffix)
     {
-        if (suffix.IndexOf("HX") >= 0) return SocketFp7;
-        if (suffix.IndexOf('H') >= 0 || suffix.IndexOf("HS") >= 0 || suffix.IndexOf('U') >= 0) return SocketFp6;
-        return SocketAm4;
+        return suffix switch
+        {
+            _ when suffix.IndexOf("HX") >= 0 => SocketFp7,
+            _ when suffix.IndexOf('H') >= 0 || suffix.IndexOf("HS") >= 0 || suffix.IndexOf('U') >= 0 => SocketFp6,
+            _ => SocketAm4,
+        };
     }
 
     internal static bool IsSocketName(string s)
     {
-        if (string.IsNullOrEmpty(s)) return false;
+        if (string.IsNullOrEmpty(s))
+        {
+            return false;
+        }
+
         return s.Contains("LGA", StringComparison.OrdinalIgnoreCase)
             || s.Contains("Socket", StringComparison.OrdinalIgnoreCase)
             || s.Contains("BGA", StringComparison.OrdinalIgnoreCase)
@@ -528,7 +648,11 @@ public static class SystemInfo
     /// <summary>True for SMBIOS/OEM placeholder strings that are not real socket names.</summary>
     internal static bool IsPlaceholderSocket(string s)
     {
-        if (string.IsNullOrWhiteSpace(s)) return true;
+        if (string.IsNullOrWhiteSpace(s))
+        {
+            return true;
+        }
+
         string t = s.Trim();
         return t.Equals("Other", StringComparison.OrdinalIgnoreCase)
             || t.Equals("Unknown", StringComparison.OrdinalIgnoreCase)
@@ -642,10 +766,14 @@ public static class SystemInfo
     /// <returns>e.g. <c>Intel(R) Core(TM) i7-14700K</c> or empty if unavailable.</returns>
     public static string GetCpuName()
     {
-        if (_cpuNameCache is not null) return _cpuNameCache;
+        if (_cpuNameCache is not null)
+        {
+            return _cpuNameCache;
+        }
+
         try
         {
-            using var key = Registry.LocalMachine.OpenSubKey(
+            using RegistryKey? key = Registry.LocalMachine.OpenSubKey(
                 @"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
             _cpuNameCache = key?.GetValue("ProcessorNameString")?.ToString()?.Trim() ?? string.Empty;
         }
@@ -659,10 +787,13 @@ public static class SystemInfo
     public static string GetCpuVendor()
     {
         string? id = Environment.GetEnvironmentVariable("PROCESSOR_IDENTIFIER");
-        if (id is null) return "";
-        if (id.Contains(IntelVendor, StringComparison.OrdinalIgnoreCase)) return IntelVendor;
-        if (id.Contains("AMD", StringComparison.OrdinalIgnoreCase)) return "AMD";
-        return "";
+        return id switch
+        {
+            null => "",
+            _ when id.Contains(IntelVendor, StringComparison.OrdinalIgnoreCase) => IntelVendor,
+            _ when id.Contains("AMD", StringComparison.OrdinalIgnoreCase) => "AMD",
+            _ => "",
+        };
     }
 
     /// <summary>Gets the number of physical CPU cores via SMBIOS or GLPI fallback.</summary>
@@ -688,22 +819,39 @@ public static class SystemInfo
         try
         {
             if (ThrowInPhysicalCoreCountForTesting)
+            {
                 throw new InvalidOperationException("Simulated GLPI error");
+            }
+
             uint len = 0;
             GetLogicalProcessorInformation(IntPtr.Zero, ref len);
-            if (Marshal.GetLastWin32Error() != 122 || len == 0) return Environment.ProcessorCount;
+            if (Marshal.GetLastWin32Error() != 122 || len == 0)
+            {
+                return Environment.ProcessorCount;
+            }
+
             IntPtr buf = Marshal.AllocHGlobal((int)len);
             try
             {
                 if (!GetLogicalProcessorInformation(buf, ref len))
+                {
                     return Environment.ProcessorCount;
+                }
+
                 int structSize = DetectGlpiStructSize((int)len);
-                if (structSize == 0) return Environment.ProcessorCount;
+                if (structSize == 0)
+                {
+                    return Environment.ProcessorCount;
+                }
+
                 int cores = 0;
                 for (int off = 0; off + structSize <= (int)len; off += structSize)
                 {
                     int relationship = Marshal.ReadInt32(buf, off + IntPtr.Size);
-                    if (relationship == 0) cores++;
+                    if (relationship == 0)
+                    {
+                        cores++;
+                    }
                 }
                 return cores > 0 ? cores : Environment.ProcessorCount;
             }
@@ -724,7 +872,10 @@ public static class SystemInfo
         try
         {
             if (SkipSmbiosMaxSpeedForTesting)
+            {
                 throw new InvalidOperationException(SkipSmbiosSpeedForTestingMessage);
+            }
+
             byte[] raw = GetSmbiosRaw();
             return FindSmbiosType4Value(raw, 0x2A, 0x23);
         }
@@ -739,10 +890,16 @@ public static class SystemInfo
         try
         {
             if (SkipSmbiosMaxSpeedForTesting)
+            {
                 throw new InvalidOperationException(SkipSmbiosSpeedForTestingMessage);
+            }
+
             byte[] raw = GetSmbiosRaw();
             int threads = FindSmbiosType4Value(raw, 0x2E, 0x25);
-            if (threads > 0) return threads;
+            if (threads > 0)
+            {
+                return threads;
+            }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to determine processor thread count"); }
         return Environment.ProcessorCount;
@@ -750,22 +907,35 @@ public static class SystemInfo
 
     internal static int FindSmbiosType4Value(byte[] raw, int wordOffset, int byteOffset)
     {
-        if (raw.Length == 0) return 0;
+        if (raw.Length == 0)
+        {
+            return 0;
+        }
+
         int p = 0;
         while (p < raw.Length)
         {
             byte t = raw[p];
             byte len = raw[p + 1];
-            if (len < 4 || p + len > raw.Length) break;
+            if (len < 4 || p + len > raw.Length)
+            {
+                break;
+            }
 
             if (t == 4)
             {
                 int val = ReadSmbiosType4Field(raw, p, len, wordOffset, byteOffset);
-                if (val > 0) return val;
+                if (val > 0)
+                {
+                    return val;
+                }
             }
 
             p = AdvanceToNextSmbiosStructure(raw, p + len);
-            if (t == 127) break;
+            if (t == 127)
+            {
+                break;
+            }
         }
         return 0;
     }
@@ -775,12 +945,18 @@ public static class SystemInfo
         if (len >= wordOffset + 2)
         {
             int wordVal = raw[p + wordOffset] | (raw[p + wordOffset + 1] << 8);
-            if (wordVal > 0) return wordVal;
+            if (wordVal > 0)
+            {
+                return wordVal;
+            }
         }
         if (len >= byteOffset + 1)
         {
             int byteVal = raw[p + byteOffset];
-            if (byteVal > 0) return byteVal;
+            if (byteVal > 0)
+            {
+                return byteVal;
+            }
         }
         return 0;
     }
@@ -799,40 +975,55 @@ public static class SystemInfo
     public static int GetCpuMaxSpeedMhz()
     {
         int msrMhz = QueryCpuMaxSpeedMsr();
-        if (msrMhz > 0) return msrMhz;
+        if (msrMhz > 0)
+        {
+            return msrMhz;
+        }
 
         int cpuidMhz = QueryCpuMaxSpeedCpuid();
-        if (cpuidMhz > 0) return cpuidMhz;
+        if (cpuidMhz > 0)
+        {
+            return cpuidMhz;
+        }
 
         try
         {
             if (SkipSmbiosMaxSpeedForTesting)
+            {
                 throw new InvalidOperationException(SkipSmbiosSpeedForTestingMessage);
+            }
+
             byte[] raw = GetSmbiosRaw();
             int smbiosMhz = FindSmbiosType4Value(raw, 0x14, 0x14);
-            if (smbiosMhz > 0) return smbiosMhz;
+            if (smbiosMhz > 0)
+            {
+                return smbiosMhz;
+            }
         }
         catch (Exception ex) { Diagnostics.Log.Debug(ex, "Failed to query CPU max speed via SMBIOS"); }
 
         int ntMhz = QueryNtPowerMaxMhz();
         int wmiMhz = QueryWmiFirstInt("SELECT MaxClockSpeed FROM Win32_Processor", "MaxClockSpeed");
-        if (ntMhz > 0 && ntMhz != wmiMhz && ntMhz > 1000) return ntMhz;
-        if (wmiMhz > 0) return wmiMhz;
-
-        return QueryRegistryProcessorSpeed();
+        return (ntMhz, wmiMhz) switch
+        {
+            ( > 1000, _) when ntMhz != wmiMhz => ntMhz,
+            (_, > 0) => wmiMhz,
+            _ => QueryRegistryProcessorSpeed(),
+        };
     }
 
     private static int QueryCpuMaxSpeedMsr()
     {
         try
         {
-            var pawnIo = HardwareMonitor.SharedPawnIoDevice;
-            if (pawnIo is null || GetCpuVendor() != IntelVendor) return 0;
+            IPawnIoTransport? pawnIo = HardwareMonitor.SharedPawnIoDevice;
+            if (pawnIo is null || GetCpuVendor() != IntelVendor)
+            {
+                return 0;
+            }
 
             int mhz = ReadMsrRatioMhz(pawnIo, 0x1AD);
-            if (mhz > 0) return mhz;
-
-            return ReadMsrRatioMhz(pawnIo, 0x771);
+            return mhz > 0 ? mhz : ReadMsrRatioMhz(pawnIo, 0x771);
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query maximum processor frequency via MSR"); }
         return 0;
@@ -840,14 +1031,17 @@ public static class SystemInfo
 
     internal static int ReadMsrRatioMhz(IPawnIoTransport pawnIo, uint msr)
     {
-        var result = pawnIo.Execute("ioctl_read_msr", [msr], 1);
+        ulong[] result = pawnIo.Execute("ioctl_read_msr", [msr], 1);
         if (result.Length >= 1)
         {
             uint ratio = (uint)(result[0] & 0xFF);
             if (ratio is > 0 and < 0xFF)
             {
                 int mhz = (int)ratio * 100;
-                if (mhz > 1000) return mhz;
+                if (mhz > 1000)
+                {
+                    return mhz;
+                }
             }
         }
         return 0;
@@ -855,14 +1049,33 @@ public static class SystemInfo
 
     private static int QueryCpuMaxSpeedCpuid()
     {
-        if (!X86Base.IsSupported) return 0;
+        if (!X86Base.IsSupported)
+        {
+            return 0;
+        }
+
         try
         {
-            var (eax, ebx, ecx, _) = X86Base.CpuId(0x16, 0);
-            if (ebx is > 0 and < 0xFFFF && ebx > eax) return ebx;
-            if (ecx is > 0 and < 0xFFFF && ecx > eax) return ecx;
-            if (ebx is > 0 and < 0xFFFF) return ebx;
-            if (eax is > 0 and < 0xFFFF) return eax;
+            (int eax, int ebx, int ecx, int _) = X86Base.CpuId(0x16, 0);
+            if (ebx is > 0 and < 0xFFFF && ebx > eax)
+            {
+                return ebx;
+            }
+
+            if (ecx is > 0 and < 0xFFFF && ecx > eax)
+            {
+                return ecx;
+            }
+
+            if (ebx is > 0 and < 0xFFFF)
+            {
+                return ebx;
+            }
+
+            if (eax is > 0 and < 0xFFFF)
+            {
+                return eax;
+            }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query maximum processor frequency via CPUID"); }
         return 0;
@@ -873,7 +1086,10 @@ public static class SystemInfo
         try
         {
             if (ThrowInNtPowerQueryForTesting)
+            {
                 throw new InvalidOperationException("Simulated power info error");
+            }
+
             int count = Environment.ProcessorCount;
             int size = Marshal.SizeOf<NativeMethods.ProcessorPowerInformation>() * count;
             IntPtr buf = Marshal.AllocHGlobal(size);
@@ -886,11 +1102,17 @@ public static class SystemInfo
                     uint max = 0;
                     for (int i = 0; i < count; i++)
                     {
-                        var ppi = Marshal.PtrToStructure<NativeMethods.ProcessorPowerInformation>(
+                        NativeMethods.ProcessorPowerInformation ppi = Marshal.PtrToStructure<NativeMethods.ProcessorPowerInformation>(
                             buf + i * Marshal.SizeOf<NativeMethods.ProcessorPowerInformation>());
-                        if (ppi.MaxMhz > max) max = ppi.MaxMhz;
+                        if (ppi.MaxMhz > max)
+                        {
+                            max = ppi.MaxMhz;
+                        }
                     }
-                    if (max is > 0 and < 0xFFFF) return (int)max;
+                    if (max is > 0 and < 0xFFFF)
+                    {
+                        return (int)max;
+                    }
                 }
             }
             finally { Marshal.FreeHGlobal(buf); }
@@ -904,14 +1126,22 @@ public static class SystemInfo
         try
         {
             if (ThrowInRegistrySpeedForTesting)
+            {
                 throw new InvalidOperationException("Simulated registry speed error");
-            using var key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            }
+
+            using RegistryKey? key = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
             if (key is not null)
             {
                 if (key.GetValue("~MHz") is int mhz && mhz is > 0 and < 0xFFFF)
+                {
                     return mhz;
+                }
+
                 if (key.GetValue("ProcessorMaxTurboBoostMHz") is int turbo && turbo is > 0 and < 0xFFFF)
+                {
                     return turbo;
+                }
             }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query processor frequency from registry"); }
@@ -930,9 +1160,13 @@ public static class SystemInfo
     /// <returns>Array of GPU info tuples (Name, Vendor, IsDedicated, VramBytes, DriverVersion).</returns>
     public static (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)[] GetGpus()
     {
-        if (_gpusCache is not null) return _gpusCache;
-        var results = new List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)>();
-        var displayGuid = NativeMethods.GUID_DISPLAY;
+        if (_gpusCache is not null)
+        {
+            return _gpusCache;
+        }
+
+        List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)> results = [];
+        Guid displayGuid = NativeMethods.GUID_DISPLAY;
 
         if (!EnumerateGpusFromDeviceSet(displayGuid, NativeMethods.DIGCF_PRESENT, results, dedicatedOnly: false))
         {
@@ -951,7 +1185,7 @@ public static class SystemInfo
             AppendDedicatedGpusFromPreviousState(results);
         }
 
-        _gpusCache = results.ToArray();
+        _gpusCache = [.. results];
         return _gpusCache;
     }
 
@@ -962,12 +1196,17 @@ public static class SystemInfo
         bool dedicatedOnly)
     {
         IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref displayGuid, IntPtr.Zero, IntPtr.Zero, flags);
-        if (devInfoSet.ToInt64() == -1) return false;
+        if (devInfoSet.ToInt64() == -1)
+        {
+            return false;
+        }
 
         try
         {
-            NativeMethods.SpDevinfoData devInfo = new();
-            devInfo.cbSize = (uint)Marshal.SizeOf<NativeMethods.SpDevinfoData>();
+            NativeMethods.SpDevinfoData devInfo = new()
+            {
+                cbSize = (uint)Marshal.SizeOf<NativeMethods.SpDevinfoData>()
+            };
             uint i = 0;
 
             while (NativeMethods.SetupDiEnumDeviceInfo(devInfoSet, i++, ref devInfo))
@@ -990,11 +1229,17 @@ public static class SystemInfo
         bool dedicatedOnly)
     {
         string name = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_DEVICEDESC);
-        if (string.IsNullOrEmpty(name)) return;
+        if (string.IsNullOrEmpty(name))
+        {
+            return;
+        }
 
         string hwId = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_HARDWAREID);
         string vendor = ParseVendor(hwId, name);
-        if (string.IsNullOrEmpty(vendor)) return;
+        if (string.IsNullOrEmpty(vendor))
+        {
+            return;
+        }
 
         bool dedicated = vendor == NvidiaVendor || IsDiscreteGpu(name, vendor, devInfoSet, devInfo);
         if (dedicatedOnly && (!dedicated || results.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase))))
@@ -1009,10 +1254,13 @@ public static class SystemInfo
     private static void AppendDedicatedGpusFromPreviousState(
         List<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)> results)
     {
-        var prevState = HardwareInventory.ReadPreviousState();
-        if (prevState?.Graphics is not { Count: > 0 }) return;
+        HardwareState? prevState = HardwareInventory.ReadPreviousState();
+        if (prevState?.Graphics is not { Count: > 0 })
+        {
+            return;
+        }
 
-        foreach (var prevGpu in prevState.Graphics.Where(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase)))
+        foreach (string? prevGpu in prevState.Graphics.Where(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase)))
         {
             string vendor = ResolveGpuVendorFromLabel(prevGpu, IntelVendor);
             int parenIdx = prevGpu.IndexOf(" (Dedicated", StringComparison.OrdinalIgnoreCase);
@@ -1027,9 +1275,12 @@ public static class SystemInfo
 
     private static string ResolveGpuVendorFromLabel(string label, string fallbackVendor)
     {
-        if (label.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase)) return NvidiaVendor;
-        if (label.Contains(AmdVendor, StringComparison.OrdinalIgnoreCase)) return AmdVendor;
-        return fallbackVendor;
+        return label switch
+        {
+            _ when label.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase) => NvidiaVendor,
+            _ when label.Contains(AmdVendor, StringComparison.OrdinalIgnoreCase) => AmdVendor,
+            _ => fallbackVendor,
+        };
     }
 
     private static (long? VramBytes, string? DriverVersion) GetGpuRegistryData(string deviceDesc)
@@ -1037,26 +1288,42 @@ public static class SystemInfo
         const string baseKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
         try
         {
-            using var root = Registry.LocalMachine.OpenSubKey(baseKey);
-            if (root is null) return (null, null);
-
-            foreach (var subName in root.GetSubKeyNames())
+            using RegistryKey? root = Registry.LocalMachine.OpenSubKey(baseKey);
+            if (root is null)
             {
-                using var sub = root.OpenSubKey(subName);
-                if (sub is null) continue;
+                return (null, null);
+            }
+
+            foreach (string subName in root.GetSubKeyNames())
+            {
+                using RegistryKey? sub = root.OpenSubKey(subName);
+                if (sub is null)
+                {
+                    continue;
+                }
 
                 string? driverDesc = sub.GetValue("DriverDesc") as string;
-                if (string.IsNullOrEmpty(driverDesc)) continue;
+                if (string.IsNullOrEmpty(driverDesc))
+                {
+                    continue;
+                }
 
                 if (!driverDesc.Equals(deviceDesc, StringComparison.OrdinalIgnoreCase))
+                {
                     continue;
+                }
 
                 long? vram = null;
                 if (sub.GetValue("HardwareInformation.qwMemorySize") is byte[] qwordBytes && qwordBytes.Length >= 8)
+                {
                     vram = BitConverter.ToInt64(qwordBytes, 0);
+                }
 
                 string? driverVer = sub.GetValue("DriverVersion") as string;
-                if (string.IsNullOrEmpty(driverVer)) driverVer = null;
+                if (string.IsNullOrEmpty(driverVer))
+                {
+                    driverVer = null;
+                }
 
                 return (vram, driverVer);
             }
@@ -1070,13 +1337,17 @@ public static class SystemInfo
     /// <returns>Total physical memory in bytes.</returns>
     public static long GetTotalRamBytes()
     {
-        if (_ramTotalBytesCache.HasValue) return _ramTotalBytesCache.Value;
-        var mem = new NativeMethods.MemoryStatusEx();
-        mem.dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>();
-        if (NativeMethods.GlobalMemoryStatusEx(ref mem))
-            _ramTotalBytesCache = (long)mem.ullTotalPhys;
-        else
-            _ramTotalBytesCache = 0;
+        if (_ramTotalBytesCache.HasValue)
+        {
+            return _ramTotalBytesCache.Value;
+        }
+
+        NativeMethods.MemoryStatusEx mem = new()
+        {
+            dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>()
+        };
+        _ramTotalBytesCache = NativeMethods.GlobalMemoryStatusEx(ref mem) ? (long)mem.ullTotalPhys : 0;
+
         return _ramTotalBytesCache.Value;
     }
 
@@ -1087,13 +1358,18 @@ public static class SystemInfo
         try
         {
             double total = 0;
-            var modules = GetRamModules();
-            foreach (var m in modules)
+            List<Dictionary<string, object?>> modules = GetRamModules();
+            foreach (Dictionary<string, object?> m in modules)
             {
-                if (m.TryGetValue("sizeGb", out var size) && size is double d)
+                if (m.TryGetValue("sizeGb", out object? size) && size is double d)
+                {
                     total += d;
+                }
             }
-            if (total > 0) return Math.Round(total, 1);
+            if (total > 0)
+            {
+                return Math.Round(total, 1);
+            }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query total installed physical memory"); }
         return GetTotalRamBytes() / (1024.0 * 1024.0 * 1024.0);
@@ -1105,24 +1381,27 @@ public static class SystemInfo
     {
         try
         {
-            var modules = GetRamModules();
-            foreach (var m in modules)
+            List<Dictionary<string, object?>> modules = GetRamModules();
+            foreach (Dictionary<string, object?> m in modules)
             {
-                if (m.TryGetValue("manufacturer", out var mfr) && mfr is string s && !string.IsNullOrEmpty(s))
+                if (m.TryGetValue("manufacturer", out object? mfr) && mfr is string s && !string.IsNullOrEmpty(s))
+                {
                     return s;
+                }
             }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query memory module manufacturer details"); }
 
-        var smbiosMfrs = GetSmbiosRamManufacturers();
+        List<string> smbiosMfrs = GetSmbiosRamManufacturers();
         string? firstSmbios = smbiosMfrs.FirstOrDefault(mfr => !string.IsNullOrEmpty(mfr));
-        if (!string.IsNullOrEmpty(firstSmbios)) return firstSmbios;
-
-        return "";
+        return !string.IsNullOrEmpty(firstSmbios) ? firstSmbios : "";
     }
 
     /// <summary>Gets the number of installed physical memory modules.</summary>
-    public static int GetRamModuleCount() => GetRamModules().Count;
+    public static int GetRamModuleCount()
+    {
+        return GetRamModules().Count;
+    }
 
     /// <summary>Gets the speed of the first detected RAM module (e.g. <c>4800 MT/s</c>).</summary>
     /// <returns>Speed string or empty if unknown.</returns>
@@ -1130,11 +1409,13 @@ public static class SystemInfo
     {
         try
         {
-            var modules = GetRamModules();
-            foreach (var m in modules)
+            List<Dictionary<string, object?>> modules = GetRamModules();
+            foreach (Dictionary<string, object?> m in modules)
             {
-                if (m.TryGetValue("speed", out var speed) && speed is string s && !string.IsNullOrEmpty(s))
+                if (m.TryGetValue("speed", out object? speed) && speed is string s && !string.IsNullOrEmpty(s))
+                {
                     return s;
+                }
             }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query memory module speed"); }
@@ -1144,39 +1425,35 @@ public static class SystemInfo
     // Motherboard
     private static string GetBiosRegValue(string name)
     {
-        try { using var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"); return k?.GetValue(name)?.ToString()?.Trim() ?? ""; } catch (Exception ex) { Diagnostics.Log.Error(ex, $"Failed to query BIOS registry value '{name}'"); return ""; }
+        try { using RegistryKey? k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS"); return k?.GetValue(name)?.ToString()?.Trim() ?? ""; } catch (Exception ex) { Diagnostics.Log.Error(ex, $"Failed to query BIOS registry value '{name}'"); return ""; }
     }
 
     /// <summary>Gets the motherboard manufacturer, from registry then WMI fallback.</summary>
     public static string GetMotherboardManufacturer()
     {
         string reg = GetBiosRegValue("BaseBoardManufacturer");
-        if (reg.Length > 0) return reg;
-        return QueryWmiFirst("SELECT Manufacturer FROM Win32_BaseBoard", ManufacturerProperty);
+        return reg.Length > 0 ? reg : QueryWmiFirst("SELECT Manufacturer FROM Win32_BaseBoard", ManufacturerProperty);
     }
 
     /// <summary>Gets the motherboard product name, from registry then WMI fallback.</summary>
     public static string GetMotherboardProductName()
     {
         string reg = GetBiosRegValue("BaseBoardProduct");
-        if (reg.Length > 0) return reg;
-        return QueryWmiFirst("SELECT Product FROM Win32_BaseBoard", "Product");
+        return reg.Length > 0 ? reg : QueryWmiFirst("SELECT Product FROM Win32_BaseBoard", "Product");
     }
 
     /// <summary>Gets the motherboard version, from registry then WMI fallback.</summary>
     public static string GetMotherboardVersion()
     {
         string reg = GetBiosRegValue("BaseBoardVersion");
-        if (reg.Length > 0) return reg;
-        return QueryWmiFirst("SELECT Version FROM Win32_BaseBoard", "Version");
+        return reg.Length > 0 ? reg : QueryWmiFirst("SELECT Version FROM Win32_BaseBoard", "Version");
     }
 
     /// <summary>Gets the motherboard serial number, from registry then WMI fallback.</summary>
     public static string GetMotherboardSerial()
     {
         string reg = GetBiosRegValue("BaseBoardSerial");
-        if (reg.Length > 0) return reg;
-        return QueryWmiFirst("SELECT SerialNumber FROM Win32_BaseBoard", "SerialNumber");
+        return reg.Length > 0 ? reg : QueryWmiFirst("SELECT SerialNumber FROM Win32_BaseBoard", "SerialNumber");
     }
 
     /// <summary>Gets the BIOS version and release date from the registry.</summary>
@@ -1185,12 +1462,15 @@ public static class SystemInfo
     {
         string ver = GetBiosRegValue("BIOSVersion");
         string date = GetBiosRegValue("BIOSReleaseDate");
-        if (string.IsNullOrEmpty(ver) && string.IsNullOrEmpty(date)) return "";
+        if (string.IsNullOrEmpty(ver) && string.IsNullOrEmpty(date))
+        {
+            return "";
+        }
 
         if (!string.IsNullOrEmpty(date) && DateTime.TryParseExact(date, ["MM/dd/yyyy", "M/d/yyyy", "MM/dd/yy", "yyyyMMdd"],
-            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsedDate))
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out DateTime parsedDate))
         {
-            date = parsedDate.ToString("dd-MM-yyyy");
+            date = parsedDate.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         return string.IsNullOrEmpty(date) ? ver : $"{ver} ({date})";
@@ -1202,7 +1482,7 @@ public static class SystemInfo
     {
         try
         {
-            return NativeMethods.GetFirmwareType(out var ft)
+            return NativeMethods.GetFirmwareType(out NativeMethods.FirmwareType ft)
                 && ft == NativeMethods.FirmwareType.Uefi;
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to determine UEFI firmware boot mode"); return false; }
@@ -1214,14 +1494,20 @@ public static class SystemInfo
     public static string GetSystemManufacturer()
     {
         string wmi = QueryWmiFirst("SELECT Manufacturer FROM Win32_ComputerSystem", ManufacturerProperty);
-        if (wmi.Length > 0 && !FallbackToSmbiosSystemInfoForTesting) return wmi;
+        if (wmi.Length > 0 && !FallbackToSmbiosSystemInfoForTesting)
+        {
+            return wmi;
+        }
+
         try
         {
             if (ThrowInSystemModelForTesting)
+            {
                 throw new InvalidOperationException("Simulated system manufacturer error");
+            }
+
             byte[] raw = GetSmbiosRaw();
-            if (raw.Length == 0) return "";
-            return FindSmbiosString(raw, 1, 0x04);
+            return raw.Length == 0 ? "" : FindSmbiosString(raw, 1, 0x04);
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query system manufacturer name"); }
         return "";
@@ -1232,14 +1518,20 @@ public static class SystemInfo
     public static string GetSystemProductName()
     {
         string wmi = QueryWmiFirst("SELECT Model FROM Win32_ComputerSystem", "Model");
-        if (wmi.Length > 0 && !FallbackToSmbiosSystemInfoForTesting) return wmi;
+        if (wmi.Length > 0 && !FallbackToSmbiosSystemInfoForTesting)
+        {
+            return wmi;
+        }
+
         try
         {
             if (ThrowInSystemModelForTesting)
+            {
                 throw new InvalidOperationException("Simulated system product name error");
+            }
+
             byte[] raw = GetSmbiosRaw();
-            if (raw.Length == 0) return "";
-            return FindSmbiosString(raw, 1, 0x05);
+            return raw.Length == 0 ? "" : FindSmbiosString(raw, 1, 0x05);
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query system product name"); }
         return "";
@@ -1251,9 +1543,12 @@ public static class SystemInfo
     {
         string mfr = GetSystemManufacturer();
         string product = GetSystemProductName();
-        if (string.IsNullOrEmpty(mfr)) return product;
-        if (string.IsNullOrEmpty(product)) return mfr;
-        return $"{mfr} {product}";
+        return (mfr, product) switch
+        {
+            ("", _) => product,
+            (_, "") => mfr,
+            _ => $"{mfr} {product}",
+        };
     }
 
     // Memory Modules
@@ -1261,43 +1556,49 @@ public static class SystemInfo
     /// <returns>List of dictionaries with keys: manufacturer, partNumber, serial, sizeGb, speed, ecc, formFactor, type.</returns>
     public static List<Dictionary<string, object?>> GetRamModules()
     {
-        if (_ramModulesCache is not null)
-            return _ramModulesCache;
-
-        return _ramModulesCache = QueryWmiRamModules();
+        _ramModulesCache ??= QueryWmiRamModules();
+        return _ramModulesCache;
     }
 
     private static List<Dictionary<string, object?>> QueryWmiRamModules()
     {
-        var results = new List<Dictionary<string, object?>>();
-        var smbiosMfrs = GetSmbiosRamManufacturers();
+        List<Dictionary<string, object?>> results = [];
+        List<string> smbiosMfrs = GetSmbiosRamManufacturers();
         int moduleIdx = 0;
         try
         {
-            using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_PhysicalMemory");
-            using var coll = searcher.Get();
+            using ManagementObjectSearcher searcher = new("SELECT * FROM Win32_PhysicalMemory");
+            using ManagementObjectCollection coll = searcher.Get();
             foreach (ManagementBaseObject mo in coll)
             {
                 using (mo)
                 {
-                    ulong capacity = Convert.ToUInt64(mo["Capacity"] ?? 0UL);
-                    if (capacity == 0) continue;
+                    ulong capacity = Convert.ToUInt64(mo["Capacity"] ?? 0UL, System.Globalization.CultureInfo.InvariantCulture);
+                    if (capacity == 0)
+                    {
+                        continue;
+                    }
 
                     string mfr = moduleIdx < smbiosMfrs.Count ? smbiosMfrs[moduleIdx] : "";
                     if (string.IsNullOrEmpty(mfr))
+                    {
                         mfr = (mo[ManufacturerProperty] as string ?? "").Trim();
+                    }
+
                     moduleIdx++;
 
                     string partNumber = (mo["PartNumber"] as string ?? "").Trim();
                     string serial = (mo["SerialNumber"] as string ?? "").Trim();
-                    uint configuredSpeed = Convert.ToUInt32(mo["ConfiguredClockSpeed"] ?? 0U);
-                    uint ratedSpeed = Convert.ToUInt32(mo["Speed"] ?? 0U);
+                    uint configuredSpeed = Convert.ToUInt32(mo["ConfiguredClockSpeed"] ?? 0U, System.Globalization.CultureInfo.InvariantCulture);
+                    uint ratedSpeed = Convert.ToUInt32(mo["Speed"] ?? 0U, System.Globalization.CultureInfo.InvariantCulture);
                     string speedDisplay = FormatRamModuleSpeed(configuredSpeed, ratedSpeed);
 
-                    ushort ff = Convert.ToUInt16(mo["FormFactor"] ?? (ushort)0);
-                    ushort mt = Convert.ToUInt16(mo["MemoryType"] ?? (ushort)0);
+                    ushort ff = Convert.ToUInt16(mo["FormFactor"] ?? (ushort)0, System.Globalization.CultureInfo.InvariantCulture);
+                    ushort mt = Convert.ToUInt16(mo["MemoryType"] ?? (ushort)0, System.Globalization.CultureInfo.InvariantCulture);
                     if (mt == 0)
-                        mt = Convert.ToUInt16(mo["SMBIOSMemoryType"] ?? (ushort)0);
+                    {
+                        mt = Convert.ToUInt16(mo["SMBIOSMemoryType"] ?? (ushort)0, System.Globalization.CultureInfo.InvariantCulture);
+                    }
 
                     results.Add(new()
                     {
@@ -1331,13 +1632,19 @@ public static class SystemInfo
 
     private static List<string> GetSmbiosRamManufacturers()
     {
-        var mfrs = new List<string>();
+        List<string> mfrs = [];
         try
         {
             if (SkipSmbiosMaxSpeedForTesting)
+            {
                 throw new InvalidOperationException(SkipSmbiosSpeedForTestingMessage);
+            }
+
             byte[] raw = GetSmbiosRaw();
-            if (raw.Length == 0) return mfrs;
+            if (raw.Length == 0)
+            {
+                return mfrs;
+            }
 
             ParseSmbiosRamManufacturers(raw, mfrs);
         }
@@ -1352,7 +1659,10 @@ public static class SystemInfo
         {
             byte t = raw[p];
             byte len = raw[p + 1];
-            if (len < 4 || p + len > raw.Length) break;
+            if (len < 4 || p + len > raw.Length)
+            {
+                break;
+            }
 
             if (t == 17 && len > 0x17)
             {
@@ -1361,62 +1671,72 @@ public static class SystemInfo
             }
 
             p = AdvanceSmbiosPointer(raw, p, len);
-            if (t == 127) break;
+            if (t == 127)
+            {
+                break;
+            }
         }
     }
 
-    internal static string FormFactorLabel(int ff) => ff switch
+    internal static string FormFactorLabel(int ff)
     {
-        0x01 => "Other",
-        0x02 => UnknownLabel,
-        0x03 => "SIMM",
-        0x04 => "SIP",
-        0x05 => "Chip",
-        0x06 => "DIP",
-        0x07 => "ZIP",
-        0x08 => "Proprietary Card",
-        0x09 => "DIMM",
-        0x0A => "SODIMM",
-        0x0B => "SORDIMM",
-        0x0C => "Mini-DIMM",
-        0x0D => "Mini-RDIMM",
-        _ => $"Type{ff:X}",
-    };
+        return ff switch
+        {
+            0x01 => "Other",
+            0x02 => UnknownLabel,
+            0x03 => "SIMM",
+            0x04 => "SIP",
+            0x05 => "Chip",
+            0x06 => "DIP",
+            0x07 => "ZIP",
+            0x08 => "Proprietary Card",
+            0x09 => "DIMM",
+            0x0A => "SODIMM",
+            0x0B => "SORDIMM",
+            0x0C => "Mini-DIMM",
+            0x0D => "Mini-RDIMM",
+            _ => $"Type{ff:X}",
+        };
+    }
 
-    internal static string MemoryTypeLabel(int mt) => mt switch
+    internal static string MemoryTypeLabel(int mt)
     {
-        0x00 => UnknownLabel,
-        0x11 => "SDRAM",
-        0x12 => "DDR",
-        0x13 => "DDR2",
-        0x14 => "DDR2 FB-DIMM",
-        0x18 => "DDR3",
-        0x19 => "DDR3 FB-DIMM",
-        0x1A => "DDR4",
-        0x1B => "LPDDR",
-        0x1C => "LPDDR2",
-        0x1D => "LPDDR3",
-        0x1E => "LPDDR4",
-        0x20 => "HBM",
-        0x21 => "HBM2",
-        0x22 => "DDR5",
-        0x23 => "LPDDR5",
-        0x24 => "HBM3",
-        0x26 => "LPDDR5X",
-        _ => $"Type{mt:X}",
-    };
+        return mt switch
+        {
+            0x00 => UnknownLabel,
+            0x11 => "SDRAM",
+            0x12 => "DDR",
+            0x13 => "DDR2",
+            0x14 => "DDR2 FB-DIMM",
+            0x18 => "DDR3",
+            0x19 => "DDR3 FB-DIMM",
+            0x1A => "DDR4",
+            0x1B => "LPDDR",
+            0x1C => "LPDDR2",
+            0x1D => "LPDDR3",
+            0x1E => "LPDDR4",
+            0x20 => "HBM",
+            0x21 => "HBM2",
+            0x22 => "DDR5",
+            0x23 => "LPDDR5",
+            0x24 => "HBM3",
+            0x26 => "LPDDR5X",
+            _ => $"Type{mt:X}",
+        };
+    }
 
     /// <summary>Gets the RAM technology type (e.g. <c>DDR5</c>, <c>DDR4</c>) from WMI, falling back to SMBIOS Type 17.</summary>
     /// <returns>Memory type label or <c>Unknown</c> if detection fails.</returns>
     public static string GetRamType()
     {
         string wmiType = QueryRamTypeWmi();
-        if (!string.IsNullOrEmpty(wmiType)) return wmiType;
+        if (!string.IsNullOrEmpty(wmiType))
+        {
+            return wmiType;
+        }
 
         string smbiosType = QueryRamTypeSmbios();
-        if (!string.IsNullOrEmpty(smbiosType)) return smbiosType;
-
-        return MemoryTypeLabel(0);
+        return !string.IsNullOrEmpty(smbiosType) ? smbiosType : MemoryTypeLabel(0);
     }
 
     private static string QueryRamTypeWmi()
@@ -1424,17 +1744,26 @@ public static class SystemInfo
         try
         {
             if (ThrowInRamTypeForTesting)
+            {
                 throw new InvalidOperationException("Simulated RAM type WMI failure");
-            using var searcher = new ManagementObjectSearcher("SELECT MemoryType, SMBIOSMemoryType FROM Win32_PhysicalMemory");
-            using var results = searcher.Get();
+            }
+
+            using ManagementObjectSearcher searcher = new("SELECT MemoryType, SMBIOSMemoryType FROM Win32_PhysicalMemory");
+            using ManagementObjectCollection results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
                 using (mo)
                 {
-                    ushort mt = Convert.ToUInt16(mo["MemoryType"] ?? (ushort)0);
+                    ushort mt = Convert.ToUInt16(mo["MemoryType"] ?? (ushort)0, System.Globalization.CultureInfo.InvariantCulture);
                     if (mt == 0)
-                        mt = Convert.ToUInt16(mo["SMBIOSMemoryType"] ?? (ushort)0);
-                    if (mt != 0) return MemoryTypeLabel(mt);
+                    {
+                        mt = Convert.ToUInt16(mo["SMBIOSMemoryType"] ?? (ushort)0, System.Globalization.CultureInfo.InvariantCulture);
+                    }
+
+                    if (mt != 0)
+                    {
+                        return MemoryTypeLabel(mt);
+                    }
                 }
             }
         }
@@ -1447,10 +1776,16 @@ public static class SystemInfo
         try
         {
             if (ThrowInRamTypeForTesting)
+            {
                 throw new InvalidOperationException("Simulated RAM type SMBIOS failure");
+            }
+
             byte[] raw = GetSmbiosRaw();
             int mt = FindSmbiosType17MemoryType(raw);
-            if (mt > 0) return MemoryTypeLabel(mt);
+            if (mt > 0)
+            {
+                return MemoryTypeLabel(mt);
+            }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to detect memory type via SMBIOS tables"); }
         return "";
@@ -1458,18 +1793,31 @@ public static class SystemInfo
 
     private static int FindSmbiosType17MemoryType(byte[] raw)
     {
-        if (raw.Length == 0) return 0;
+        if (raw.Length == 0)
+        {
+            return 0;
+        }
+
         int p = 0;
         while (p < raw.Length)
         {
             byte t = raw[p];
             byte len = raw[p + 1];
-            if (len < 4 || p + len > raw.Length) break;
+            if (len < 4 || p + len > raw.Length)
+            {
+                break;
+            }
+
             if (t == 17 && len > 0x12 && raw[p + 0x12] > 0)
+            {
                 return raw[p + 0x12];
+            }
 
             p = AdvanceSmbiosPointer(raw, p, len);
-            if (t == 127) break;
+            if (t == 127)
+            {
+                break;
+            }
         }
         return 0;
     }
@@ -1477,7 +1825,11 @@ public static class SystemInfo
     private static int AdvanceSmbiosPointer(byte[] raw, int p, byte len)
     {
         p += len;
-        while (p < raw.Length && !(raw[p] == 0 && raw[p + 1] == 0)) p++;
+        while (p < raw.Length && !(raw[p] == 0 && raw[p + 1] == 0))
+        {
+            p++;
+        }
+
         return p + 2;
     }
 
@@ -1492,16 +1844,28 @@ public static class SystemInfo
     /// <summary>Detects whether the system has a battery (laptop/tablet).</summary>
     public static bool HasBattery()
     {
-        if (HasBatteryOverride.HasValue) return HasBatteryOverride.Value;
-        if (_hasBatteryCache.HasValue) return _hasBatteryCache.Value;
+        if (HasBatteryOverride.HasValue)
+        {
+            return HasBatteryOverride.Value;
+        }
+
+        if (_hasBatteryCache.HasValue)
+        {
+            return _hasBatteryCache.Value;
+        }
 
         bool hasBattery = false;
         try
         {
             if (ThrowInPowerStatusForTesting)
+            {
                 throw new InvalidOperationException("Simulated power status error");
-            if (NativeMethods.GetSystemPowerStatus(out var sps))
+            }
+
+            if (NativeMethods.GetSystemPowerStatus(out NativeMethods.SystemPowerStatus sps))
+            {
                 hasBattery = sps.BatteryFlag != 128;
+            }
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query battery status via system power API"); }
 
@@ -1512,9 +1876,12 @@ public static class SystemInfo
             try
             {
                 if (ThrowInWin32BatteryForTesting)
+                {
                     throw new InvalidOperationException("Simulated Win32_Battery query error");
-                using var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_Battery");
-                using var results = searcher.Get();
+                }
+
+                using ManagementObjectSearcher searcher = new("SELECT * FROM Win32_Battery");
+                using ManagementObjectCollection results = searcher.Get();
                 if (results.Count > 0 || MockBatteryDetectedViaWmiForTesting)
                 {
                     hasBattery = true;
@@ -1532,27 +1899,40 @@ public static class SystemInfo
     private static string GetSmbiosBatteryString(int offset)
     {
         byte[] raw = GetSmbiosRaw();
-        if (raw.Length == 0) return "";
-        return FindSmbiosString(raw, 22, (byte)offset);
+        return raw.Length == 0 ? "" : FindSmbiosString(raw, 22, (byte)offset);
     }
 
     private static int GetSmbiosBatteryWord(int offset)
     {
         byte[] raw = GetSmbiosRaw();
-        if (raw.Length == 0) return 0;
+        if (raw.Length == 0)
+        {
+            return 0;
+        }
+
         int p = 0;
         while (p < raw.Length)
         {
             byte t = raw[p];
             byte len = raw[p + 1];
-            if (len < 4 || p + len > raw.Length) break;
+            if (len < 4 || p + len > raw.Length)
+            {
+                break;
+            }
+
             if (t == 22 && offset + 2 <= len)
             {
                 int val = raw[p + offset] | (raw[p + offset + 1] << 8);
-                if (val > 0) return val;
+                if (val > 0)
+                {
+                    return val;
+                }
             }
             p = AdvanceSmbiosPointer(raw, p, len);
-            if (t == 127) break;
+            if (t == 127)
+            {
+                break;
+            }
         }
         return 0;
     }
@@ -1560,7 +1940,11 @@ public static class SystemInfo
     // Battery helpers
     private static int TryParseWmiInt(object? val)
     {
-        if (val is null) return 0;
+        if (val is null)
+        {
+            return 0;
+        }
+
         string s = val.ToString()?.Trim() ?? "";
         return s.Length > 0 && int.TryParse(s, out int n) && n > 0 ? n : 0;
     }
@@ -1610,24 +1994,35 @@ public static class SystemInfo
     private static string QueryRootWmiString(string className, string property)
     {
         if (QueryRootWmiStringOverride is not null)
+        {
             return QueryRootWmiStringOverride(className, property);
+        }
 
         try
         {
             if (ThrowInRootWmiForTesting)
+            {
                 throw new ManagementException("Simulated ROOT\\WMI management failure");
+            }
+
             if (ThrowInRootWmiGenericExceptionForTesting)
+            {
                 throw new InvalidOperationException("Simulated ROOT\\WMI generic failure");
-            var scope = new ManagementScope(@"\\.\ROOT\WMI");
+            }
+
+            ManagementScope scope = new(@"\\.\ROOT\WMI");
             scope.Connect();
-            using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT {property} FROM {className}"));
-            using var results = searcher.Get();
+            using ManagementObjectSearcher searcher = new(scope, new ObjectQuery($"SELECT {property} FROM {className}"));
+            using ManagementObjectCollection results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
                 using (mo)
                 {
                     string val = (mo[property] as string ?? "").Trim();
-                    if (val.Length > 0) return val;
+                    if (val.Length > 0)
+                    {
+                        return val;
+                    }
                 }
             }
         }
@@ -1646,21 +2041,31 @@ public static class SystemInfo
     private static int QueryRootWmiInt(string className, string property)
     {
         if (QueryRootWmiIntOverride is not null)
+        {
             return QueryRootWmiIntOverride(className, property);
+        }
 
         try
         {
             if (ThrowInRootWmiForTesting)
+            {
                 throw new ManagementException("Simulated ROOT\\WMI management failure");
+            }
+
             if (ThrowInRootWmiGenericExceptionForTesting)
+            {
                 throw new InvalidOperationException("Simulated ROOT\\WMI generic failure");
-            var scope = new ManagementScope(@"\\.\ROOT\WMI");
+            }
+
+            ManagementScope scope = new(@"\\.\ROOT\WMI");
             scope.Connect();
-            using var searcher = new ManagementObjectSearcher(scope, new ObjectQuery($"SELECT {property} FROM {className}"));
-            using var results = searcher.Get();
-            using var mo = results.Cast<ManagementBaseObject>().FirstOrDefault();
+            using ManagementObjectSearcher searcher = new(scope, new ObjectQuery($"SELECT {property} FROM {className}"));
+            using ManagementObjectCollection results = searcher.Get();
+            using ManagementBaseObject? mo = results.Cast<ManagementBaseObject>().FirstOrDefault();
             if (mo is not null)
+            {
                 return TryParseWmiInt(mo[property]);
+            }
         }
         catch (ManagementException ex)
         {
@@ -1675,18 +2080,21 @@ public static class SystemInfo
 
     internal static bool IsValidBatteryString(string? s)
     {
-        if (string.IsNullOrWhiteSpace(s)) return false;
+        if (string.IsNullOrWhiteSpace(s))
+        {
+            return false;
+        }
+
         string trimmed = s.Trim();
-        if (trimmed.Length == 0) return false;
-        if (trimmed.Contains("Virtual Battery", StringComparison.OrdinalIgnoreCase)) return false;
-        if (trimmed.Contains("CRB Battery", StringComparison.OrdinalIgnoreCase)) return false;
-        if (trimmed.StartsWith("CRB", StringComparison.OrdinalIgnoreCase)) return false;
-        if (trimmed.Equals("Fake", StringComparison.OrdinalIgnoreCase)) return false;
-        if (trimmed.Equals("None", StringComparison.OrdinalIgnoreCase)) return false;
-        if (trimmed.Equals("Unknown", StringComparison.OrdinalIgnoreCase)) return false;
-        if (trimmed.Contains("To be filled", StringComparison.OrdinalIgnoreCase)) return false;
-        if (trimmed.StartsWith('-') && trimmed.EndsWith('-')) return false;
-        return true;
+        return trimmed.Length > 0
+            && !trimmed.Contains("Virtual Battery", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.Contains("CRB Battery", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.StartsWith("CRB", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.Equals("Fake", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.Equals("None", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.Equals("Unknown", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.Contains("To be filled", StringComparison.OrdinalIgnoreCase)
+            && (!trimmed.StartsWith('-') || !trimmed.EndsWith('-'));
     }
 
     private static string QueryWin32BatteryName()
@@ -1694,17 +2102,26 @@ public static class SystemInfo
         try
         {
             if (ThrowInWin32BatteryForTesting)
+            {
                 throw new ManagementException("Simulated Win32_Battery name failure");
+            }
+
             if (ThrowInWin32BatteryGenericExceptionForTesting)
+            {
                 throw new InvalidOperationException("Simulated Win32_Battery generic failure");
-            using var searcher = new ManagementObjectSearcher("SELECT Name FROM Win32_Battery");
-            using var results = searcher.Get();
+            }
+
+            using ManagementObjectSearcher searcher = new("SELECT Name FROM Win32_Battery");
+            using ManagementObjectCollection results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
                 using (mo)
                 {
                     string name = (mo["Name"] as string ?? "").Trim();
-                    if (name.Length > 0) return name;
+                    if (name.Length > 0)
+                    {
+                        return name;
+                    }
                 }
             }
         }
@@ -1742,18 +2159,25 @@ public static class SystemInfo
 
     internal static string ResolveBatteryVendorToken(string text)
     {
-        if (string.IsNullOrWhiteSpace(text)) return "";
-
-        foreach (var (pattern, brand) in KnownBatteryVendors)
+        if (string.IsNullOrWhiteSpace(text))
         {
-            if (text.Contains(pattern, StringComparison.OrdinalIgnoreCase))
-                return brand;
+            return "";
         }
 
-        foreach (var (code, brand) in KnownBatteryCodes)
+        foreach ((string? pattern, string? brand) in KnownBatteryVendors)
+        {
+            if (text.Contains(pattern, StringComparison.OrdinalIgnoreCase))
+            {
+                return brand;
+            }
+        }
+
+        foreach ((string? code, string? brand) in KnownBatteryCodes)
         {
             if (text.Equals(code, StringComparison.OrdinalIgnoreCase))
+            {
                 return brand;
+            }
 
             int idx = text.IndexOf(code, StringComparison.OrdinalIgnoreCase);
             if (idx >= 0)
@@ -1762,7 +2186,9 @@ public static class SystemInfo
                 int rightIdx = idx + code.Length;
                 bool rightBoundary = rightIdx >= text.Length || !char.IsLower(text[rightIdx]);
                 if (leftBoundary && rightBoundary)
+                {
                     return brand;
+                }
             }
         }
 
@@ -1774,17 +2200,26 @@ public static class SystemInfo
         try
         {
             if (ThrowInWin32BatteryForTesting)
+            {
                 throw new ManagementException("Simulated Win32_Battery devid failure");
+            }
+
             if (ThrowInWin32BatteryGenericExceptionForTesting)
+            {
                 throw new InvalidOperationException("Simulated Win32_Battery generic devid failure");
-            using var searcher = new ManagementObjectSearcher("SELECT DeviceID, Manufacturer, Name FROM Win32_Battery");
-            using var results = searcher.Get();
+            }
+
+            using ManagementObjectSearcher searcher = new("SELECT DeviceID, Manufacturer, Name FROM Win32_Battery");
+            using ManagementObjectCollection results = searcher.Get();
             foreach (ManagementBaseObject mo in results)
             {
                 using (mo)
                 {
                     string mfr = ResolveManufacturerFromBatteryObject(mo);
-                    if (mfr.Length > 0) return mfr;
+                    if (mfr.Length > 0)
+                    {
+                        return mfr;
+                    }
                 }
             }
         }
@@ -1804,7 +2239,10 @@ public static class SystemInfo
 
         string devId = (mo["DeviceID"] as string ?? "").Trim();
         string devResolved = ResolveBatteryVendorToken(devId);
-        if (devResolved.Length > 0) return devResolved;
+        if (devResolved.Length > 0)
+        {
+            return devResolved;
+        }
 
         string name = (mo["Name"] as string ?? "").Trim();
         return ResolveBatteryVendorToken(name);
@@ -1814,17 +2252,26 @@ public static class SystemInfo
     /// <returns>e.g. <c>Sunwoda</c>, <c>BYD</c>, <c>Simplo</c> or empty if no battery present.</returns>
     public static string GetBatteryManufacturer()
     {
-        if (!HasBattery()) return "";
-        if (_batteryManufacturerCache is not null) return _batteryManufacturerCache;
+        if (!HasBattery())
+        {
+            return "";
+        }
+
+        if (_batteryManufacturerCache is not null)
+        {
+            return _batteryManufacturerCache;
+        }
 
         // 1. Live ACPI battery static data from root\wmi (queried from battery BMS)
         string wmi = QueryRootWmiString("BatteryStaticData", "ManufactureName");
         if (IsValidBatteryString(wmi))
         {
-            foreach (var (code, brand) in KnownBatteryCodes)
+            foreach ((string? code, string? brand) in KnownBatteryCodes)
             {
                 if (wmi.Equals(code, StringComparison.OrdinalIgnoreCase))
+                {
                     return _batteryManufacturerCache = brand;
+                }
             }
             return _batteryManufacturerCache = wmi;
         }
@@ -1833,54 +2280,78 @@ public static class SystemInfo
         string smbios = GetSmbiosBatteryString(0x05);
         if (IsValidBatteryString(smbios))
         {
-            foreach (var (code, brand) in KnownBatteryCodes)
+            foreach ((string? code, string? brand) in KnownBatteryCodes)
             {
                 if (smbios.Equals(code, StringComparison.OrdinalIgnoreCase))
+                {
                     return _batteryManufacturerCache = brand;
+                }
             }
             return _batteryManufacturerCache = smbios;
         }
 
         // 3. Fallback: Parse manufacturer from Win32_Battery DeviceID (e.g. "818SunwodaL24D4PC0")
         string win32Mfr = QueryWin32BatteryManufacturer();
-        if (IsValidBatteryString(win32Mfr)) return _batteryManufacturerCache = win32Mfr;
+        if (IsValidBatteryString(win32Mfr))
+        {
+            return _batteryManufacturerCache = win32Mfr;
+        }
 
         // 4. Fallback: System OEM
         string oem = GetSystemManufacturer();
-        if (IsValidBatteryString(oem) && !oem.Equals("System manufacturer", StringComparison.OrdinalIgnoreCase))
-            return _batteryManufacturerCache = oem;
-
-        return _batteryManufacturerCache = "";
+        _batteryManufacturerCache = IsValidBatteryString(oem) && !oem.Equals("System manufacturer", StringComparison.OrdinalIgnoreCase)
+            ? oem
+            : "";
+        return _batteryManufacturerCache;
     }
 
     /// <summary>Gets the battery device name from WMI or SMBIOS.</summary>
     /// <returns>Device name or empty if no battery present.</returns>
     public static string GetBatteryDeviceName()
     {
-        if (!HasBattery()) return "";
-        if (_batteryDeviceNameCache is not null) return _batteryDeviceNameCache;
+        if (!HasBattery())
+        {
+            return "";
+        }
+
+        if (_batteryDeviceNameCache is not null)
+        {
+            return _batteryDeviceNameCache;
+        }
 
         // 1. Live ACPI battery static data from root\wmi
         string staticName = QueryRootWmiString("BatteryStaticData", "DeviceName");
-        if (IsValidBatteryString(staticName)) return _batteryDeviceNameCache = staticName;
+        if (IsValidBatteryString(staticName))
+        {
+            return _batteryDeviceNameCache = staticName;
+        }
 
         // 2. Win32_Battery Name
         string win32Name = QueryWin32BatteryName();
-        if (IsValidBatteryString(win32Name)) return _batteryDeviceNameCache = win32Name;
+        if (IsValidBatteryString(win32Name))
+        {
+            return _batteryDeviceNameCache = win32Name;
+        }
 
         // 3. SMBIOS Type 22 (Portable Battery) if valid and not a virtual/dummy placeholder
         string smbios = GetSmbiosBatteryString(0x08);
-        if (IsValidBatteryString(smbios)) return _batteryDeviceNameCache = smbios;
-
-        return _batteryDeviceNameCache = "";
+        _batteryDeviceNameCache = IsValidBatteryString(smbios) ? smbios : "";
+        return _batteryDeviceNameCache;
     }
 
     /// <summary>Gets the battery design capacity in mWh as integer.</summary>
     /// <returns>Integer design capacity in mWh or 0 if unavailable.</returns>
     public static int GetBatteryDesignCapacityMwh()
     {
-        if (!HasBattery()) return 0;
-        if (_batteryDesignCapacityMwhCache.HasValue) return _batteryDesignCapacityMwhCache.Value;
+        if (!HasBattery())
+        {
+            return 0;
+        }
+
+        if (_batteryDesignCapacityMwhCache.HasValue)
+        {
+            return _batteryDesignCapacityMwhCache.Value;
+        }
 
         // 1. Live ACPI battery static data from root\wmi
         int staticMwh = QueryRootWmiInt("BatteryStaticData", "DesignedCapacity");
@@ -1906,8 +2377,16 @@ public static class SystemInfo
     /// <returns>Integer full charged capacity in mWh or 0 if unavailable.</returns>
     public static int GetBatteryFullChargedCapacityMwh()
     {
-        if (!HasBattery()) return 0;
-        if (_batteryFullChargeCapacityMwhCache.HasValue) return _batteryFullChargeCapacityMwhCache.Value;
+        if (!HasBattery())
+        {
+            return 0;
+        }
+
+        if (_batteryFullChargeCapacityMwhCache.HasValue)
+        {
+            return _batteryFullChargeCapacityMwhCache.Value;
+        }
+
         int fccWmi = QueryRootWmiInt("BatteryFullChargedCapacity", "FullChargedCapacity");
         if (fccWmi > 0)
         {
@@ -1922,8 +2401,16 @@ public static class SystemInfo
     /// <returns>e.g. <c>50000 mWh</c> or empty if unavailable.</returns>
     public static string GetBatteryDesignCapacity()
     {
-        if (!HasBattery()) return "";
-        if (_batteryDesignCapacityCache is not null) return _batteryDesignCapacityCache;
+        if (!HasBattery())
+        {
+            return "";
+        }
+
+        if (_batteryDesignCapacityCache is not null)
+        {
+            return _batteryDesignCapacityCache;
+        }
+
         int mwh = GetBatteryDesignCapacityMwh();
         string formatted = mwh > 0 ? $"{mwh} mWh" : "";
         _batteryDesignCapacityCache = formatted;
@@ -1934,8 +2421,16 @@ public static class SystemInfo
     /// <returns>e.g. <c>45000 mWh</c> or empty if unavailable.</returns>
     public static string GetBatteryFullChargedCapacity()
     {
-        if (!HasBattery()) return "";
-        if (_batteryFullChargeCapacityCache is not null) return _batteryFullChargeCapacityCache;
+        if (!HasBattery())
+        {
+            return "";
+        }
+
+        if (_batteryFullChargeCapacityCache is not null)
+        {
+            return _batteryFullChargeCapacityCache;
+        }
+
         int mwh = GetBatteryFullChargedCapacityMwh();
         string formatted = mwh > 0 ? $"{mwh} mWh" : "";
         _batteryFullChargeCapacityCache = formatted;
@@ -1946,8 +2441,16 @@ public static class SystemInfo
     /// <returns>Cycle count or 0 if unavailable.</returns>
     public static int GetBatteryCycleCount()
     {
-        if (!HasBattery()) return 0;
-        if (_batteryCycleCountCache.HasValue) return _batteryCycleCountCache.Value;
+        if (!HasBattery())
+        {
+            return 0;
+        }
+
+        if (_batteryCycleCountCache.HasValue)
+        {
+            return _batteryCycleCountCache.Value;
+        }
+
         int cycles = QueryRootWmiInt("BatteryCycleCount", "CycleCount");
         int resolvedCycles = cycles > 0 ? cycles : 0;
         _batteryCycleCountCache = resolvedCycles;
@@ -1958,22 +2461,28 @@ public static class SystemInfo
     /// <returns>Health percentage (e.g. 94.5), or 0 if unavailable.</returns>
     public static double GetBatteryHealthPct()
     {
-        if (!HasBattery()) return 0;
+        if (!HasBattery())
+        {
+            return 0;
+        }
+
         int designMwh = GetBatteryDesignCapacityMwh();
         int fullMwh = GetBatteryFullChargedCapacityMwh();
-        if (designMwh <= 0 || fullMwh <= 0) return 0;
-        return Math.Min(100.0, Math.Round((double)fullMwh / designMwh * 100.0, 1));
+        return designMwh <= 0 || fullMwh <= 0 ? 0 : Math.Min(100.0, Math.Round((double)fullMwh / designMwh * 100.0, 1));
     }
 
     /// <summary>Gets the battery wear level percentage based on full charge vs design capacity.</summary>
     /// <returns>Wear level percentage (e.g. 5.5), or 0 if unavailable or no wear.</returns>
     public static double GetBatteryWearLevelPct()
     {
-        if (!HasBattery()) return 0;
+        if (!HasBattery())
+        {
+            return 0;
+        }
+
         int designMwh = GetBatteryDesignCapacityMwh();
         int fullMwh = GetBatteryFullChargedCapacityMwh();
-        if (designMwh <= 0 || fullMwh <= 0) return 0;
-        return Math.Max(0.0, Math.Round((1.0 - ((double)fullMwh / designMwh)) * 100.0, 1));
+        return designMwh <= 0 || fullMwh <= 0 ? 0 : Math.Max(0.0, Math.Round((1.0 - ((double)fullMwh / designMwh)) * 100.0, 1));
     }
 
     // PSU (SMBIOS Type 39)
@@ -1984,15 +2493,25 @@ public static class SystemInfo
         try
         {
             if (SkipSmbiosMaxSpeedForTesting)
+            {
                 throw new InvalidOperationException(SkipSmbiosSpeedForTestingMessage);
+            }
+
             byte[] raw = GetSmbiosRaw();
-            if (raw.Length == 0) return "";
+            if (raw.Length == 0)
+            {
+                return "";
+            }
+
             string mfr = FindSmbiosString(raw, 39, 0x06);
             string model = FindSmbiosString(raw, 39, 0x08);
-            if (string.IsNullOrEmpty(mfr) && string.IsNullOrEmpty(model)) return "";
-            if (string.IsNullOrEmpty(mfr)) return model;
-            if (string.IsNullOrEmpty(model)) return mfr;
-            return $"{mfr} {model}";
+            return (mfr, model) switch
+            {
+                ("", "") => "",
+                ("", _) => model,
+                (_, "") => mfr,
+                _ => $"{mfr} {model}",
+            };
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query power supply name from SMBIOS"); return ""; }
     }
@@ -2004,10 +2523,12 @@ public static class SystemInfo
         try
         {
             if (SkipSmbiosMaxSpeedForTesting)
+            {
                 throw new InvalidOperationException(SkipSmbiosSpeedForTestingMessage);
+            }
+
             byte[] raw = GetSmbiosRaw();
-            if (raw.Length == 0) return "";
-            return ParseSmbiosPsuMaxCapacity(raw);
+            return raw.Length == 0 ? "" : ParseSmbiosPsuMaxCapacity(raw);
         }
         catch (Exception ex) { Diagnostics.Log.Error(ex, "Failed to query power supply capacity from SMBIOS"); }
         return "";
@@ -2020,15 +2541,24 @@ public static class SystemInfo
         {
             byte t = raw[p];
             byte len = raw[p + 1];
-            if (len < 4 || p + len > raw.Length) break;
+            if (len < 4 || p + len > raw.Length)
+            {
+                break;
+            }
+
             if (t == 39 && len >= 0x0B)
             {
                 int cap = raw[p + 0x0A] | (raw[p + 0x0B] << 8);
-                if (cap > 0 && cap != 0x8000)
+                if (cap is > 0 and not 0x8000)
+                {
                     return $"{cap / 1000.0:F0} W";
+                }
             }
             p = AdvanceSmbiosPointer(raw, p, len);
-            if (t == 127) break;
+            if (t == 127)
+            {
+                break;
+            }
         }
         return "";
     }
@@ -2045,13 +2575,24 @@ public static class SystemInfo
     /// <returns>Manufacturer name or empty if unavailable.</returns>
     public static string GetDiskManufacturer()
     {
-        var drive = DiskQuery.QueryPhysicalDrive0();
-        if (drive is null) return "";
-        if (!string.IsNullOrEmpty(drive.Vendor)) return drive.Vendor;
+        DiskInfo? drive = DiskQuery.QueryPhysicalDrive0();
+        if (drive is null)
+        {
+            return "";
+        }
+
+        if (!string.IsNullOrEmpty(drive.Vendor))
+        {
+            return drive.Vendor;
+        }
         // WMI rarely populates Vendor; extract from model name instead.
         string model = drive.Model;
-        if (string.IsNullOrEmpty(model)) return "";
-        var match = BrandColorDefaults.DiskColors.Keys.FirstOrDefault(k => model.Contains(k, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(model))
+        {
+            return "";
+        }
+
+        string? match = BrandColorDefaults.DiskColors.Keys.FirstOrDefault(k => model.Contains(k, StringComparison.OrdinalIgnoreCase));
         return match ?? "";
     }
 
@@ -2062,9 +2603,7 @@ public static class SystemInfo
     {
         try
         {
-            return DiskQuery.QueryAllDrives()
-                .OrderBy(d => d.DiskIndex)
-                .ToList();
+            return [.. DiskQuery.QueryAllDrives().OrderBy(d => d.DiskIndex)];
         }
         catch (Exception ex)
         {
@@ -2078,29 +2617,43 @@ public static class SystemInfo
     /// <returns>Array of NIC info tuples (Name, Manufacturer).</returns>
     public static (string Name, string Manufacturer)[] GetNics()
     {
-        if (_nicsCache is not null) return _nicsCache;
-        var results = new List<(string, string)>();
-        var netGuid = NativeMethods.GUID_NET;
+        if (_nicsCache is not null)
+        {
+            return _nicsCache;
+        }
+
+        List<(string, string)> results = [];
+        Guid netGuid = NativeMethods.GUID_NET;
         IntPtr devInfoSet = NativeMethods.SetupDiGetClassDevs(ref netGuid, IntPtr.Zero,
             IntPtr.Zero, NativeMethods.DIGCF_PRESENT);
-        if (devInfoSet.ToInt64() == -1) return [];
+        if (devInfoSet.ToInt64() == -1)
+        {
+            return [];
+        }
 
         try
         {
-            NativeMethods.SpDevinfoData devInfo = new();
-            devInfo.cbSize = (uint)Marshal.SizeOf<NativeMethods.SpDevinfoData>();
+            NativeMethods.SpDevinfoData devInfo = new()
+            {
+                cbSize = (uint)Marshal.SizeOf<NativeMethods.SpDevinfoData>()
+            };
             uint i = 0;
 
             while (NativeMethods.SetupDiEnumDeviceInfo(devInfoSet, i++, ref devInfo))
             {
                 string name = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_DEVICEDESC);
-                if (string.IsNullOrEmpty(name)) continue;
+                if (string.IsNullOrEmpty(name))
+                {
+                    continue;
+                }
 
                 string hwId = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_HARDWAREID);
                 if (hwId.StartsWith("ROOT\\", StringComparison.OrdinalIgnoreCase) ||
                     hwId.StartsWith("SWD\\", StringComparison.OrdinalIgnoreCase) ||
                     hwId.StartsWith("WAN\\", StringComparison.OrdinalIgnoreCase))
+                {
                     continue;
+                }
 
                 if (name.Contains("Miniport", StringComparison.OrdinalIgnoreCase) ||
                     name.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
@@ -2111,7 +2664,9 @@ public static class SystemInfo
                     name.Contains("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase) ||
                     name.Contains("Kernel Debug", StringComparison.OrdinalIgnoreCase) ||
                     name.Contains("Hyper-V", StringComparison.OrdinalIgnoreCase))
+                {
                     continue;
+                }
 
                 string mfr = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_MFG);
                 results.Add((name, mfr));
@@ -2120,7 +2675,7 @@ public static class SystemInfo
         finally { NativeMethods.SetupDiDestroyDeviceInfoList(devInfoSet); }
 
         // Sort wired adapters first; OrderBy is stable, so SetupDi order is preserved within each group
-        _nicsCache = results.OrderBy(r => IsWirelessAdapter(r.Item1)).ToArray();
+        _nicsCache = [.. results.OrderBy(r => IsWirelessAdapter(r.Item1))];
         return _nicsCache;
     }
 
@@ -2139,16 +2694,28 @@ public static class SystemInfo
     /// <returns>OS display version or empty if unavailable.</returns>
     public static string GetOsDisplayVersion()
     {
-        if (_osVersionCache is not null) return _osVersionCache;
+        if (_osVersionCache is not null)
+        {
+            return _osVersionCache;
+        }
+
         try
         {
-            using var key = Registry.LocalMachine.OpenSubKey(
+            using RegistryKey? key = Registry.LocalMachine.OpenSubKey(
                 @"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-            if (key is null) return "";
+            if (key is null)
+            {
+                return "";
+            }
+
             string? product = key.GetValue("ProductName")?.ToString();
             string? display = key.GetValue("DisplayVersion")?.ToString();
             string? build = key.GetValue("CurrentBuild")?.ToString();
-            if (string.IsNullOrEmpty(product)) return "";
+            if (string.IsNullOrEmpty(product))
+            {
+                return "";
+            }
+
             string osName = product;
             if (int.TryParse(build, out int buildNumber) && buildNumber >= 22000 &&
                 product.StartsWith("Windows 10", StringComparison.OrdinalIgnoreCase))
@@ -2169,47 +2736,65 @@ public static class SystemInfo
     public static string GetCpuColor()
     {
         string vendor = GetCpuVendor();
-        return BrandColorDefaults.CpuColors.TryGetValue(vendor, out var c) ? c : "";
+        return BrandColorDefaults.CpuColors.TryGetValue(vendor, out string? c) ? c : "";
     }
 
     /// <summary>Gets the brand color hex for the primary (preferably dedicated) GPU vendor.</summary>
     /// <returns>Hex color string or empty if unknown.</returns>
     public static string GetGpuColor()
     {
-        var gpus = GetGpus();
-        var ded = gpus.FirstOrDefault(g => g.IsDedicated);
-        if (!string.IsNullOrEmpty(ded.Vendor))
-            return BrandColorDefaults.GpuColors.TryGetValue(ded.Vendor, out var c) ? c : "";
+        (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)[] gpus = GetGpus();
+        (_, string Vendor, _, _, _) = gpus.FirstOrDefault(g => g.IsDedicated);
+        if (!string.IsNullOrEmpty(Vendor))
+        {
+            return BrandColorDefaults.GpuColors.TryGetValue(Vendor, out string? c) ? c : "";
+        }
 
         string prevVendor = ResolveDedicatedGpuVendorFromPreviousState();
-        if (!string.IsNullOrEmpty(prevVendor) && BrandColorDefaults.GpuColors.TryGetValue(prevVendor, out var pc))
+        if (!string.IsNullOrEmpty(prevVendor) && BrandColorDefaults.GpuColors.TryGetValue(prevVendor, out string? pc))
+        {
             return pc;
+        }
 
-        foreach (var g in gpus)
-            if (BrandColorDefaults.GpuColors.TryGetValue(g.Vendor, out var c))
+        foreach ((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g in gpus)
+        {
+            if (BrandColorDefaults.GpuColors.TryGetValue(g.Vendor, out string? c))
+            {
                 return c;
+            }
+        }
+
         return "";
     }
 
     /// <summary>Gets the name of the primary GPU vendor.</summary>
     public static string GetGpuVendor()
     {
-        var gpus = GetGpus();
-        var ded = gpus.FirstOrDefault(g => g.IsDedicated);
-        if (!string.IsNullOrEmpty(ded.Vendor)) return ded.Vendor;
+        (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)[] gpus = GetGpus();
+        (_, string Vendor, _, _, _) = gpus.FirstOrDefault(g => g.IsDedicated);
+        if (!string.IsNullOrEmpty(Vendor))
+        {
+            return Vendor;
+        }
 
         string prevVendor = ResolveDedicatedGpuVendorFromPreviousState();
-        if (!string.IsNullOrEmpty(prevVendor)) return prevVendor;
-
-        return gpus.Length > 0 ? gpus[0].Vendor : UnknownLabel;
+        return prevVendor switch
+        {
+            { Length: > 0 } => prevVendor,
+            _ when gpus.Length > 0 => gpus[0].Vendor,
+            _ => UnknownLabel,
+        };
     }
 
     private static string ResolveDedicatedGpuVendorFromPreviousState()
     {
-        var prevState = HardwareInventory.ReadPreviousState();
-        if (prevState?.Graphics is not { Count: > 0 }) return string.Empty;
+        HardwareState? prevState = HardwareInventory.ReadPreviousState();
+        if (prevState?.Graphics is not { Count: > 0 })
+        {
+            return string.Empty;
+        }
 
-        var prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
+        string? prevDed = prevState.Graphics.FirstOrDefault(g => g.Contains("(Dedicated", StringComparison.OrdinalIgnoreCase));
         return string.IsNullOrEmpty(prevDed)
             ? string.Empty
             : ResolveGpuVendorFromLabel(prevDed, string.Empty);
@@ -2219,7 +2804,7 @@ public static class SystemInfo
     /// <returns>Hex color string or empty if unknown.</returns>
     public static string GetDiskColor()
     {
-        var drive = DiskQuery.QueryPhysicalDrive0();
+        DiskInfo? drive = DiskQuery.QueryPhysicalDrive0();
         return BrandColorDefaults.ResolveDiskColor(drive?.Vendor ?? "", drive?.Model ?? "");
     }
 
@@ -2228,7 +2813,7 @@ public static class SystemInfo
     public static string GetRamColor()
     {
         string mfr = GetRamManufacturer();
-        var match = BrandColorDefaults.RamColors.FirstOrDefault(kvp => mfr.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
+        KeyValuePair<string, string> match = BrandColorDefaults.RamColors.FirstOrDefault(kvp => mfr.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
         return match.Value ?? "";
     }
 
@@ -2236,12 +2821,14 @@ public static class SystemInfo
     /// <returns>Hex color string or empty if unknown.</returns>
     public static string GetNicColor()
     {
-        var nics = GetNics();
-        foreach (var (_, mfr) in nics)
+        (string Name, string Manufacturer)[] nics = GetNics();
+        foreach ((string _, string? mfr) in nics)
         {
-            var match = BrandColorDefaults.NicColors.FirstOrDefault(kvp => mfr.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
+            KeyValuePair<string, string> match = BrandColorDefaults.NicColors.FirstOrDefault(kvp => mfr.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrEmpty(match.Value))
+            {
                 return match.Value;
+            }
         }
         return "";
     }
@@ -2251,28 +2838,37 @@ public static class SystemInfo
     public static string GetSystemOemColor()
     {
         string mfr = GetSystemManufacturer();
-        var match = BrandColorDefaults.SystemOemColors.FirstOrDefault(kvp => mfr.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
+        KeyValuePair<string, string> match = BrandColorDefaults.SystemOemColors.FirstOrDefault(kvp => mfr.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
         return match.Value ?? "";
     }
 
     // Private helpers
     internal static string ParseVendor(string hwId, string name)
     {
-        if (hwId?.Contains("VEN_10DE") == true) return NvidiaVendor;
-        if (hwId?.Contains("VEN_1002") == true) return "AMD";
-        if (hwId?.Contains("VEN_8086") == true) return IntelVendor;
-        if (name.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase)) return NvidiaVendor;
-        if (name.Contains("AMD", StringComparison.OrdinalIgnoreCase) || name.Contains("Radeon", StringComparison.OrdinalIgnoreCase)) return "AMD";
-        if (name.Contains(IntelVendor, StringComparison.OrdinalIgnoreCase)) return IntelVendor;
-        return "";
+        return (hwId, name) switch
+        {
+            _ when hwId?.Contains("VEN_10DE") == true => NvidiaVendor,
+            _ when hwId?.Contains("VEN_1002") == true => "AMD",
+            _ when hwId?.Contains("VEN_8086") == true => IntelVendor,
+            _ when name.Contains(NvidiaVendor, StringComparison.OrdinalIgnoreCase) => NvidiaVendor,
+            _ when name.Contains("AMD", StringComparison.OrdinalIgnoreCase) || name.Contains("Radeon", StringComparison.OrdinalIgnoreCase) => "AMD",
+            _ when name.Contains(IntelVendor, StringComparison.OrdinalIgnoreCase) => IntelVendor,
+            _ => "",
+        };
     }
 
     private static bool IsDiscreteGpu(string name, string vendor, IntPtr devInfoSet, NativeMethods.SpDevinfoData devInfo)
     {
         if (HardwareMonitor.IsKnownIntegratedGpu(name, vendor))
+        {
             return false;
+        }
 
-        if (vendor == IntelVendor && name.Contains("Arc", StringComparison.OrdinalIgnoreCase)) return true;
+        if (vendor == IntelVendor && name.Contains("Arc", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
         if (vendor == "AMD" && (name.Contains("RX", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("PRO", StringComparison.OrdinalIgnoreCase)
                 || name.Contains("VII", StringComparison.OrdinalIgnoreCase)
@@ -2284,9 +2880,11 @@ public static class SystemInfo
         string loc = GetDevPropStr(devInfoSet, devInfo, NativeMethods.SPDRP_LOCATION_INFORMATION);
         if (!string.IsNullOrEmpty(loc))
         {
-            var m = Regex.Match(loc, @"(?i)PCI\s*bus\s*(\d+)", RegexOptions.None, TimeSpan.FromMilliseconds(250));
+            Match m = Regex.Match(loc, @"(?i)PCI\s*bus\s*(\d+)", RegexOptions.None, TimeSpan.FromMilliseconds(250));
             if (m.Success && int.TryParse(m.Groups[1].Value, out int bus))
+            {
                 return bus > 0;
+            }
         }
         return false;
     }
@@ -2310,14 +2908,26 @@ public static class SystemInfo
 
     private static byte[] GetSmbiosRaw()
     {
-        if (_smbiosCache is not null) return _smbiosCache;
+        if (_smbiosCache is not null)
+        {
+            return _smbiosCache;
+        }
+
         uint size = NativeMethods.GetSystemFirmwareTable(SMBIOS_SIGNATURE, 0, IntPtr.Zero, 0);
-        if (size == 0) return [];
+        if (size == 0)
+        {
+            return [];
+        }
+
         IntPtr buf = Marshal.AllocHGlobal((int)size);
         try
         {
             uint ret = NativeMethods.GetSystemFirmwareTable(SMBIOS_SIGNATURE, 0, buf, size);
-            if (ret <= 8) return [];
+            if (ret <= 8)
+            {
+                return [];
+            }
+
             byte[] raw = new byte[ret - 8];
             Marshal.Copy(IntPtr.Add(buf, 8), raw, 0, (int)(ret - 8));
             _smbiosCache = raw;
@@ -2333,7 +2943,10 @@ public static class SystemInfo
         {
             byte t = smbios[p];
             byte len = smbios[p + 1];
-            if (len < 4 || p + len > smbios.Length) break;
+            if (len < 4 || p + len > smbios.Length)
+            {
+                break;
+            }
 
             if (t == type && offset < len)
             {
@@ -2342,24 +2955,42 @@ public static class SystemInfo
             }
 
             p += len;
-            while (p < smbios.Length && !(smbios[p] == 0 && smbios[p + 1] == 0)) p++;
+            while (p < smbios.Length && !(smbios[p] == 0 && smbios[p + 1] == 0))
+            {
+                p++;
+            }
+
             p += 2;
-            if (t == 127) break;
+            if (t == 127)
+            {
+                break;
+            }
         }
         return "";
     }
 
     internal static string GetSmbiosString(byte[] smbios, int structStart, int dataLen, byte stringIdx)
     {
-        if (stringIdx == 0) return "";
+        if (stringIdx == 0)
+        {
+            return "";
+        }
+
         int p = structStart + dataLen;
         int idx = 1;
         while (p < smbios.Length)
         {
             int end = Array.IndexOf<byte>(smbios, 0, p);
-            if (end < 0 || end == p) break;
+            if (end < 0 || end == p)
+            {
+                break;
+            }
+
             if (idx == stringIdx)
+            {
                 return Encoding.ASCII.GetString(smbios, p, end - p);
+            }
+
             p = end + 1;
             idx++;
         }

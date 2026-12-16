@@ -10,11 +10,14 @@ public static class DatImporter
     /// <returns>Number of days successfully imported.</returns>
     public static int Import(string content)
     {
-        var uniqueDays = new HashSet<(int year, int month, int day)>();
-        using var reader = new StringReader(content);
+        HashSet<(int year, int month, int day)> uniqueDays = [];
+        using StringReader reader = new(content);
 
         string? header = reader.ReadLine();
-        if (header is null) return 0;
+        if (header is null)
+        {
+            return 0;
+        }
 
         string? line;
         while ((line = reader.ReadLine()) is not null)
@@ -32,40 +35,51 @@ public static class DatImporter
     {
         year = month = day = 0;
         downBytes = upBytes = 0;
-        if (span.Length < 16 || !TryParseDate(span, out year, out month, out day))
-        {
-            return false;
-        }
-
-        return TryParseBandwidth(span, out downBytes, out upBytes);
+        return span.Length >= 16
+            && TryParseDate(span, out year, out month, out day)
+            && TryParseBandwidth(span, out downBytes, out upBytes);
     }
 
     private static bool TryParseDate(ReadOnlySpan<char> span, out int year, out int month, out int day)
     {
         year = month = day = 0;
-        if (span[4] != '/' || span[7] != '/') return false;
-        if (!int.TryParse(span[..4], NumberStyles.None, CultureInfo.InvariantCulture, out year)) return false;
-        if (!int.TryParse(span[5..7], NumberStyles.None, CultureInfo.InvariantCulture, out month)) return false;
-        if (!int.TryParse(span[8..10], NumberStyles.None, CultureInfo.InvariantCulture, out day)) return false;
-
-        return year >= 2000 && year <= 2100;
+        return span[4] == '/'
+            && span[7] == '/'
+            && int.TryParse(span[..4], NumberStyles.None, CultureInfo.InvariantCulture, out year)
+            && int.TryParse(span[5..7], NumberStyles.None, CultureInfo.InvariantCulture, out month)
+            && int.TryParse(span[8..10], NumberStyles.None, CultureInfo.InvariantCulture, out day)
+            && year >= 2000 && year <= 2100;
     }
 
     private static bool TryParseBandwidth(ReadOnlySpan<char> span, out long downBytes, out long upBytes)
     {
         downBytes = upBytes = 0;
         int spaceIdx = span[10..].IndexOf(' ');
-        if (spaceIdx < 0) return false;
+        if (spaceIdx < 0)
+        {
+            return false;
+        }
 
-        var rest = span[(spaceIdx + 11)..];
+        ReadOnlySpan<char> rest = span[(spaceIdx + 11)..];
         int slashIdx = rest.IndexOf('/');
-        if (slashIdx < 0) return false;
+        if (slashIdx < 0)
+        {
+            return false;
+        }
 
-        if (!long.TryParse(rest[..slashIdx], NumberStyles.Integer, CultureInfo.InvariantCulture, out long upKb)) return false;
-        if (!long.TryParse(rest[(slashIdx + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out long downKb)) return false;
+        if (!long.TryParse(rest[..slashIdx], NumberStyles.Integer, CultureInfo.InvariantCulture, out long upKb))
+        {
+            return false;
+        }
+
+        if (!long.TryParse(rest[(slashIdx + 1)..], NumberStyles.Integer, CultureInfo.InvariantCulture, out long downKb))
+        {
+            return false;
+        }
 
         upBytes = upKb * 1024;
         downBytes = downKb * 1024;
         return true;
     }
 }
+

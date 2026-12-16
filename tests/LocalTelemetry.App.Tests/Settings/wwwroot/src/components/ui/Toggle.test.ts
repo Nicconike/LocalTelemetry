@@ -23,6 +23,7 @@ describe('Toggle.svelte', () => {
             props: {
                 label: 'Test Toggle',
                 checked,
+                onchange: undefined
             },
         });
         await tick();
@@ -43,6 +44,7 @@ describe('Toggle.svelte', () => {
                 label: 'Speed Unit',
                 description: 'Display network speed in bits/s',
                 checked: false,
+                onchange: undefined
             },
         });
         await tick();
@@ -61,6 +63,7 @@ describe('Toggle.svelte', () => {
                 description: 'Only description here',
                 checked: true,
                 disabled: true,
+                onchange: undefined
             },
         });
         await tick();

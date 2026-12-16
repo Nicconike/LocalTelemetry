@@ -102,7 +102,7 @@ public static class EseNetworkUsageReader
                 return [];
             }
 
-            var reader = recordReader ?? ReadRecords;
+            Func<string, DateTime, DateTime, List<WindowsNetworkUsageRecord>> reader = recordReader ?? ReadRecords;
             return reader(destPath, startDate.Date, endDate.Date);
         }
         finally
@@ -116,7 +116,7 @@ public static class EseNetworkUsageReader
         string esentutl, string srumPath, string destPath, string? vssFlag, CancellationToken ct)
     {
         string args = $"/y \"{srumPath}\"{(vssFlag is not null ? " " + vssFlag : "")} /d \"{destPath}\"";
-        var psi = new ProcessStartInfo(esentutl, args)
+        ProcessStartInfo psi = new(esentutl, args)
         {
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -133,10 +133,10 @@ public static class EseNetworkUsageReader
         }
         else
         {
-            using var process = new Process { StartInfo = psi };
+            using Process process = new() { StartInfo = psi };
             process.Start();
 
-            var stderrTask = process.StandardError.ReadToEndAsync(ct);
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync(ct);
             await process.WaitForExitAsync(ct).ConfigureAwait(false);
             stderr = await stderrTask.ConfigureAwait(false);
             exitCode = process.ExitCode;
@@ -161,7 +161,7 @@ public static class EseNetworkUsageReader
             string tempDir = Path.Combine(AppSettings.DataDir, "temp");
             Directory.CreateDirectory(tempDir);
 
-            var psi = new ProcessStartInfo(esentutl, $"/p \"{dbPath}\" /o")
+            ProcessStartInfo psi = new(esentutl, $"/p \"{dbPath}\" /o")
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -177,7 +177,7 @@ public static class EseNetworkUsageReader
             }
             else
             {
-                using var proc = new Process { StartInfo = psi };
+                using Process proc = new() { StartInfo = psi };
                 proc.Start();
                 proc.WaitForExit(60000);
                 exitCode = proc.ExitCode;
@@ -186,7 +186,9 @@ public static class EseNetworkUsageReader
             try
             {
                 foreach (string f in Directory.GetFiles(tempDir, "*.INTEG.RAW"))
+                {
                     File.Delete(f);
+                }
             }
             catch (Exception ex) { Log.Debug(ex, "Failed to delete temporary ESE repair files"); }
 
@@ -207,20 +209,25 @@ public static class EseNetworkUsageReader
     private static List<WindowsNetworkUsageRecord> ReadRecords(
         string dbPath, DateTime startDate, DateTime endDate)
     {
-        var instance = JET_INSTANCE.Nil;
-        var sesid = JET_SESID.Nil;
-        var dbid = JET_DBID.Nil;
-        var tableid = JET_TABLEID.Nil;
+        JET_INSTANCE instance = JET_INSTANCE.Nil;
+        JET_SESID sesid = JET_SESID.Nil;
+        JET_DBID dbid = JET_DBID.Nil;
+        JET_TABLEID tableid = JET_TABLEID.Nil;
 
         try
         {
             InitJetEngine(dbPath, out instance, out sesid, out dbid, out tableid);
-            if (tableid == JET_TABLEID.Nil) return [];
-
-            if (!TryResolveColumns(sesid, tableid, out var cols))
+            if (tableid == JET_TABLEID.Nil)
+            {
                 return [];
+            }
 
-            var dailyMap = new Dictionary<(string dateStr, string iface), (long down, long up)>();
+            if (!TryResolveColumns(sesid, tableid, out ColumnHandles? cols))
+            {
+                return [];
+            }
+
+            Dictionary<(string dateStr, string iface), (long down, long up)> dailyMap = [];
 
             if (Api.TryMoveFirst(sesid, tableid))
             {
@@ -230,8 +237,8 @@ public static class EseNetworkUsageReader
                 } while (Api.TryMoveNext(sesid, tableid));
             }
 
-            var results = new List<WindowsNetworkUsageRecord>(dailyMap.Count);
-            foreach (var (key, val) in dailyMap)
+            List<WindowsNetworkUsageRecord> results = [with(dailyMap.Count)];
+            foreach (((string dateStr, string iface) key, (long down, long up) val) in dailyMap)
             {
                 results.Add(new WindowsNetworkUsageRecord
                 {
@@ -311,10 +318,10 @@ public static class EseNetworkUsageReader
     {
         try
         {
-            var colTime = Api.GetTableColumnid(sesid, tableid, ColTimeStamp);
-            var colSent = Api.GetTableColumnid(sesid, tableid, ColBytesSent);
-            var colRecv = Api.GetTableColumnid(sesid, tableid, ColBytesRecvd);
-            var colIfLuid = Api.GetTableColumnid(sesid, tableid, ColInterfaceLuid);
+            JET_COLUMNID colTime = Api.GetTableColumnid(sesid, tableid, ColTimeStamp);
+            JET_COLUMNID colSent = Api.GetTableColumnid(sesid, tableid, ColBytesSent);
+            JET_COLUMNID colRecv = Api.GetTableColumnid(sesid, tableid, ColBytesRecvd);
+            JET_COLUMNID colIfLuid = Api.GetTableColumnid(sesid, tableid, ColInterfaceLuid);
             cols = new ColumnHandles(colTime, colSent, colRecv, colIfLuid);
             return true;
         }
@@ -335,48 +342,77 @@ public static class EseNetworkUsageReader
         Dictionary<(string dateStr, string iface), (long down, long up)> dailyMap)
     {
         double? oleTs = Api.RetrieveColumnAsDouble(sesid, tableid, cols.ColTime);
-        if (!oleTs.HasValue || !double.IsFinite(oleTs.Value) || oleTs.Value < 40000) return;
+        if (!oleTs.HasValue || !double.IsFinite(oleTs.Value) || oleTs.Value < 40000)
+        {
+            return;
+        }
+
         DateTime utcDt = new DateTime(1899, 12, 30, 0, 0, 0, DateTimeKind.Utc).AddDays(oleTs.Value);
         DateTime localDt = TimeZoneInfo.ConvertTimeFromUtc(utcDt, TimeZoneInfo.Local);
         DateTime dt = localDt.Date;
-        if (dt < startDate || dt > endDate) return;
+        if (dt < startDate || dt > endDate)
+        {
+            return;
+        }
 
         byte[]? ifLuid = Api.RetrieveColumn(sesid, tableid, cols.ColIfLuid);
-        if (ifLuid is null || ifLuid.Length < 8) return;
+        if (ifLuid is null || ifLuid.Length < 8)
+        {
+            return;
+        }
 
         ushort ianaType = BitConverter.ToUInt16(ifLuid, 6);
-        if (!PhysicalInterfaceTypes.Contains(ianaType)) return;
+        if (!PhysicalInterfaceTypes.Contains(ianaType))
+        {
+            return;
+        }
 
         long sent = Math.Max(0, Api.RetrieveColumnAsInt64(sesid, tableid, cols.ColSent) ?? 0);
         long recv = Math.Max(0, Api.RetrieveColumnAsInt64(sesid, tableid, cols.ColRecv) ?? 0);
-        if (sent == 0 && recv == 0) return;
+        if (sent == 0 && recv == 0)
+        {
+            return;
+        }
 
-        string dateStr = dt.ToString("dd-MM-yyyy");
+        string dateStr = dt.ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
         string ifaceName = GetInterfaceName(ifLuid, ianaType);
-        var key = (dateStr, ifaceName);
+        (string dateStr, string ifaceName) key = (dateStr, ifaceName);
 
-        if (dailyMap.TryGetValue(key, out var current))
+        if (dailyMap.TryGetValue(key, out (long down, long up) current))
+        {
             dailyMap[key] = (current.down + recv, current.up + sent);
+        }
         else
+        {
             dailyMap[key] = (recv, sent);
+        }
     }
 
     private static void CleanupJetResources(JET_INSTANCE instance, JET_SESID sesid, JET_DBID dbid, JET_TABLEID tableid)
     {
         if (tableid != JET_TABLEID.Nil)
+        {
             try { Api.JetCloseTable(sesid, tableid); }
             catch (Exception ex) { Log.Debug(ex, "Failed to close Jet table during cleanup"); }
+        }
 
         if (dbid != JET_DBID.Nil)
+        {
             try { Api.JetCloseDatabase(sesid, dbid, CloseDatabaseGrbit.None); }
             catch (Exception ex) { Log.Debug(ex, "Failed to close Jet database during cleanup"); }
+        }
 
         if (sesid != JET_SESID.Nil)
+        {
             try { Api.JetEndSession(sesid, EndSessionGrbit.None); }
             catch (Exception ex) { Log.Debug(ex, "Failed to end Jet session during cleanup"); }
+        }
 
         if (instance != JET_INSTANCE.Nil)
+        {
             try { Api.JetTerm(instance); }
             catch (Exception ex) { Log.Debug(ex, "Failed to terminate Jet instance during cleanup"); }
+        }
     }
 }
+

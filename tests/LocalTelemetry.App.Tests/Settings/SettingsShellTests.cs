@@ -1,9 +1,9 @@
-using System.IO;
-using System.Net.Http;
+using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using FluentAssertions;
 using LocalTelemetry.App.Services;
@@ -28,20 +28,20 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_GetActiveNics_ReturnsActiveNetworkAdapters()
     {
-        var getActiveNics = typeof(SettingsShell).GetMethod("GetActiveNics", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? getActiveNics = typeof(SettingsShell).GetMethod("GetActiveNics", BindingFlags.NonPublic | BindingFlags.Static);
         getActiveNics.Should().NotBeNull();
-        var nics = (List<string>)getActiveNics.Invoke(null, null)!;
+        List<string> nics = (List<string>)getActiveNics.Invoke(null, null)!;
         nics.Should().NotBeNull();
     }
 
     [Fact]
     public void SettingsShell_SafeGetGateways_HandlesNetworkInterfacesSafely()
     {
-        var method = typeof(SettingsShell).GetMethod("SafeGetGateways", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("SafeGetGateways", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
         {
-            var res = method.Invoke(null, [nic]);
+            object? res = method.Invoke(null, [nic]);
             res.Should().NotBeNull();
         }
     }
@@ -49,98 +49,107 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_OnWebMessageReceived_DispatchesInboundMessages()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
-        var history = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile history = new(tempPath);
         TrafficHistoryStore.Initialize(history);
-        var netLogger = new NetUsageLogger(cfg, history);
-        var shell = new SettingsShell(cfg, netLogger);
+        NetUsageLogger netLogger = new(cfg, history);
+        SettingsShell shell = new(cfg, netLogger);
 
         string? launchedUrl = null;
         SettingsShell.UrlLauncherAction = url => launchedUrl = url;
 
         // Test ApplySettings directly with JsonElement
-        var dto = SettingsDtoMapping.ToDto(cfg);
+        SettingsDto dto = SettingsDtoMapping.ToDto(cfg);
         string json = JsonSerializer.Serialize(dto);
-        using (var doc = JsonDocument.Parse(json))
+        using (JsonDocument doc = JsonDocument.Parse(json))
         {
-            var applySettings = typeof(SettingsShell).GetMethod("ApplySettings", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? applySettings = typeof(SettingsShell).GetMethod("ApplySettings", BindingFlags.NonPublic | BindingFlags.Instance);
             applySettings!.Invoke(shell, [doc.RootElement]);
         }
 
         // Test SendAllTrafficHistory
-        var sendAll = typeof(SettingsShell).GetMethod("SendAllTrafficHistory", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? sendAll = typeof(SettingsShell).GetMethod("SendAllTrafficHistory", BindingFlags.NonPublic | BindingFlags.Instance);
         sendAll!.Invoke(shell, null);
 
         // Test SendTrafficMonths
-        var sendMonths = typeof(SettingsShell).GetMethod("SendTrafficMonths", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? sendMonths = typeof(SettingsShell).GetMethod("SendTrafficMonths", BindingFlags.NonPublic | BindingFlags.Instance);
         sendMonths!.Invoke(shell, null);
 
         // Test SendTrafficToday
-        var sendToday = typeof(SettingsShell).GetMethod("SendTrafficToday", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? sendToday = typeof(SettingsShell).GetMethod("SendTrafficToday", BindingFlags.NonPublic | BindingFlags.Instance);
         sendToday!.Invoke(shell, null);
 
         // Test SendNics and CheckAndSendNics
-        var sendNics = typeof(SettingsShell).GetMethod("SendNics", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? sendNics = typeof(SettingsShell).GetMethod("SendNics", BindingFlags.NonPublic | BindingFlags.Instance);
         sendNics!.Invoke(shell, null);
 
         typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(shell, true);
-        var checkNics = typeof(SettingsShell).GetMethod("CheckAndSendNics", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? checkNics = typeof(SettingsShell).GetMethod("CheckAndSendNics", BindingFlags.NonPublic | BindingFlags.Instance);
         checkNics!.Invoke(shell, null);
 
         // Test PostImportError
-        var postImportErr = typeof(SettingsShell).GetMethod("PostImportError", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? postImportErr = typeof(SettingsShell).GetMethod("PostImportError", BindingFlags.NonPublic | BindingFlags.Instance);
         postImportErr!.Invoke(shell, ["Test error message"]);
 
         SettingsShell.UrlLauncherAction = null;
         shell.Close();
         netLogger.Dispose();
-        if (File.Exists(tempPath)) File.Delete(tempPath);
+        if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
     }
 
     [WpfFact]
     public void SettingsShell_SendSystemInfo_GeneratesHardwarePayload()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
-        var history = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile history = new(tempPath);
         TrafficHistoryStore.Initialize(history);
-        var netLogger = new NetUsageLogger(cfg, history);
-        var shell = new SettingsShell(cfg, netLogger);
+        NetUsageLogger netLogger = new(cfg, history);
+        SettingsShell shell = new(cfg, netLogger);
 
-        var sendSysInfo = typeof(SettingsShell).GetMethod("SendSystemInfo", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => sendSysInfo!.Invoke(shell, null);
+        MethodInfo? sendSysInfo = typeof(SettingsShell).GetMethod("SendSystemInfo", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => sendSysInfo!.Invoke(shell, null);
         act.Should().NotThrow();
 
         shell.Close();
         netLogger.Dispose();
-        if (File.Exists(tempPath)) File.Delete(tempPath);
+        if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
     }
 
     [WpfFact]
     public void SettingsShell_SendTrafficToday_PostsNetworkTotals()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
-        var history = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile history = new(tempPath);
         TrafficHistoryStore.Initialize(history);
-        var netLogger = new NetUsageLogger(cfg, history);
-        var shell = new SettingsShell(cfg, netLogger);
+        NetUsageLogger netLogger = new(cfg, history);
+        SettingsShell shell = new(cfg, netLogger);
 
-        var sendTrafficToday = typeof(SettingsShell).GetMethod("SendTrafficToday", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => sendTrafficToday!.Invoke(shell, null);
+        MethodInfo? sendTrafficToday = typeof(SettingsShell).GetMethod("SendTrafficToday", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => sendTrafficToday!.Invoke(shell, null);
         act.Should().NotThrow();
 
         shell.Close();
         netLogger.Dispose();
-        if (File.Exists(tempPath)) File.Delete(tempPath);
+        if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
     }
 
     [WpfFact]
     public void HandleWebMessageJson_GetSettings_PostsSettingsEnvelope()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleWebMessageJson("""{"type":"getSettings"}""");
@@ -151,8 +160,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_GetNics_PostsNicsEnvelope()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleWebMessageJson("""{"type":"getNics"}""");
@@ -163,8 +172,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_GetTrafficMonths_PostsMonthsEnvelope()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleWebMessageJson("""{"type":"getTrafficMonths"}""");
@@ -175,8 +184,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_GetTrafficHistoryAll_PostsHistoryEnvelope()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleWebMessageJson("""{"type":"getTrafficHistoryAll"}""");
@@ -187,8 +196,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_GetSystemInfo_PostsSystemInfoEnvelope()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleWebMessageJson("""{"type":"getSystemInfo"}""");
@@ -199,26 +208,26 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_CheckForUpdates_HandlesForcedAndBackground()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
-        var act1 = () => ctx.Shell.HandleWebMessageJson("""{"type":"checkForUpdates","payload":{"force":true}}""");
+        Action act1 = () => ctx.Shell.HandleWebMessageJson("""{"type":"checkForUpdates","payload":{"force":true}}""");
         act1.Should().NotThrow();
 
-        var act2 = () => ctx.Shell.HandleWebMessageJson("""{"type":"checkForUpdates","payload":{"force":false}}""");
+        Action act2 = () => ctx.Shell.HandleWebMessageJson("""{"type":"checkForUpdates","payload":{"force":false}}""");
         act2.Should().NotThrow();
     }
 
     [WpfFact]
     public void HandleWebMessageJson_SaveSettings_ValidPayload_PostsSaved()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
         WindowHelpers.TaskSchedulerFactory = () => new object();
 
-        var dto = SettingsDtoMapping.ToDto(ctx.Config);
+        SettingsDto dto = SettingsDtoMapping.ToDto(ctx.Config);
         dto.RunAtStartup = !dto.RunAtStartup;
         string payload = JsonSerializer.Serialize(dto);
         string json = $$"""{"type":"saveSettings","payload":{{payload}}}""";
@@ -231,8 +240,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_SaveSettings_NullMonitoring_DoesNotThrow()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleWebMessageJson("""{"type":"saveSettings","payload":{"monitoring":null}}""");
@@ -243,8 +252,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_SaveSettings_NullPayload_PostsError()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleWebMessageJson("""{"type":"saveSettings","payload":null}""");
@@ -255,7 +264,7 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_OpenUrl_ValidHttp_UsesUrlLauncher()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         string? launched = null;
         SettingsShell.UrlLauncherAction = url => launched = url;
 
@@ -267,7 +276,7 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_OpenUrl_MsSettingsScheme_UsesUrlLauncher()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         string? launched = null;
         SettingsShell.UrlLauncherAction = url => launched = url;
 
@@ -279,7 +288,7 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_OpenUrl_NonHttpScheme_DoesNotLaunch()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         string? launched = null;
         SettingsShell.UrlLauncherAction = url => launched = url;
 
@@ -291,8 +300,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_UnknownType_DoesNotPost()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleWebMessageJson("""{"type":"doesNotExist"}""");
@@ -303,9 +312,9 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_InvalidJson_DoesNotThrow()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
 
-        var act = () => ctx.Shell.HandleWebMessageJson("{ this is not json");
+        Action act = () => ctx.Shell.HandleWebMessageJson("{ this is not json");
 
         act.Should().NotThrow();
     }
@@ -313,8 +322,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleImportJson_ValidContent_ImportsAndPostsResult()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         string content = "LocalTelemetry history\n2024/01/15 100/200";
@@ -329,8 +338,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleImportJson_EmptyContent_PostsImportError()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleImportJson("""{"type":"importDat","payload":{"content":""}}""");
@@ -341,8 +350,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleImportJson_InvalidJson_PostsImportError()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         ctx.Shell.HandleImportJson("{ bad json ");
@@ -353,11 +362,11 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleImportJson_OversizedContent_PostsImportError()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
-        string hugeContent = new string('A', SettingsShell.MaxImportContentLength + 1);
+        string hugeContent = new('A', SettingsShell.MaxImportContentLength + 1);
         string json = JsonSerializer.Serialize(new { type = "importDat", payload = new { content = hugeContent } });
         ctx.Shell.HandleImportJson(json);
 
@@ -381,145 +390,145 @@ public class SettingsShellTests
     [Fact]
     public void ComputeSettingsDiff_And_GetMetricName_ExercisesAllDiffBranches()
     {
-        var computeDiff = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
-        var getMetricName = typeof(SettingsShell).GetMethod("GetMetricName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? computeDiff = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? getMetricName = typeof(SettingsShell).GetMethod("GetMetricName", BindingFlags.NonPublic | BindingFlags.Static);
 
         computeDiff.Should().NotBeNull();
         getMetricName.Should().NotBeNull();
 
         string before = """
-        {
-            "showSystemTrayIcon": true,
-            "runAtStartup": false,
-            "startMinimized": false,
-            "dataDirectory": "C:\\before",
-            "enableFileLogging": true,
-            "monitoring": {
-                "pollIntervalMs": 1000,
-                "trackCpu": true,
-                "trackGpu": true,
-                "trackRam": true,
-                "trackDisk": true,
-                "trackNet": true,
-                "trackTemp": true,
-                "trackBattery": true,
-                "gpuUsageSource": "nvml",
-                "diskActivitySource": "perf"
-            },
-            "network": {
-                "selectedInterface": "Ethernet",
-                "unitFormat": "bytes",
-                "speedUnit": "Mbps",
-                "autoResetMonthly": true
-            },
-            "overlay": {
-                "visible": true,
-                "position": "bottom",
-                "embedMode": "taskbar",
-                "opacity": 80,
-                "showLabels": true,
-                "compactMode": false,
-                "doubleClickAction": "taskmanager",
-                "row1": ["cpu_pct"],
-                "metricColors": {"cpu_pct": "#FF0000"},
-                "groupColors": {"cpu": "#00FF00"},
-                "userCustomizedMetricColors": ["cpu_pct"]
-            },
-            "appearance": {
-                "theme": "dark",
-                "accentColor": "#0000FF",
-                "fontFamily": "Segoe UI",
-                "fontSize": 12
-            },
-            "alerts": {
-                "enabled": true,
-                "dailyLimitMb": 100,
-                "monthlyLimitMb": 1000,
-                "tempThresholdC": 80,
-                "showToastNotif": true,
-                "playAlertSound": true
-            },
-            "updates": {
-                "checkFrequency": "weekly",
-                "includePrereleases": false
-            }
+    {
+        "showSystemTrayIcon": true,
+        "runAtStartup": false,
+        "startMinimized": false,
+        "dataDirectory": "C:\\before",
+        "enableFileLogging": true,
+        "monitoring": {
+            "pollIntervalMs": 1000,
+            "trackCpu": true,
+            "trackGpu": true,
+            "trackRam": true,
+            "trackDisk": true,
+            "trackNet": true,
+            "trackTemp": true,
+            "trackBattery": true,
+            "gpuUsageSource": "nvml",
+            "diskActivitySource": "perf"
+        },
+        "network": {
+            "selectedInterface": "Ethernet",
+            "unitFormat": "bytes",
+            "speedUnit": "Mbps",
+            "autoResetMonthly": true
+        },
+        "overlay": {
+            "visible": true,
+            "position": "bottom",
+            "embedMode": "taskbar",
+            "opacity": 80,
+            "showLabels": true,
+            "compactMode": false,
+            "doubleClickAction": "taskmanager",
+            "row1": ["cpu_pct"],
+            "metricColors": {"cpu_pct": "#FF0000"},
+            "groupColors": {"cpu": "#00FF00"},
+            "userCustomizedMetricColors": ["cpu_pct"]
+        },
+        "appearance": {
+            "theme": "dark",
+            "accentColor": "#0000FF",
+            "fontFamily": "Segoe UI",
+            "fontSize": 12
+        },
+        "alerts": {
+            "enabled": true,
+            "dailyLimitMb": 100,
+            "monthlyLimitMb": 1000,
+            "tempThresholdC": 80,
+            "showToastNotif": true,
+            "playAlertSound": true
+        },
+        "updates": {
+            "checkFrequency": "weekly",
+            "includePrereleases": false
         }
-        """;
+    }
+    """;
 
         string after = """
-        {
-            "showSystemTrayIcon": false,
-            "runAtStartup": true,
-            "startMinimized": true,
-            "dataDirectory": "C:\\after",
-            "enableFileLogging": false,
-            "monitoring": {
-                "pollIntervalMs": 2000,
-                "trackCpu": false,
-                "trackGpu": false,
-                "trackRam": false,
-                "trackDisk": false,
-                "trackNet": false,
-                "trackTemp": false,
-                "trackBattery": false,
-                "gpuUsageSource": "wddm",
-                "diskActivitySource": "wmi"
-            },
-            "network": {
-                "selectedInterface": "",
-                "unitFormat": "bits",
-                "speedUnit": "MB/s",
-                "autoResetMonthly": false
-            },
-            "overlay": {
-                "visible": false,
-                "position": "top",
-                "embedMode": "float",
-                "opacity": 100,
-                "showLabels": false,
-                "compactMode": true,
-                "doubleClickAction": "settings",
-                "row1": ["ram_pct"],
-                "metricColors": {"cpu_pct": "#000000"},
-                "groupColors": {"cpu": "#FFFFFF"},
-                "userCustomizedMetricColors": ["cpu_pct"]
-            },
-            "appearance": {
-                "theme": "light",
-                "accentColor": "#00FFFF",
-                "fontFamily": "Arial",
-                "fontSize": 14
-            },
-            "alerts": {
-                "enabled": false,
-                "dailyLimitMb": 200,
-                "monthlyLimitMb": 2000,
-                "tempThresholdC": 90,
-                "showToastNotif": false,
-                "playAlertSound": false
-            },
-            "updates": {
-                "checkFrequency": "monthly",
-                "includePrereleases": true
-            }
+    {
+        "showSystemTrayIcon": false,
+        "runAtStartup": true,
+        "startMinimized": true,
+        "dataDirectory": "C:\\after",
+        "enableFileLogging": false,
+        "monitoring": {
+            "pollIntervalMs": 2000,
+            "trackCpu": false,
+            "trackGpu": false,
+            "trackRam": false,
+            "trackDisk": false,
+            "trackNet": false,
+            "trackTemp": false,
+            "trackBattery": false,
+            "gpuUsageSource": "wddm",
+            "diskActivitySource": "wmi"
+        },
+        "network": {
+            "selectedInterface": "",
+            "unitFormat": "bits",
+            "speedUnit": "MB/s",
+            "autoResetMonthly": false
+        },
+        "overlay": {
+            "visible": false,
+            "position": "top",
+            "embedMode": "float",
+            "opacity": 100,
+            "showLabels": false,
+            "compactMode": true,
+            "doubleClickAction": "settings",
+            "row1": ["ram_pct"],
+            "metricColors": {"cpu_pct": "#000000"},
+            "groupColors": {"cpu": "#FFFFFF"},
+            "userCustomizedMetricColors": ["cpu_pct"]
+        },
+        "appearance": {
+            "theme": "light",
+            "accentColor": "#00FFFF",
+            "fontFamily": "Arial",
+            "fontSize": 14
+        },
+        "alerts": {
+            "enabled": false,
+            "dailyLimitMb": 200,
+            "monthlyLimitMb": 2000,
+            "tempThresholdC": 90,
+            "showToastNotif": false,
+            "playAlertSound": false
+        },
+        "updates": {
+            "checkFrequency": "monthly",
+            "includePrereleases": true
         }
-        """;
+    }
+    """;
 
-        var diffs = (List<string>)computeDiff.Invoke(null, [before, after])!;
+        List<string> diffs = (List<string>)computeDiff.Invoke(null, [before, after])!;
         diffs.Should().NotBeEmpty();
 
         // Invalid JSON to trigger catch
-        var invalidDiffs = (List<string>)computeDiff.Invoke(null, ["{invalid", "{invalid"])!;
+        List<string> invalidDiffs = (List<string>)computeDiff.Invoke(null, ["{invalid", "{invalid"])!;
         invalidDiffs.Should().BeEmpty();
 
         // Type mismatch and new property branches
-        var mismatchDiffs = (List<string>)computeDiff.Invoke(null, ["""{"val":123,"extra":true}""", """{"val":"123","newProp":"new"}"""])!;
+        List<string> mismatchDiffs = (List<string>)computeDiff.Invoke(null, ["""{"val":123,"extra":true}""", """{"val":"123","newProp":"new"}"""])!;
         mismatchDiffs.Should().NotBeEmpty();
 
         string[] metrics = ["cpu_pct", "cpu_temp", "cpu_freq", "cpu_power", "ram_pct", "ram_used", "gpu_pct", "gpu_temp", "gpu_vram", "gpu_freq", "gpu_power", "net_down", "net_up", "net_total", "battery_pct", "battery_rate", "disk_0_read", "unknown_metric"];
-        foreach (var m in metrics)
+        foreach (string m in metrics)
         {
-            var name = (string)getMetricName.Invoke(null, [m])!;
+            string name = (string)getMetricName.Invoke(null, [m])!;
             name.Should().NotBeNullOrEmpty();
         }
     }
@@ -527,10 +536,10 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_OnHistoryUpdated_WhenWebViewReady_PushesTrafficHistory()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ctx.Shell, true);
-        var onHistUpdated = typeof(SettingsShell).GetMethod("OnHistoryUpdated", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => onHistUpdated!.Invoke(ctx.Shell, null);
+        MethodInfo? onHistUpdated = typeof(SettingsShell).GetMethod("OnHistoryUpdated", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => onHistUpdated!.Invoke(ctx.Shell, null);
         act.Should().NotThrow();
     }
 
@@ -538,10 +547,10 @@ public class SettingsShellTests
     public void SettingsShell_WindowEvents_And_OpenFolder_Coverage()
     {
         AppSettings.InitPaths(AppContext.BaseDirectory);
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
-        var openedFolders = new List<string>();
-        var openedUrls = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
+        List<string> openedFolders = [];
+        List<string> openedUrls = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
         SettingsShell.FolderLauncherAction = openedFolders.Add;
         SettingsShell.UrlLauncherAction = openedUrls.Add;
@@ -566,15 +575,15 @@ public class SettingsShellTests
 
         openedUrls.Should().ContainSingle().Which.Should().Be("https://example.com/");
 
-        var closeMethod = typeof(SettingsShell).GetMethod("CloseButton_Click", BindingFlags.NonPublic | BindingFlags.Instance);
-        var actClose = () => closeMethod!.Invoke(ctx.Shell, [null!, null!]);
+        MethodInfo? closeMethod = typeof(SettingsShell).GetMethod("CloseButton_Click", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> actClose = () => closeMethod!.Invoke(ctx.Shell, [null!, null!]);
         actClose.Should().NotThrow();
 
         // Exercise TitleBar_MouseLeftButtonDown (single click and double click)
-        var titleBarMethod = typeof(SettingsShell).GetMethod("TitleBar_MouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? titleBarMethod = typeof(SettingsShell).GetMethod("TitleBar_MouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance);
         if (titleBarMethod is not null)
         {
-            var doubleClickArgs = new MouseButtonEventArgs(
+            MouseButtonEventArgs doubleClickArgs = new(
                 Mouse.PrimaryDevice,
                 0,
                 MouseButton.Left)
@@ -583,20 +592,20 @@ public class SettingsShellTests
             };
             typeof(MouseButtonEventArgs).GetProperty("ClickCount")?.SetValue(doubleClickArgs, 2);
 
-            var actDblClick = () => titleBarMethod.Invoke(ctx.Shell, [null!, doubleClickArgs]);
+            Func<object?> actDblClick = () => titleBarMethod.Invoke(ctx.Shell, [null!, doubleClickArgs]);
             actDblClick.Should().NotThrow();
         }
 
         // Exercise OnNetworkAddressChanged
-        var netChangedMethod = typeof(SettingsShell).GetMethod("OnNetworkAddressChanged", BindingFlags.NonPublic | BindingFlags.Instance);
-        var actNetChanged = () => netChangedMethod!.Invoke(ctx.Shell, [null!, EventArgs.Empty]);
+        MethodInfo? netChangedMethod = typeof(SettingsShell).GetMethod("OnNetworkAddressChanged", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> actNetChanged = () => netChangedMethod!.Invoke(ctx.Shell, [null!, EventArgs.Empty]);
         actNetChanged.Should().NotThrow();
     }
 
     [Fact]
     public void SettingsShell_FormatHumanReadableChange_AllCategories_Coverage()
     {
-        var formatMethod = typeof(SettingsShell).GetMethod("FormatHumanReadableChange", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? formatMethod = typeof(SettingsShell).GetMethod("FormatHumanReadableChange", BindingFlags.NonPublic | BindingFlags.Static);
         formatMethod.Should().NotBeNull();
 
         string[] paths = [
@@ -627,9 +636,9 @@ public class SettingsShellTests
             "custom.unknown.setting"
         ];
 
-        foreach (var p in paths)
+        foreach (string p in paths)
         {
-            var res = (string)formatMethod.Invoke(null, [p, "false", "true"])!;
+            string res = (string)formatMethod.Invoke(null, [p, "false", "true"])!;
             res.Should().NotBeNull();
         }
 
@@ -649,11 +658,11 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_ParseMetricsLayout_JsonException_FallsBackToDelimiter()
     {
-        var parseMethod = typeof(SettingsShell).GetMethod("ParseMetricIds", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? parseMethod = typeof(SettingsShell).GetMethod("ParseMetricIds", BindingFlags.NonPublic | BindingFlags.Static);
         parseMethod.Should().NotBeNull();
 
         // Pass unquoted array string [cpu_pct, ram_pct] which fails JSON parse and falls back to delimiter split
-        var res = (List<string>)parseMethod.Invoke(null, ["[cpu_pct, ram_pct]"])!;
+        List<string> res = (List<string>)parseMethod.Invoke(null, ["[cpu_pct, ram_pct]"])!;
         res.Should().Contain("cpu_pct");
         res.Should().Contain("ram_pct");
     }
@@ -665,7 +674,7 @@ public class SettingsShellTests
         Directory.CreateDirectory(AppSettings.LogsDir);
         Directory.CreateDirectory(AppSettings.DataDir);
 
-        var method = typeof(SettingsShell).GetMethod("HandleOpenFolder", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("HandleOpenFolder", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string? openedDir = null;
@@ -674,17 +683,17 @@ public class SettingsShellTests
         try
         {
             // 1. target = "app"
-            using var docApp = JsonDocument.Parse("""{"payload": {"target": "app"}}""");
+            using JsonDocument docApp = JsonDocument.Parse("""{"payload": {"target": "app"}}""");
             method.Invoke(null, [docApp.RootElement]);
             openedDir.Should().Be(AppSettings.ExeDir);
 
             // 2. target = "logs"
-            using var docLogs = JsonDocument.Parse("""{"payload": {"target": "logs"}}""");
+            using JsonDocument docLogs = JsonDocument.Parse("""{"payload": {"target": "logs"}}""");
             method.Invoke(null, [docLogs.RootElement]);
             openedDir.Should().Be(AppSettings.LogsDir);
 
             // 3. target = "data"
-            using var docData = JsonDocument.Parse("""{"payload": {"target": "data"}}""");
+            using JsonDocument docData = JsonDocument.Parse("""{"payload": {"target": "data"}}""");
             method.Invoke(null, [docData.RootElement]);
             openedDir.Should().Be(AppSettings.DataDir);
 
@@ -693,7 +702,7 @@ public class SettingsShellTests
             method.Invoke(null, [docData.RootElement]);
 
             // 5. Missing payload or target
-            using var docEmpty = JsonDocument.Parse("{}");
+            using JsonDocument docEmpty = JsonDocument.Parse("{}");
             method.Invoke(null, [docEmpty.RootElement]);
         }
         finally
@@ -705,32 +714,32 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_AppendPowerInfo_LaptopAndDesktop_Coverage()
     {
-        var appendPower = typeof(SettingsShell).GetMethod("AppendPowerInfo", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? appendPower = typeof(SettingsShell).GetMethod("AppendPowerInfo", BindingFlags.NonPublic | BindingFlags.Static);
         appendPower.Should().NotBeNull();
 
-        var laptopDict = new Dictionary<string, object?>();
+        Dictionary<string, object?> laptopDict = [];
         appendPower.Invoke(null, [laptopDict, true]);
 
-        var desktopDict = new Dictionary<string, object?>();
+        Dictionary<string, object?> desktopDict = [];
         appendPower.Invoke(null, [desktopDict, false]);
     }
 
     [Fact]
     public void SettingsShell_FormatGpuVramAndTdp_Coverage()
     {
-        var formatVram = typeof(SettingsShell).GetMethod("FormatGpuVramGb", BindingFlags.NonPublic | BindingFlags.Static);
-        var formatTdp = typeof(SettingsShell).GetMethod("FormatGpuTdpW", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? formatVram = typeof(SettingsShell).GetMethod("FormatGpuVramGb", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? formatTdp = typeof(SettingsShell).GetMethod("FormatGpuTdpW", BindingFlags.NonPublic | BindingFlags.Static);
 
         formatVram.Should().NotBeNull();
         formatTdp.Should().NotBeNull();
 
-        var gpuTuple = ("RTX 4090", "NVIDIA", true, (long?)(16L * 1024 * 1024 * 1024), "550.00");
+        (string, string, bool, long?, string) gpuTuple = ("RTX 4090", "NVIDIA", true, (long?)(16L * 1024 * 1024 * 1024), "550.00");
         _ = (string?)formatVram.Invoke(null, [gpuTuple]);
         _ = (string?)formatTdp.Invoke(null, [gpuTuple, (float?)250f]);
 
-        var amdTuple = ("RX 7900", "AMD", true, (long?)(24L * 1024 * 1024 * 1024), "24.0.0");
-        var resAmdVram = (string?)formatVram.Invoke(null, [amdTuple]);
-        var resAmdTdp = (string?)formatTdp.Invoke(null, [amdTuple, (float?)300f]);
+        (string, string, bool, long?, string) amdTuple = ("RX 7900", "AMD", true, (long?)(24L * 1024 * 1024 * 1024), "24.0.0");
+        string? resAmdVram = (string?)formatVram.Invoke(null, [amdTuple]);
+        string? resAmdTdp = (string?)formatTdp.Invoke(null, [amdTuple, (float?)300f]);
 
         resAmdVram.Should().NotBeNull();
         resAmdTdp.Should().Be("300 W");
@@ -739,26 +748,26 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_CheckAndSendNics_WhenWebViewReady_SendsUpdatedNics()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
         typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ctx.Shell, true);
 
-        var method = typeof(SettingsShell).GetMethod("CheckAndSendNics", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => method!.Invoke(ctx.Shell, null);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("CheckAndSendNics", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => method!.Invoke(ctx.Shell, null);
         act.Should().NotThrow();
     }
 
     [WpfFact]
     public void SettingsShell_SendTrafficToday_WhenWebViewReady_SendsTodayTraffic()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
         typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ctx.Shell, true);
 
-        var method = typeof(SettingsShell).GetMethod("SendTrafficToday", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => method!.Invoke(ctx.Shell, null);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("SendTrafficToday", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => method!.Invoke(ctx.Shell, null);
         act.Should().NotThrow();
         posted.Should().Contain(s => s.Contains("\"type\":\"trafficToday\""));
     }
@@ -766,29 +775,29 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_ApplySettings_WithStartupChangeAndInvalidPayload()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         bool settingsAppliedFired = false;
         ctx.Shell.SettingsApplied += () => settingsAppliedFired = true;
 
-        var validSettingsJson = """
-        {
-            "type": "saveSettings",
-            "payload": {
-                "runAtStartup": true,
-                "startMinimized": true,
-                "enableFileLogging": true,
-                "showSystemTrayIcon": false,
-                "overlay": {
-                    "visible": true,
-                    "position": "center",
-                    "doubleClickAction": "taskmanager"
-                }
+        string validSettingsJson = """
+    {
+        "type": "saveSettings",
+        "payload": {
+            "runAtStartup": true,
+            "startMinimized": true,
+            "enableFileLogging": true,
+            "showSystemTrayIcon": false,
+            "overlay": {
+                "visible": true,
+                "position": "center",
+                "doubleClickAction": "taskmanager"
             }
         }
-        """;
+    }
+    """;
         ctx.Shell.HandleWebMessageJson(validSettingsJson);
         posted.Should().Contain(s => s.Contains("\"type\":\"saved\""));
         settingsAppliedFired.Should().BeTrue();
@@ -801,8 +810,8 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_HandleImportJson_EmptyAndValidAndInvalidData_HandlesGracefully()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         // Empty content
@@ -821,22 +830,22 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_LocationChanged_WhenWebViewReady_ExecutesSafely()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ctx.Shell, true);
-        var onLocationChanged = typeof(Window).GetMethod("OnLocationChanged", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => onLocationChanged?.Invoke(ctx.Shell, [EventArgs.Empty]);
+        MethodInfo? onLocationChanged = typeof(Window).GetMethod("OnLocationChanged", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => onLocationChanged?.Invoke(ctx.Shell, [EventArgs.Empty]);
         act.Should().NotThrow();
     }
 
     [WpfFact]
     public async Task SettingsShell_HandleCheckForUpdatesAsync_Coverage()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
-        var method = typeof(SettingsShell).GetMethod("HandleCheckForUpdatesAsync", BindingFlags.NonPublic | BindingFlags.Instance);
-        var task = (Task)method!.Invoke(ctx.Shell, [true])!;
+        MethodInfo? method = typeof(SettingsShell).GetMethod("HandleCheckForUpdatesAsync", BindingFlags.NonPublic | BindingFlags.Instance);
+        Task task = (Task)method!.Invoke(ctx.Shell, [true])!;
         await task;
 
         posted.Should().Contain(s => s.Contains("\"type\":\"updateCheckResult\""));
@@ -845,32 +854,32 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_GetAppVersionInfo_Coverage()
     {
-        var method = typeof(SettingsShell).GetMethod("GetAppVersionInfo", BindingFlags.NonPublic | BindingFlags.Static);
-        var res = method!.Invoke(null, null);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("GetAppVersionInfo", BindingFlags.NonPublic | BindingFlags.Static);
+        object? res = method!.Invoke(null, null);
         res.Should().NotBeNull();
     }
 
     [WpfFact]
     public void SettingsShell_OnLoaded_WhenSkipInit_ReturnsEarly()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         SettingsShell.SkipWebView2InitForTesting = true;
-        var onLoaded = typeof(SettingsShell).GetMethod("OnLoaded", BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(object), typeof(RoutedEventArgs)], null);
-        var act = () => onLoaded!.Invoke(ctx.Shell, [null!, null!]);
+        MethodInfo? onLoaded = typeof(SettingsShell).GetMethod("OnLoaded", BindingFlags.NonPublic | BindingFlags.Instance, null, [typeof(object), typeof(RoutedEventArgs)], null);
+        Func<object?> act = () => onLoaded!.Invoke(ctx.Shell, [null!, null!]);
         act.Should().NotThrow();
     }
 
     [Fact]
     public void SettingsShell_BuildGpuList_And_SafeGetGateways_Coverage()
     {
-        var buildGpuList = typeof(SettingsShell).GetMethod("BuildGpuList", BindingFlags.NonPublic | BindingFlags.Static);
-        var res = buildGpuList!.Invoke(null, null);
+        MethodInfo? buildGpuList = typeof(SettingsShell).GetMethod("BuildGpuList", BindingFlags.NonPublic | BindingFlags.Static);
+        object? res = buildGpuList!.Invoke(null, null);
         res.Should().NotBeNull();
 
-        var safeGetGateways = typeof(SettingsShell).GetMethod("SafeGetGateways", BindingFlags.NonPublic | BindingFlags.Static);
-        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        MethodInfo? safeGetGateways = typeof(SettingsShell).GetMethod("SafeGetGateways", BindingFlags.NonPublic | BindingFlags.Static);
+        foreach (NetworkInterface nic in NetworkInterface.GetAllNetworkInterfaces())
         {
-            var gws = safeGetGateways!.Invoke(null, [nic]);
+            object? gws = safeGetGateways!.Invoke(null, [nic]);
             gws.Should().NotBeNull();
         }
     }
@@ -878,7 +887,7 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_HandleOpenUrl_ValidAndInvalid_Coverage()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         string? openedUrl = null;
         SettingsShell.UrlLauncherAction = url => openedUrl = url;
 
@@ -893,22 +902,22 @@ public class SettingsShellTests
     public void SettingsShell_HandleOpenFolder_AppLogsData_Coverage()
     {
         AppSettings.InitPaths(AppContext.BaseDirectory);
-        using var ctx = new ShellContext();
-        var openedFolders = new List<string>();
+        using ShellContext ctx = new();
+        List<string> openedFolders = [];
         SettingsShell.FolderLauncherAction = openedFolders.Add;
 
-        var handleOpenFolder = typeof(SettingsShell).GetMethod("HandleOpenFolder", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? handleOpenFolder = typeof(SettingsShell).GetMethod("HandleOpenFolder", BindingFlags.NonPublic | BindingFlags.Static);
         handleOpenFolder.Should().NotBeNull();
 
-        using var docApp = JsonDocument.Parse("""{"payload":{"target":"app"}}""");
-        using var docData = JsonDocument.Parse("""{"payload":{"target":"data"}}""");
-        using var docLogs = JsonDocument.Parse("""{"payload":{"target":"logs"}}""");
-        using var docEmpty = JsonDocument.Parse("""{"payload":{}}""");
+        using JsonDocument docApp = JsonDocument.Parse("""{"payload":{"target":"app"}}""");
+        using JsonDocument docData = JsonDocument.Parse("""{"payload":{"target":"data"}}""");
+        using JsonDocument docLogs = JsonDocument.Parse("""{"payload":{"target":"logs"}}""");
+        using JsonDocument docEmpty = JsonDocument.Parse("""{"payload":{}}""");
 
-        var actApp = () => handleOpenFolder.Invoke(null, [docApp.RootElement]);
-        var actData = () => handleOpenFolder.Invoke(null, [docData.RootElement]);
-        var actLogs = () => handleOpenFolder.Invoke(null, [docLogs.RootElement]);
-        var actEmpty = () => handleOpenFolder.Invoke(null, [docEmpty.RootElement]);
+        Func<object?> actApp = () => handleOpenFolder.Invoke(null, [docApp.RootElement]);
+        Func<object?> actData = () => handleOpenFolder.Invoke(null, [docData.RootElement]);
+        Func<object?> actLogs = () => handleOpenFolder.Invoke(null, [docLogs.RootElement]);
+        Func<object?> actEmpty = () => handleOpenFolder.Invoke(null, [docEmpty.RootElement]);
 
         actApp.Should().NotThrow();
         actData.Should().NotThrow();
@@ -921,7 +930,7 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_HandleOpenFolder_WithFilePath_OpensFolder()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         string? opened = null;
         SettingsShell.FolderLauncherAction = path => opened = path;
 
@@ -929,8 +938,8 @@ public class SettingsShellTests
         try
         {
             string json = JsonSerializer.Serialize(new { payload = new { path = tempFile } });
-            using var doc = JsonDocument.Parse(json);
-            var method = typeof(SettingsShell).GetMethod("HandleOpenFolder", BindingFlags.NonPublic | BindingFlags.Static);
+            using JsonDocument doc = JsonDocument.Parse(json);
+            MethodInfo? method = typeof(SettingsShell).GetMethod("HandleOpenFolder", BindingFlags.NonPublic | BindingFlags.Static);
             method!.Invoke(null, [doc.RootElement]);
 
             opened.Should().Be(tempFile);
@@ -938,15 +947,18 @@ public class SettingsShellTests
         finally
         {
             SettingsShell.FolderLauncherAction = null;
-            if (File.Exists(tempFile)) File.Delete(tempFile);
+            if (File.Exists(tempFile))
+            {
+                File.Delete(tempFile);
+            }
         }
     }
 
     [WpfFact]
     public void SettingsShell_HandleExportDatabase_SuccessAndCancelled_PostsExpectedResult()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         string targetFile = Path.Combine(Path.GetTempPath(), "test_export_" + Guid.NewGuid().ToString("N") + ".jsonl");
@@ -955,8 +967,8 @@ public class SettingsShellTests
             SettingsShell.SaveFileDialogOverride = _ => (true, targetFile);
 
             ctx.Shell.HandleWebMessageJson("""
-                {"type":"exportDatabase","payload":{"content":"{\"test\":1}\n","defaultFileName":"test.jsonl"}}
-                """);
+            {"type":"exportDatabase","payload":{"content":"{\"test\":1}\n","defaultFileName":"test.jsonl"}}
+            """);
 
             File.Exists(targetFile).Should().BeTrue();
             File.ReadAllText(targetFile).Should().Contain("{\"test\":1}");
@@ -966,8 +978,8 @@ public class SettingsShellTests
             SettingsShell.SaveFileDialogOverride = _ => (false, null);
 
             ctx.Shell.HandleWebMessageJson("""
-                {"type":"exportDatabase","payload":{"content":"{\"test\":2}\n","defaultFileName":"test2.jsonl"}}
-                """);
+            {"type":"exportDatabase","payload":{"content":"{\"test\":2}\n","defaultFileName":"test2.jsonl"}}
+            """);
 
             posted.Should().Contain(p => p.Contains("exportDatabaseResult") && p.Contains("\"cancelled\":true"));
         }
@@ -975,7 +987,10 @@ public class SettingsShellTests
         {
             SettingsShell.SaveFileDialogOverride = null;
             SettingsShell.PostJsonActionOverride = null;
-            if (File.Exists(targetFile)) File.Delete(targetFile);
+            if (File.Exists(targetFile))
+            {
+                File.Delete(targetFile);
+            }
         }
     }
 
@@ -990,17 +1005,17 @@ public class SettingsShellTests
     [WpfFact]
     public async Task SettingsShell_HandleCheckForUpdatesAsync_WhenThrows_CatchesAndPostsError()
     {
-        var cfg = new AppSettings();
-        using var client = new HttpClient(new MockThrowingHandler());
-        var updateChecker = new UpdateCheckService(cfg, client);
-        using var ctx = new ShellContext();
+        AppSettings cfg = new();
+        using HttpClient client = new(new MockThrowingHandler());
+        UpdateCheckService updateChecker = new(cfg, client);
+        using ShellContext ctx = new();
         typeof(SettingsShell).GetField("_updateChecker", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ctx.Shell, updateChecker);
 
-        var posted = new List<string>();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
-        var method = typeof(SettingsShell).GetMethod("HandleCheckForUpdatesAsync", BindingFlags.NonPublic | BindingFlags.Instance);
-        var task = (Task)method!.Invoke(ctx.Shell, [true])!;
+        MethodInfo? method = typeof(SettingsShell).GetMethod("HandleCheckForUpdatesAsync", BindingFlags.NonPublic | BindingFlags.Instance);
+        Task task = (Task)method!.Invoke(ctx.Shell, [true])!;
         await task;
 
         posted.Should().Contain(s => s.Contains("\"type\":\"updateCheckResult\""));
@@ -1009,8 +1024,8 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_SendSystemInfo_StandardAndPortableMode()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         string marker = Path.Combine(AppContext.BaseDirectory, "app.mode");
@@ -1026,30 +1041,33 @@ public class SettingsShellTests
         }
         finally
         {
-            if (File.Exists(marker)) File.Delete(marker);
+            if (File.Exists(marker))
+            {
+                File.Delete(marker);
+            }
         }
     }
 
     [WpfFact]
     public void SettingsShell_OnClosed_WhenWebViewReady_CleansUpTimersAndDisposes()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
         typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ctx.Shell, true);
-        var onClosed = typeof(Window).GetMethod("OnClosed", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => onClosed?.Invoke(ctx.Shell, [EventArgs.Empty]);
+        MethodInfo? onClosed = typeof(Window).GetMethod("OnClosed", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => onClosed?.Invoke(ctx.Shell, [EventArgs.Empty]);
         act.Should().NotThrow();
     }
 
     [Fact]
     public void ComputeSettingsDiff_PreferredNic_FormatsHumanReadable()
     {
-        var method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string before = """{"monitoring":{"preferredNic":"auto"}}""";
         string after = """{"monitoring":{"preferredNic":"Ethernet (Realtek PCIe GbE Family Controller)"}}""";
 
-        var diffs = (List<string>)method.Invoke(null, [before, after])!;
+        List<string> diffs = (List<string>)method.Invoke(null, [before, after])!;
         diffs.Should().ContainSingle();
         diffs[0].Should().Be("Preferred network interface set to 'Ethernet (Realtek PCIe GbE Family Controller)'");
     }
@@ -1057,13 +1075,13 @@ public class SettingsShellTests
     [Fact]
     public void ComputeSettingsDiff_FollowWindowsTheme_FormatsHumanReadable()
     {
-        var method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string before = """{"overlay":{"followWindowsTheme":false}}""";
         string after = """{"overlay":{"followWindowsTheme":true}}""";
 
-        var diffs = (List<string>)method.Invoke(null, [before, after])!;
+        List<string> diffs = (List<string>)method.Invoke(null, [before, after])!;
         diffs.Should().ContainSingle();
         diffs[0].Should().Be("Follow Windows theme enabled");
     }
@@ -1071,37 +1089,37 @@ public class SettingsShellTests
     [Fact]
     public void ComputeSettingsDiff_AlertsEnabledWithDefaults_ConsolidatesCleanly()
     {
-        var method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string before = """
-        {
-            "alerts": {
-                "enabled": false,
-                "alertCpuTemp": false,
-                "cpuTempMaxC": 75,
-                "alertRamUsage": false,
-                "ramUsageMaxPct": 80,
-                "alertGpuTemp": false,
-                "gpuTempMaxC": 75
-            }
+    {
+        "alerts": {
+            "enabled": false,
+            "alertCpuTemp": false,
+            "cpuTempMaxC": 75,
+            "alertRamUsage": false,
+            "ramUsageMaxPct": 80,
+            "alertGpuTemp": false,
+            "gpuTempMaxC": 75
         }
-        """;
+    }
+    """;
         string after = """
-        {
-            "alerts": {
-                "enabled": true,
-                "alertCpuTemp": true,
-                "cpuTempMaxC": 90,
-                "alertRamUsage": true,
-                "ramUsageMaxPct": 90,
-                "alertGpuTemp": true,
-                "gpuTempMaxC": 85
-            }
+    {
+        "alerts": {
+            "enabled": true,
+            "alertCpuTemp": true,
+            "cpuTempMaxC": 90,
+            "alertRamUsage": true,
+            "ramUsageMaxPct": 90,
+            "alertGpuTemp": true,
+            "gpuTempMaxC": 85
         }
-        """;
+    }
+    """;
 
-        var diffs = (List<string>)method.Invoke(null, [before, after])!;
+        List<string> diffs = (List<string>)method.Invoke(null, [before, after])!;
         diffs.Should().ContainSingle();
         diffs[0].Should().Be("Alerts enabled: CPU temp (90°C), GPU temp (85°C), RAM usage (90%)");
     }
@@ -1109,13 +1127,13 @@ public class SettingsShellTests
     [Fact]
     public void ComputeSettingsDiff_AlertsDisabled_LogsAlertsDisabled()
     {
-        var method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string before = """{"alerts":{"enabled":true}}""";
         string after = """{"alerts":{"enabled":false}}""";
 
-        var diffs = (List<string>)method.Invoke(null, [before, after])!;
+        List<string> diffs = (List<string>)method.Invoke(null, [before, after])!;
         diffs.Should().ContainSingle();
         diffs[0].Should().Be("Alerts disabled");
     }
@@ -1123,29 +1141,29 @@ public class SettingsShellTests
     [Fact]
     public void ComputeSettingsDiff_MultipleAlertModifications_PairsToggleAndThreshold()
     {
-        var method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string before = """
-        {
-            "alerts": {
-                "cpuTempMaxC": 90,
-                "alertBatteryLow": false,
-                "batteryLowPct": 15
-            }
+    {
+        "alerts": {
+            "cpuTempMaxC": 90,
+            "alertBatteryLow": false,
+            "batteryLowPct": 15
         }
-        """;
+    }
+    """;
         string after = """
-        {
-            "alerts": {
-                "cpuTempMaxC": 95,
-                "alertBatteryLow": true,
-                "batteryLowPct": 20
-            }
+    {
+        "alerts": {
+            "cpuTempMaxC": 95,
+            "alertBatteryLow": true,
+            "batteryLowPct": 20
         }
-        """;
+    }
+    """;
 
-        var diffs = (List<string>)method.Invoke(null, [before, after])!;
+        List<string> diffs = (List<string>)method.Invoke(null, [before, after])!;
         diffs.Should().ContainSingle();
         diffs[0].Should().Be("Alerts updated: CPU temp threshold set to 95°C, Low battery alert enabled (≤ 20%)");
     }
@@ -1153,35 +1171,35 @@ public class SettingsShellTests
     [Fact]
     public void ComputeSettingsDiff_GroupColorChange_ConsolidatesMetricsCleanly()
     {
-        var method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string before = """
-        {
-            "overlay": {
-                "groupColors": { "net": "#006DB6" },
-                "metricColors": {
-                    "net_down": "#006DB6",
-                    "net_up": "#006DB6",
-                    "net_total": "#006DB6"
-                }
+    {
+        "overlay": {
+            "groupColors": { "net": "#006DB6" },
+            "metricColors": {
+                "net_down": "#006DB6",
+                "net_up": "#006DB6",
+                "net_total": "#006DB6"
             }
         }
-        """;
+    }
+    """;
         string after = """
-        {
-            "overlay": {
-                "groupColors": { "net": "#0DB8E3" },
-                "metricColors": {
-                    "net_down": "#0DB8E3",
-                    "net_up": "#0DB8E3",
-                    "net_total": "#0DB8E3"
-                }
+    {
+        "overlay": {
+            "groupColors": { "net": "#0DB8E3" },
+            "metricColors": {
+                "net_down": "#0DB8E3",
+                "net_up": "#0DB8E3",
+                "net_total": "#0DB8E3"
             }
         }
-        """;
+    }
+    """;
 
-        var diffs = (List<string>)method.Invoke(null, [before, after])!;
+        List<string> diffs = (List<string>)method.Invoke(null, [before, after])!;
         diffs.Should().ContainSingle();
         diffs[0].Should().Be("Network group color changed to #0DB8E3 (applied to Download Speed, Upload Speed, Total Network Usage)");
     }
@@ -1189,32 +1207,32 @@ public class SettingsShellTests
     [Fact]
     public void ComputeSettingsDiff_CustomMetricColor_LogsIndividualMetric()
     {
-        var method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ComputeSettingsDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string before = """
-        {
-            "overlay": {
-                "metricColors": { "net_up": "#0DB8E3" }
-            }
+    {
+        "overlay": {
+            "metricColors": { "net_up": "#0DB8E3" }
         }
-        """;
+    }
+    """;
         string after = """
-        {
-            "overlay": {
-                "metricColors": { "net_up": "#E3630D" }
-            }
+    {
+        "overlay": {
+            "metricColors": { "net_up": "#E3630D" }
         }
-        """;
+    }
+    """;
 
-        var diffs = (List<string>)method.Invoke(null, [before, after])!;
+        List<string> diffs = (List<string>)method.Invoke(null, [before, after])!;
         diffs.Should().ContainSingle();
         diffs[0].Should().Be("Metric 'Upload Speed' color changed from #0DB8E3 to #E3630D");
     }
     [Fact]
     public void SettingsShell_FormatLogMode_AllBranches()
     {
-        var method = typeof(SettingsShell).GetMethod("FormatLogMode", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("FormatLogMode", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
         ((string)method.Invoke(null, ["0"])!).Should().Be("Off");
         ((string)method.Invoke(null, ["1"])!).Should().Be("Errors Only");
@@ -1225,7 +1243,7 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_FormatGeneralOrLoggingChange_AllBranches()
     {
-        var method = typeof(SettingsShell).GetMethod("FormatGeneralOrLoggingChange", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("FormatGeneralOrLoggingChange", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
         ((string?)method.Invoke(null, ["showsystemtrayicon", "true"])).Should().Be("System tray icon shown");
         ((string?)method.Invoke(null, ["showsystemtrayicon", "false"])).Should().Be("System tray icon hidden");
@@ -1241,7 +1259,7 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_FormatNetworkChange_AllBranches()
     {
-        var method = typeof(SettingsShell).GetMethod("FormatNetworkChange", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("FormatNetworkChange", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
         ((string?)method.Invoke(null, ["network.selectedinterface", ""])).Should().Be("Network adapter set to All Adapters");
         ((string?)method.Invoke(null, ["network.selectedinterface", "Ethernet"])).Should().Be("Network adapter set to 'Ethernet'");
@@ -1254,7 +1272,7 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_FormatOverlayChange_AllBranches()
     {
-        var method = typeof(SettingsShell).GetMethod("FormatOverlayChange", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("FormatOverlayChange", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
         ((string?)method.Invoke(null, ["overlay.visible", "overlay.visible", "false", "true"])).Should().Be("Taskbar overlay turned on");
         ((string?)method.Invoke(null, ["overlay.visible", "overlay.visible", "true", "false"])).Should().Be("Taskbar overlay turned off");
@@ -1298,7 +1316,7 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_FormatAppearanceAlertsOrUpdatesChange_AllBranches()
     {
-        var method = typeof(SettingsShell).GetMethod("FormatAppearanceAlertsOrUpdatesChange", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("FormatAppearanceAlertsOrUpdatesChange", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string[] paths =
@@ -1314,9 +1332,9 @@ public class SettingsShellTests
             "netusage.enabled", "updates.includeprereleases", "updates.checkfrequency"
         ];
 
-        foreach (var p in paths)
+        foreach (string p in paths)
         {
-            var res = (string?)method.Invoke(null, [p, p.Contains("max") || p.Contains("min") || p.Contains("cooldown") || p.Contains("sustained") ? "50" : "true"]);
+            string? res = (string?)method.Invoke(null, [p, p.Contains("max") || p.Contains("min") || p.Contains("cooldown") || p.Contains("sustained") ? "50" : "true"]);
             res.Should().NotBeNull();
         }
 
@@ -1326,7 +1344,7 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_GetMetricName_AllSupportedIds()
     {
-        var method = typeof(SettingsShell).GetMethod("GetMetricName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("GetMetricName", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         string[] metricIds =
@@ -1339,9 +1357,9 @@ public class SettingsShellTests
             "disk_c", "unknown_metric"
         ];
 
-        foreach (var id in metricIds)
+        foreach (string id in metricIds)
         {
-            var name = (string)method.Invoke(null, [id])!;
+            string name = (string)method.Invoke(null, [id])!;
             name.Should().NotBeNullOrEmpty();
         }
     }
@@ -1349,8 +1367,8 @@ public class SettingsShellTests
     [WpfFact]
     public void HandleWebMessageJson_ImportWindowsUsage_AllBranchesCoverage()
     {
-        using var ctx = new ShellContext();
-        var posted = new List<string>();
+        using ShellContext ctx = new();
+        List<string> posted = [];
         SettingsShell.PostJsonActionOverride = posted.Add;
 
         // 1. Missing dates payload
@@ -1366,8 +1384,8 @@ public class SettingsShellTests
         posted.Should().Contain(s => s.Contains("Invalid end date format"));
 
         // 4. Valid start and end dates
-        string validStart = DateTime.Today.AddDays(-2).ToString("dd-MM-yyyy");
-        string validEnd = DateTime.Today.AddDays(-1).ToString("dd-MM-yyyy");
+        string validStart = DateTime.Today.AddDays(-2).ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        string validEnd = DateTime.Today.AddDays(-1).ToString("dd-MM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
         string validJson = JsonSerializer.Serialize(new
         {
             type = "importWindowsUsage",
@@ -1380,58 +1398,58 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_FormatOverlayLayoutChange_AllBranches_Coverage()
     {
-        var method = typeof(SettingsShell).GetMethod("FormatOverlayLayoutChange", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("FormatOverlayLayoutChange", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         // 1. Cleared
-        var res1 = (string?)method.Invoke(null, ["cpu", ""]);
+        string? res1 = (string?)method.Invoke(null, ["cpu", ""]);
         res1.Should().Be("Metrics layout cleared (0 metrics)");
 
         // 2. Old empty (1 metric)
-        var res2 = (string?)method.Invoke(null, ["", "cpu"]);
+        string? res2 = (string?)method.Invoke(null, ["", "cpu"]);
         res2.Should().Contain("1 metric");
 
         // 3. Old empty (multiple metrics)
-        var res3 = (string?)method.Invoke(null, ["", "cpu,gpu"]);
+        string? res3 = (string?)method.Invoke(null, ["", "cpu,gpu"]);
         res3.Should().Contain("2 metrics");
 
         // 4. Added only (1 metric)
-        var res4 = (string?)method.Invoke(null, ["cpu", "cpu,gpu"]);
+        string? res4 = (string?)method.Invoke(null, ["cpu", "cpu,gpu"]);
         res4.Should().StartWith("Added metric to overlay");
 
         // 5. Added only (multiple metrics)
-        var res5 = (string?)method.Invoke(null, ["cpu", "cpu,gpu,ram"]);
+        string? res5 = (string?)method.Invoke(null, ["cpu", "cpu,gpu,ram"]);
         res5.Should().StartWith("Added metrics to overlay");
 
         // 6. Removed only (1 metric)
-        var res6 = (string?)method.Invoke(null, ["cpu,gpu", "cpu"]);
+        string? res6 = (string?)method.Invoke(null, ["cpu,gpu", "cpu"]);
         res6.Should().StartWith("Removed metric from overlay");
 
         // 7. Removed only (multiple metrics)
-        var res7 = (string?)method.Invoke(null, ["cpu,gpu,ram", "cpu"]);
+        string? res7 = (string?)method.Invoke(null, ["cpu,gpu,ram", "cpu"]);
         res7.Should().StartWith("Removed metrics from overlay");
 
         // 8. Added and removed
-        var res8 = (string?)method.Invoke(null, ["cpu,gpu", "cpu,ram"]);
+        string? res8 = (string?)method.Invoke(null, ["cpu,gpu", "cpu,ram"]);
         res8.Should().StartWith("Metrics layout updated (Added");
 
         // 9. Reordered
-        var res9 = (string?)method.Invoke(null, ["cpu,gpu", "gpu,cpu"]);
+        string? res9 = (string?)method.Invoke(null, ["cpu,gpu", "gpu,cpu"]);
         res9.Should().Be("Metrics layout reordered");
 
         // 10. Unchanged
-        var res10 = (string?)method.Invoke(null, ["cpu,gpu", "cpu,gpu"]);
+        string? res10 = (string?)method.Invoke(null, ["cpu,gpu", "cpu,gpu"]);
         res10.Should().BeEmpty();
     }
 
     [Fact]
     public void SettingsShell_ConsolidateLayoutDiff_And_DiskArchitecture_Coverage()
     {
-        var method = typeof(SettingsShell).GetMethod("ConsolidateLayoutDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ConsolidateLayoutDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         // 1. Preset updated to Gaming
-        var res1 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
+        List<string>? res1 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
         {
             ("overlay.layoutpreset", "default", "gaming"),
             ("overlay.row1", "[\"cpu_pct\"]", "[\"cpu_pct\",\"gpu_pct\"]")
@@ -1439,28 +1457,28 @@ public class SettingsShellTests
         res1.Should().ContainSingle().Which.Should().Be("Layout preset updated to 'Gaming'");
 
         // 2. Preset updated to Compact
-        var res2 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
+        List<string>? res2 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
         {
             ("overlay.layoutpreset", "gaming", "compact")
         }]);
         res2.Should().ContainSingle().Which.Should().Be("Layout preset updated to 'Compact'");
 
         // 3. Preset updated to Full Telemetry
-        var res3 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
+        List<string>? res3 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
         {
             ("overlay.layoutpreset", "default", "full")
         }]);
         res3.Should().ContainSingle().Which.Should().Be("Layout preset updated to 'Full Telemetry'");
 
         // 4. Preset updated to Default
-        var res4 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
+        List<string>? res4 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
         {
             ("overlay.layoutpreset", "custom", "default")
         }]);
         res4.Should().ContainSingle().Which.Should().Be("Layout preset updated to 'Default'");
 
         // 5. Preset updated to Custom (with added metric)
-        var res5 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
+        List<string>? res5 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
         {
             ("overlay.layoutpreset", "gaming", "custom"),
             ("overlay.row1", "[\"cpu_pct\"]", "[\"cpu_pct\",\"cpu_freq\"]")
@@ -1468,7 +1486,7 @@ public class SettingsShellTests
         res5.Should().ContainSingle().Which.Should().Be("Layout preset updated to 'Custom' (Added CPU Frequency)");
 
         // 6. Preset updated to Custom (with removed metric)
-        var res6 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
+        List<string>? res6 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
         {
             ("overlay.layoutpreset", "gaming", "custom"),
             ("overlay.row1", "[\"cpu_pct\",\"ram_used\"]", "[\"cpu_pct\"]")
@@ -1476,7 +1494,7 @@ public class SettingsShellTests
         res6.Should().ContainSingle().Which.Should().Be("Layout preset updated to 'Custom' (Removed RAM Used)");
 
         // 7. Preset updated to Custom (with reorder)
-        var res7 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
+        List<string>? res7 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
         {
             ("overlay.layoutpreset", "gaming", "custom"),
             ("overlay.row1", "[\"cpu_pct\",\"ram_used\"]", "[\"ram_used\",\"cpu_pct\"]")
@@ -1484,16 +1502,16 @@ public class SettingsShellTests
         res7.Should().ContainSingle().Which.Should().Be("Layout preset updated to 'Custom' (Metrics layout reordered)");
 
         // 8. Row-only change (manual add)
-        var res8 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
+        List<string>? res8 = (List<string>?)method.Invoke(null, [new List<(string Path, string OldVal, string NewVal)>
         {
             ("overlay.row1", "[\"cpu_pct\"]", "[\"cpu_pct\",\"gpu_pct\"]")
         }]);
         res8.Should().ContainSingle().Which.Should().Be("Added metric to overlay (GPU Usage)");
 
         // 9. Disk metric naming resolution
-        var getMetricNameMethod = typeof(SettingsShell).GetMethod("GetMetricName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? getMetricNameMethod = typeof(SettingsShell).GetMethod("GetMetricName", BindingFlags.NonPublic | BindingFlags.Static);
         getMetricNameMethod.Should().NotBeNull();
-        var diskName = (string?)getMetricNameMethod.Invoke(null, ["disk_disk0_read"]);
+        string? diskName = (string?)getMetricNameMethod.Invoke(null, ["disk_disk0_read"]);
         diskName.Should().NotBeNull();
         diskName.Should().Contain("Read");
         diskName.Should().NotStartWith("DISK0");
@@ -1502,13 +1520,13 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_TitleBar_MouseLeftButtonDown_And_CloseButton_Coverage()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
 
-        var titleBarMethod = typeof(SettingsShell).GetMethod("TitleBar_MouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? titleBarMethod = typeof(SettingsShell).GetMethod("TitleBar_MouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance);
         titleBarMethod.Should().NotBeNull();
 
-        var mouseDevice = InputManager.Current.PrimaryMouseDevice;
-        var eventArgs = new MouseButtonEventArgs(mouseDevice, 0, MouseButton.Left)
+        MouseDevice mouseDevice = InputManager.Current.PrimaryMouseDevice;
+        MouseButtonEventArgs eventArgs = new(mouseDevice, 0, MouseButton.Left)
         {
             RoutedEvent = UIElement.MouseLeftButtonDownEvent
         };
@@ -1524,7 +1542,7 @@ public class SettingsShellTests
         ctx.Shell.WindowState.Should().Be(WindowState.Normal);
 
         // CloseButton_Click
-        var closeMethod = typeof(SettingsShell).GetMethod("CloseButton_Click", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? closeMethod = typeof(SettingsShell).GetMethod("CloseButton_Click", BindingFlags.NonPublic | BindingFlags.Instance);
         closeMethod.Should().NotBeNull();
         closeMethod.Invoke(ctx.Shell, [ctx.Shell, new RoutedEventArgs()]);
     }
@@ -1559,16 +1577,19 @@ public class SettingsShellTests
             WindowHelpers.TaskSchedulerFactory = null;
             Shell.Close();
             Logger.Dispose();
-            if (File.Exists(TempPath)) File.Delete(TempPath);
+            if (File.Exists(TempPath))
+            {
+                File.Delete(TempPath);
+            }
         }
     }
 
     [Fact]
     public void SettingsShell_SafeGetGateways_NullInterface_TriggersCatch()
     {
-        var method = typeof(SettingsShell).GetMethod("SafeGetGateways", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("SafeGetGateways", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
-        var res = method.Invoke(null, [null]);
+        object? res = method.Invoke(null, [null]);
         res.Should().NotBeNull();
         ((List<System.Net.IPAddress>)res).Should().BeEmpty();
     }
@@ -1576,7 +1597,7 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_CapitalizeGroupName_AllBranches_Coverage()
     {
-        var method = typeof(SettingsShell).GetMethod("CapitalizeGroupName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("CapitalizeGroupName", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         ((string)method.Invoke(null, ["cpu"])!).Should().Be("CPU");
@@ -1591,47 +1612,47 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_FormatAlertsSummary_AllEdgeCases_Coverage()
     {
-        var method = typeof(SettingsShell).GetMethod("ConsolidateAlertsDiff", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("ConsolidateAlertsDiff", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         // 1. Alert enabled: toggle only (lines 999, 1004)
-        var changes1 = new List<(string Path, string OldVal, string NewVal)>
-        {
+        List<(string Path, string OldVal, string NewVal)> changes1 =
+        [
             ("alerts.enabled", "false", "true"),
             ("alerts.alertcpufreq", "false", "true")
-        };
+        ];
         string s1 = (string)method.Invoke(null, [changes1])!;
         s1.Should().Be("Alerts enabled: CPU throttle");
 
         // 2. Alert enabled: empty summaries (line 1006)
-        var changes2 = new List<(string Path, string OldVal, string NewVal)>
-        {
+        List<(string Path, string OldVal, string NewVal)> changes2 =
+        [
             ("alerts.enabled", "false", "true")
-        };
+        ];
         string s2 = (string)method.Invoke(null, [changes2])!;
         s2.Should().Be("Alerts enabled");
 
         // 3. Toggle only with true/false (lines 1032-1035)
-        var changes3 = new List<(string Path, string OldVal, string NewVal)>
-        {
+        List<(string Path, string OldVal, string NewVal)> changes3 =
+        [
             ("alerts.alertgpufreq", "false", "false")
-        };
+        ];
         string s3 = (string)method.Invoke(null, [changes3])!;
         s3.Should().Contain("GPU throttle alert disabled");
 
         // 4. Threshold only without toggle (lines 1039-1041)
-        var changes4 = new List<(string Path, string OldVal, string NewVal)>
-        {
+        List<(string Path, string OldVal, string NewVal)> changes4 =
+        [
             ("alerts.cpufreqminmhz", "800", "900")
-        };
+        ];
         string s4 = (string)method.Invoke(null, [changes4])!;
         s4.Should().Contain("CPU throttle threshold set to");
 
         // 5. Unhandled non-metric alert change (line 1056-1057)
-        var changes5 = new List<(string Path, string OldVal, string NewVal)>
-        {
+        List<(string Path, string OldVal, string NewVal)> changes5 =
+        [
             ("alerts.other_unknown_key", "old", "new")
-        };
+        ];
         string s5 = (string)method.Invoke(null, [changes5])!;
         s5.Should().Be("Alerts configuration updated");
     }
@@ -1639,11 +1660,11 @@ public class SettingsShellTests
     [Fact]
     public void SettingsShell_FormatGpuTdpW_Coverage()
     {
-        var method = typeof(SettingsShell).GetMethod("FormatGpuTdpW", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SettingsShell).GetMethod("FormatGpuTdpW", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         // AMD with valid TDP (lines 873-874)
-        var amdGpu = (Name: "AMD Radeon RX 7900 XTX", Vendor: "AMD", IsDedicated: true, VramBytes: (long?)16000000000L, DriverVersion: "24.1.1");
+        (string Name, string Vendor, bool IsDedicated, long? VramBytes, string DriverVersion) amdGpu = (Name: "AMD Radeon RX 7900 XTX", Vendor: "AMD", IsDedicated: true, VramBytes: (long?)16000000000L, DriverVersion: "24.1.1");
         string? resAmd = (string?)method.Invoke(null, [amdGpu, 300f]);
         resAmd.Should().Be("300 W");
 
@@ -1652,7 +1673,7 @@ public class SettingsShellTests
         resAmdNull.Should().BeNull();
 
         // Non-AMD non-Nvidia
-        var intelGpu = (Name: "Intel Arc A770", Vendor: "Intel", IsDedicated: true, VramBytes: (long?)16000000000L, DriverVersion: "31.0.101");
+        (string Name, string Vendor, bool IsDedicated, long? VramBytes, string DriverVersion) intelGpu = (Name: "Intel Arc A770", Vendor: "Intel", IsDedicated: true, VramBytes: (long?)16000000000L, DriverVersion: "31.0.101");
         string? resIntel = (string?)method.Invoke(null, [intelGpu, 225f]);
         resIntel.Should().BeNull();
     }
@@ -1660,44 +1681,44 @@ public class SettingsShellTests
     [WpfFact]
     public async Task SettingsShell_HandleImportWindowsUsage_Validations_And_ErrorPaths()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var history = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile history = new(tempPath);
             TrafficHistoryStore.Initialize(history);
-            using var netLogger = new NetUsageLogger(cfg, history);
-            var shell = new SettingsShell(cfg, netLogger);
+            using NetUsageLogger netLogger = new(cfg, history);
+            SettingsShell shell = new(cfg, netLogger);
 
-            var method = typeof(SettingsShell).GetMethod("HandleImportWindowsUsage", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? method = typeof(SettingsShell).GetMethod("HandleImportWindowsUsage", BindingFlags.NonPublic | BindingFlags.Instance);
             method.Should().NotBeNull();
 
             // 1. Missing payload or start/end dates
-            using var emptyDoc = JsonDocument.Parse("{}");
-            var task1 = (Task)method.Invoke(shell, [emptyDoc.RootElement])!;
+            using JsonDocument emptyDoc = JsonDocument.Parse("{}");
+            Task task1 = (Task)method.Invoke(shell, [emptyDoc.RootElement])!;
             await task1;
 
-            using var missingDateDoc = JsonDocument.Parse("{\"payload\":{}}");
-            var task2 = (Task)method.Invoke(shell, [missingDateDoc.RootElement])!;
+            using JsonDocument missingDateDoc = JsonDocument.Parse("{\"payload\":{}}");
+            Task task2 = (Task)method.Invoke(shell, [missingDateDoc.RootElement])!;
             await task2;
 
             // 2. Invalid start date
-            using var badStartDoc = JsonDocument.Parse("{\"payload\":{\"startDate\":\"bad-date\",\"endDate\":\"01-08-2026\"}}");
-            var task3 = (Task)method.Invoke(shell, [badStartDoc.RootElement])!;
+            using JsonDocument badStartDoc = JsonDocument.Parse("{\"payload\":{\"startDate\":\"bad-date\",\"endDate\":\"01-08-2026\"}}");
+            Task task3 = (Task)method.Invoke(shell, [badStartDoc.RootElement])!;
             await task3;
 
             // 3. Invalid end date
-            using var badEndDoc = JsonDocument.Parse("{\"payload\":{\"startDate\":\"01-08-2026\",\"endDate\":\"bad-date\"}}");
-            var task4 = (Task)method.Invoke(shell, [badEndDoc.RootElement])!;
+            using JsonDocument badEndDoc = JsonDocument.Parse("{\"payload\":{\"startDate\":\"01-08-2026\",\"endDate\":\"bad-date\"}}");
+            Task task4 = (Task)method.Invoke(shell, [badEndDoc.RootElement])!;
             await task4;
 
             // 4. Valid dates format
-            using var validDoc = JsonDocument.Parse("{\"payload\":{\"startDate\":\"01-08-2026\",\"endDate\":\"05-08-2026\"}}");
-            var task5 = (Task)method.Invoke(shell, [validDoc.RootElement])!;
+            using JsonDocument validDoc = JsonDocument.Parse("{\"payload\":{\"startDate\":\"01-08-2026\",\"endDate\":\"05-08-2026\"}}");
+            Task task5 = (Task)method.Invoke(shell, [validDoc.RootElement])!;
             await task5;
 
             // 5. PostWindowsImportResult direct invocation
-            var postResultMethod = typeof(SettingsShell).GetMethod("PostWindowsImportResult", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? postResultMethod = typeof(SettingsShell).GetMethod("PostWindowsImportResult", BindingFlags.NonPublic | BindingFlags.Instance);
             postResultMethod.Should().NotBeNull();
             postResultMethod.Invoke(shell, [true, 2, 2048L, 1024L, "Success"]);
             postResultMethod.Invoke(shell, [false, 0, 0L, 0L, "Failed"]);
@@ -1706,7 +1727,7 @@ public class SettingsShellTests
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -1722,14 +1743,14 @@ public class SettingsShellTests
         SettingsShell.IsValidMessageSource("   ").Should().BeFalse();
 
         // 2. HandleFrontendLog via HandleWebMessageJson
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var history = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile history = new(tempPath);
             TrafficHistoryStore.Initialize(history);
-            using var netLogger = new NetUsageLogger(cfg, history);
-            var shell = new SettingsShell(cfg, netLogger);
+            using NetUsageLogger netLogger = new(cfg, history);
+            SettingsShell shell = new(cfg, netLogger);
 
             // Log without payload (early return)
             shell.HandleWebMessageJson("{\"type\":\"log\"}");
@@ -1747,28 +1768,28 @@ public class SettingsShellTests
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [WpfFact]
     public void SettingsShell_GpuFormatting_And_TitleBar_And_TimerCallbacks_Coverage()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var history = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile history = new(tempPath);
             TrafficHistoryStore.Initialize(history);
-            using var netLogger = new NetUsageLogger(cfg, history);
-            var shell = new SettingsShell(cfg, netLogger);
+            using NetUsageLogger netLogger = new(cfg, history);
+            SettingsShell shell = new(cfg, netLogger);
 
             // 1. FormatGpuTdpW with Nvidia LatestData
-            var formatTdp = typeof(SettingsShell).GetMethod("FormatGpuTdpW", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var nvidiaGpu = (Name: "NVIDIA GeForce RTX 4080", Vendor: "NVIDIA", IsDedicated: true, VramBytes: (long?)16000000000L, DriverVersion: "550.0");
+            MethodInfo formatTdp = typeof(SettingsShell).GetMethod("FormatGpuTdpW", BindingFlags.NonPublic | BindingFlags.Static)!;
+            (string Name, string Vendor, bool IsDedicated, long? VramBytes, string DriverVersion) nvidiaGpu = (Name: "NVIDIA GeForce RTX 4080", Vendor: "NVIDIA", IsDedicated: true, VramBytes: (long?)16000000000L, DriverVersion: "550.0");
 
-            var latestDataProp = typeof(NvGpuMonitor).GetProperty("LatestData", BindingFlags.Public | BindingFlags.Static)!;
-            var origNvData = NvGpuMonitor.LatestData;
+            PropertyInfo latestDataProp = typeof(NvGpuMonitor).GetProperty("LatestData", BindingFlags.Public | BindingFlags.Static)!;
+            NvGpuMonitor.NvGpuData? origNvData = NvGpuMonitor.LatestData;
             try
             {
                 latestDataProp.SetValue(null, new NvGpuMonitor.NvGpuData { TdpW = 320f });
@@ -1785,7 +1806,7 @@ public class SettingsShellTests
             }
 
             // 2. FormatGpuVramGb
-            var formatVram = typeof(SettingsShell).GetMethod("FormatGpuVramGb", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo formatVram = typeof(SettingsShell).GetMethod("FormatGpuVramGb", BindingFlags.NonPublic | BindingFlags.Static)!;
             try
             {
                 latestDataProp.SetValue(null, new NvGpuMonitor.NvGpuData { VramTotalMb = 16384f });
@@ -1797,7 +1818,7 @@ public class SettingsShellTests
                 latestDataProp.SetValue(null, origNvData);
             }
 
-            var genericGpu = (Name: "Intel Arc A770", Vendor: "Intel", IsDedicated: true, VramBytes: (long?)(8L * 1024 * 1024 * 1024), DriverVersion: "31.0");
+            (string Name, string Vendor, bool IsDedicated, long? VramBytes, string DriverVersion) genericGpu = (Name: "Intel Arc A770", Vendor: "Intel", IsDedicated: true, VramBytes: (long?)(8L * 1024 * 1024 * 1024), DriverVersion: "31.0");
             string? vramGen = (string?)formatVram.Invoke(null, [genericGpu]);
             vramGen.Should().Be("8.0");
 
@@ -1806,11 +1827,11 @@ public class SettingsShellTests
             vramNull.Should().BeNull();
 
             // 3. AppUsageTimer tick callback
-            var textBlockField = typeof(SettingsShell).GetField("WindowTitleText", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public);
-            var titleBlock = new System.Windows.Controls.TextBlock();
+            FieldInfo? textBlockField = typeof(SettingsShell).GetField("WindowTitleText", BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Public);
+            TextBlock titleBlock = new();
             textBlockField?.SetValue(shell, titleBlock);
 
-            var procField = typeof(SettingsShell).GetField("_currentProcess", BindingFlags.NonPublic | BindingFlags.Instance);
+            FieldInfo? procField = typeof(SettingsShell).GetField("_currentProcess", BindingFlags.NonPublic | BindingFlags.Instance);
             procField?.SetValue(shell, System.Diagnostics.Process.GetCurrentProcess());
 
             shell.OnAppUsageTick(null, EventArgs.Empty);
@@ -1823,14 +1844,14 @@ public class SettingsShellTests
             shell.OnAppUsageTick(null, EventArgs.Empty);
 
             // 5. Timer callbacks for debounce & periodic push
-            var timer1 = typeof(SettingsShell).GetMethod("<InitWebViewAsync>b__54_0", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? timer1 = typeof(SettingsShell).GetMethod("<InitWebViewAsync>b__54_0", BindingFlags.NonPublic | BindingFlags.Instance);
             timer1?.Invoke(shell, [null]);
-            var timer2 = typeof(SettingsShell).GetMethod("<InitWebViewAsync>b__54_1", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? timer2 = typeof(SettingsShell).GetMethod("<InitWebViewAsync>b__54_1", BindingFlags.NonPublic | BindingFlags.Instance);
             timer2?.Invoke(shell, [null]);
 
             // 6. TitleBar double-click toggle
-            var titleBarMethod = typeof(SettingsShell).GetMethod("TitleBar_MouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance);
-            var mouseEventArgs = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+            MethodInfo? titleBarMethod = typeof(SettingsShell).GetMethod("TitleBar_MouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance);
+            MouseButtonEventArgs mouseEventArgs = new(Mouse.PrimaryDevice, 0, MouseButton.Left)
             {
                 RoutedEvent = UIElement.MouseLeftButtonDownEvent
             };
@@ -1842,33 +1863,33 @@ public class SettingsShellTests
             shell.WindowState.Should().Be(WindowState.Normal);
 
             // 7. Close button click
-            var closeMethod = typeof(SettingsShell).GetMethod("CloseButton_Click", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? closeMethod = typeof(SettingsShell).GetMethod("CloseButton_Click", BindingFlags.NonPublic | BindingFlags.Instance);
             closeMethod?.Invoke(shell, [shell, new RoutedEventArgs()]);
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [WpfFact]
     public async Task SettingsShell_InitWebViewAsync_Fallback_Coverage()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var history = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile history = new(tempPath);
             TrafficHistoryStore.Initialize(history);
-            using var netLogger = new NetUsageLogger(cfg, history);
-            var shell = new SettingsShell(cfg, netLogger);
+            using NetUsageLogger netLogger = new(cfg, history);
+            SettingsShell shell = new(cfg, netLogger);
 
             string? errorDialogMsg = null;
             SettingsShell.MessageBoxAction = (title, msg) => errorDialogMsg = msg;
 
-            var initAsync = typeof(SettingsShell).GetMethod("InitWebViewAsync", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? initAsync = typeof(SettingsShell).GetMethod("InitWebViewAsync", BindingFlags.NonPublic | BindingFlags.Instance);
             initAsync.Should().NotBeNull();
-            var task = (Task)initAsync.Invoke(shell, null)!;
+            Task task = (Task)initAsync.Invoke(shell, null)!;
             await task;
             task.IsCompleted.Should().BeTrue();
 
@@ -1876,42 +1897,42 @@ public class SettingsShellTests
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [WpfFact]
     public async Task SettingsShell_HandleImportWindowsUsage_DetailedCoverage()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var history = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile history = new(tempPath);
             TrafficHistoryStore.Initialize(history);
-            using var netLogger = new NetUsageLogger(cfg, history);
-            var shell = new SettingsShell(cfg, netLogger);
+            using NetUsageLogger netLogger = new(cfg, history);
+            SettingsShell shell = new(cfg, netLogger);
 
-            var method = typeof(SettingsShell).GetMethod("HandleImportWindowsUsage", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? method = typeof(SettingsShell).GetMethod("HandleImportWindowsUsage", BindingFlags.NonPublic | BindingFlags.Instance);
             method.Should().NotBeNull();
 
             // 1. Missing or invalid date formats
-            var invalidStart = JsonElement.Parse("{\"startDate\":\"not-a-date\",\"endDate\":\"01-10-2026\"}");
+            JsonElement invalidStart = JsonElement.Parse("{\"startDate\":\"not-a-date\",\"endDate\":\"01-10-2026\"}");
             await (Task)method.Invoke(shell, [invalidStart])!;
 
-            var invalidEnd = JsonElement.Parse("{\"startDate\":\"01-10-2026\",\"endDate\":\"bad-end-date\"}");
+            JsonElement invalidEnd = JsonElement.Parse("{\"startDate\":\"01-10-2026\",\"endDate\":\"bad-end-date\"}");
             await (Task)method.Invoke(shell, [invalidEnd])!;
 
             // 2. Valid dates with initialized store
-            var validRange = JsonElement.Parse("{\"startDate\":\"01-10-2026\",\"endDate\":\"05-10-2026\"}");
+            JsonElement validRange = JsonElement.Parse("{\"startDate\":\"01-10-2026\",\"endDate\":\"05-10-2026\"}");
             await (Task)method.Invoke(shell, [validRange])!;
 
             // 3. Exception in parsing (missing root properties causing exception)
-            var malformed = JsonElement.Parse("{}");
+            JsonElement malformed = JsonElement.Parse("{}");
             await (Task)method.Invoke(shell, [malformed])!;
 
             // 4. TrafficHistoryStore uninitialized error path
-            typeof(TrafficHistoryStore).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, null);
+            typeof(TrafficHistoryStore).GetProperty("Instance", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, null);
             await (Task)method.Invoke(shell, [validRange])!;
             TrafficHistoryStore.Initialize(history);
 
@@ -1919,23 +1940,23 @@ public class SettingsShellTests
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [WpfFact]
     public void SettingsShell_FrontendLog_And_OpenFolder_Coverage()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var history = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile history = new(tempPath);
             TrafficHistoryStore.Initialize(history);
-            using var netLogger = new NetUsageLogger(cfg, history);
-            var shell = new SettingsShell(cfg, netLogger);
+            using NetUsageLogger netLogger = new(cfg, history);
+            SettingsShell shell = new(cfg, netLogger);
 
-            var actMessages = () =>
+            Action actMessages = () =>
             {
                 // 1. Log message - Warn level with detail
                 shell.HandleWebMessageJson("{\"type\":\"log\",\"payload\":{\"level\":\"warn\",\"message\":\"Warn test\",\"detail\":\"Detail test\"}}");
@@ -1963,40 +1984,40 @@ public class SettingsShellTests
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [WpfFact]
     public void SettingsShell_SendSystemInfo_And_TrafficHistory_Coverage()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var history = new TrafficHistoryFile(tempPath);
+            TrafficHistoryFile history = new(tempPath);
             TrafficHistoryStore.Initialize(history);
-            using var netLogger = new NetUsageLogger(cfg, history);
-            var shell = new SettingsShell(cfg, netLogger);
+            using NetUsageLogger netLogger = new(cfg, history);
+            SettingsShell shell = new(cfg, netLogger);
 
-            var posted = new List<string>();
+            List<string> posted = [];
             SettingsShell.PostJsonActionOverride = posted.Add;
 
-            var sendSysInfo = typeof(SettingsShell).GetMethod("SendSystemInfo", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo sendSysInfo = typeof(SettingsShell).GetMethod("SendSystemInfo", BindingFlags.NonPublic | BindingFlags.Instance)!;
             sendSysInfo.Invoke(shell, null);
 
-            var sendAllHist = typeof(SettingsShell).GetMethod("SendAllTrafficHistory", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo sendAllHist = typeof(SettingsShell).GetMethod("SendAllTrafficHistory", BindingFlags.NonPublic | BindingFlags.Instance)!;
             sendAllHist.Invoke(shell, null);
 
-            var sendMonths = typeof(SettingsShell).GetMethod("SendTrafficMonths", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo sendMonths = typeof(SettingsShell).GetMethod("SendTrafficMonths", BindingFlags.NonPublic | BindingFlags.Instance)!;
             sendMonths.Invoke(shell, null);
 
             typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(shell, true);
 
-            var sendToday = typeof(SettingsShell).GetMethod("SendTrafficToday", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo sendToday = typeof(SettingsShell).GetMethod("SendTrafficToday", BindingFlags.NonPublic | BindingFlags.Instance)!;
             sendToday.Invoke(shell, null);
 
-            var checkNics = typeof(SettingsShell).GetMethod("CheckAndSendNics", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo checkNics = typeof(SettingsShell).GetMethod("CheckAndSendNics", BindingFlags.NonPublic | BindingFlags.Instance)!;
             checkNics.Invoke(shell, null);
 
             posted.Should().NotBeEmpty();
@@ -2005,7 +2026,7 @@ public class SettingsShellTests
         finally
         {
             SettingsShell.PostJsonActionOverride = null;
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -2015,10 +2036,10 @@ public class SettingsShellTests
         string tempPath = Path.Combine(Path.GetTempPath(), "settings_shell_msg_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var cfg = new AppSettings();
-            var history = new TrafficHistoryFile(tempPath);
-            using var netLogger = new NetUsageLogger(cfg, history);
-            var shell = new SettingsShell(cfg, netLogger);
+            AppSettings cfg = new();
+            TrafficHistoryFile history = new(tempPath);
+            using NetUsageLogger netLogger = new(cfg, history);
+            SettingsShell shell = new(cfg, netLogger);
 
             // 1. Invalid JSON catch block
             shell.HandleWebMessageJson("{invalid json");
@@ -2033,7 +2054,7 @@ public class SettingsShellTests
             shell.HandleWebMessageJson("""{"type": "log", "payload": {"level": "error", "message": "Test error message"}}""");
 
             // 4. IsValidMessageSource reflection
-            var isValidMethod = typeof(SettingsShell).GetMethod("IsValidMessageSource", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo isValidMethod = typeof(SettingsShell).GetMethod("IsValidMessageSource", BindingFlags.NonPublic | BindingFlags.Static)!;
             ((bool)isValidMethod.Invoke(null, ["https://localtelemetry.settings/index.html"])!).Should().BeTrue();
             ((bool)isValidMethod.Invoke(null, ["https://evil.com/index.html"])!).Should().BeFalse();
             ((bool)isValidMethod.Invoke(null, [""])!).Should().BeFalse();
@@ -2042,31 +2063,31 @@ public class SettingsShellTests
             // 5. importWindowsUsage validation paths
             shell.HandleWebMessageJson("""{"type":"importWindowsUsage","payload":{}}""");
             // 3. HandleImportWindowsUsage - test via reflection and await Task
-            var handleImportMethod = typeof(SettingsShell).GetMethod("HandleImportWindowsUsage", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo handleImportMethod = typeof(SettingsShell).GetMethod("HandleImportWindowsUsage", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
             // Valid dates
-            using (var docValid = JsonDocument.Parse("""{"payload":{"startDate":"20-10-2026","endDate":"24-10-2026"}}"""))
+            using (JsonDocument docValid = JsonDocument.Parse("""{"payload":{"startDate":"20-10-2026","endDate":"24-10-2026"}}"""))
             {
                 await (Task)handleImportMethod.Invoke(shell, [docValid.RootElement])!;
             }
 
             // Bad dates
-            using (var docBad = JsonDocument.Parse("""{"payload":{"startDate":"bad","endDate":"24-10-2026"}}"""))
+            using (JsonDocument docBad = JsonDocument.Parse("""{"payload":{"startDate":"bad","endDate":"24-10-2026"}}"""))
             {
                 await (Task)handleImportMethod.Invoke(shell, [docBad.RootElement])!;
             }
 
             // Missing payload
-            using (var docEmpty = JsonDocument.Parse("""{}"""))
+            using (JsonDocument docEmpty = JsonDocument.Parse("""{}"""))
             {
                 await (Task)handleImportMethod.Invoke(shell, [docEmpty.RootElement])!;
             }
 
             // 4. OpenFolder - valid folders and seam
-            var origFolderLauncher = SettingsShell.FolderLauncherAction;
+            Action<string>? origFolderLauncher = SettingsShell.FolderLauncherAction;
             try
             {
-                var openedFolders = new List<string>();
+                List<string> openedFolders = [];
                 SettingsShell.FolderLauncherAction = openedFolders.Add;
 
                 shell.HandleWebMessageJson("""{"type":"openFolder","payload":{"target":"logs"}}""");
@@ -2083,7 +2104,7 @@ public class SettingsShellTests
             }
 
             // 5. OpenUrl with seam
-            var origUrlLauncher = SettingsShell.UrlLauncherAction;
+            Action<string>? origUrlLauncher = SettingsShell.UrlLauncherAction;
             try
             {
                 string? launchedUrl = null;
@@ -2101,26 +2122,26 @@ public class SettingsShellTests
         }
         finally
         {
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [WpfFact]
     public void SettingsShell_DefaultLauncherFallbacks_Coverage()
     {
-        using var ctx = new ShellContext();
-        var origFolder = SettingsShell.FolderLauncherAction;
-        var origUrl = SettingsShell.UrlLauncherAction;
+        using ShellContext ctx = new();
+        Action<string>? origFolder = SettingsShell.FolderLauncherAction;
+        Action<string>? origUrl = SettingsShell.UrlLauncherAction;
 
         try
         {
             SettingsShell.FolderLauncherAction = null;
             SettingsShell.UrlLauncherAction = null;
 
-            var actFolder = () => ctx.Shell.HandleWebMessageJson("""{"type":"openFolder","payload":{"target":"logs"}}""");
+            Action actFolder = () => ctx.Shell.HandleWebMessageJson("""{"type":"openFolder","payload":{"target":"logs"}}""");
             actFolder.Should().NotThrow();
 
-            var actUrl = () => ctx.Shell.HandleWebMessageJson("""{"type":"openUrl","payload":{"url":"https://github.com/Nicconike/LocalTelemetry"}}""");
+            Action actUrl = () => ctx.Shell.HandleWebMessageJson("""{"type":"openUrl","payload":{"url":"https://github.com/Nicconike/LocalTelemetry"}}""");
             actUrl.Should().NotThrow();
         }
         finally
@@ -2133,10 +2154,10 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_TitleBarAndClose_Coverage()
     {
-        using var ctx = new ShellContext();
-        var closeMethod = typeof(SettingsShell).GetMethod("CloseButton_Click", BindingFlags.NonPublic | BindingFlags.Instance);
+        using ShellContext ctx = new();
+        MethodInfo? closeMethod = typeof(SettingsShell).GetMethod("CloseButton_Click", BindingFlags.NonPublic | BindingFlags.Instance);
         closeMethod.Should().NotBeNull();
-        var actClose = () => closeMethod.Invoke(ctx.Shell, [null, null]);
+        Func<object?> actClose = () => closeMethod.Invoke(ctx.Shell, [null, null]);
         actClose.Should().NotThrow();
     }
 
@@ -2147,7 +2168,7 @@ public class SettingsShellTests
         try
         {
             SettingsShell.ThrowInSetWindowIconForTesting = true;
-            using var ctxFail = new ShellContext();
+            using ShellContext ctxFail = new();
             ctxFail.Shell.Should().NotBeNull();
         }
         finally
@@ -2159,15 +2180,15 @@ public class SettingsShellTests
     [WpfFact]
     public async Task SettingsShell_RemainingEdgeCases_Coverage()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
 
         // 1. ProcessWebMessage untrusted and trusted sources
         ctx.Shell.ProcessWebMessage("https://untrusted.com", "{}");
         ctx.Shell.ProcessWebMessage("https://localtelemetry.settings", """{"type":"getSettings"}""");
 
         // 2. FolderProcessLauncher when FolderLauncherAction is null
-        var origFolder = SettingsShell.FolderLauncherAction;
-        var origFolderLauncher = SettingsShell.FolderProcessLauncher;
+        Action<string>? origFolder = SettingsShell.FolderLauncherAction;
+        Action<ProcessStartInfo>? origFolderLauncher = SettingsShell.FolderProcessLauncher;
         try
         {
             AppSettings.InitPaths(AppContext.BaseDirectory);
@@ -2185,7 +2206,7 @@ public class SettingsShellTests
         }
 
         // 3. Show and Activate with SkipShowForTesting false (lines 38, 44)
-        var origSkipShow = SettingsShell.SkipShowForTesting;
+        bool origSkipShow = SettingsShell.SkipShowForTesting;
         try
         {
             SettingsShell.SkipShowForTesting = false;
@@ -2198,18 +2219,18 @@ public class SettingsShellTests
         }
 
         // 5. InitWebView error path with MessageBoxFunc (lines 274-275)
-        var origMsgBoxAction = SettingsShell.MessageBoxAction;
-        var origMsgBoxFunc = SettingsShell.MessageBoxFunc;
+        Action<string, string>? origMsgBoxAction = SettingsShell.MessageBoxAction;
+        Func<string, string, MessageBoxResult>? origMsgBoxFunc = SettingsShell.MessageBoxFunc;
         try
         {
             SettingsShell.MessageBoxAction = null;
             bool msgBoxShown = false;
             SettingsShell.MessageBoxFunc = (_, _) => { msgBoxShown = true; return MessageBoxResult.OK; };
 
-            var initWv = typeof(SettingsShell).GetMethod("InitWebViewAsync", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? initWv = typeof(SettingsShell).GetMethod("InitWebViewAsync", BindingFlags.NonPublic | BindingFlags.Instance);
             if (initWv is not null)
             {
-                var task = (Task)initWv.Invoke(ctx.Shell, null)!;
+                Task task = (Task)initWv.Invoke(ctx.Shell, null)!;
                 task.Wait();
                 msgBoxShown.Should().BeTrue();
             }
@@ -2221,15 +2242,17 @@ public class SettingsShellTests
         }
 
         // 6. HandleImportWindowsUsage error paths and success paths (lines 701-704, 711-714, 716-720)
-        var origStoreHist = ctx.History;
-        var origAdapter = WindowsNetworkUsageProvider.AdapterFactory;
+        TrafficHistoryFile origStoreHist = ctx.History;
+        Func<WindowsNetworkUsageProvider.INetworkUsageAdapter?>? origAdapter = WindowsNetworkUsageProvider.AdapterFactory;
         try
         {
             // Case A: TrafficHistoryStore uninitialized (lines 701-704)
             TrafficHistoryStore.Initialize(null!);
             ctx.Shell.HandleWebMessageJson("""{"type":"importWindowsUsage","payload":{"startDate":"01-01-2026","endDate":"02-01-2026"}}""");
             if (ctx.Shell.LastImportTask is not null)
+            {
                 await ctx.Shell.LastImportTask;
+            }
         }
         finally
         {
@@ -2247,13 +2270,17 @@ public class SettingsShellTests
 
             ctx.Shell.HandleWebMessageJson("""{"type":"importWindowsUsage","payload":{"startDate":"01-01-2026","endDate":"02-01-2026"}}""");
             if (ctx.Shell.LastImportTask is not null)
+            {
                 await ctx.Shell.LastImportTask;
+            }
 
             // Case C: Exception thrown during import (lines 716-720)
             WindowsNetworkUsageProvider.AdapterFactory = () => throw new InvalidOperationException("Simulated adapter query failure");
             ctx.Shell.HandleWebMessageJson("""{"type":"importWindowsUsage","payload":{"startDate":"01-01-2026","endDate":"02-01-2026"}}""");
             if (ctx.Shell.LastImportTask is not null)
+            {
                 await ctx.Shell.LastImportTask;
+            }
         }
         finally
         {
@@ -2261,8 +2288,8 @@ public class SettingsShellTests
         }
 
         // 7. UrlProcessLauncher when UrlLauncherAction is null
-        var origUrl = SettingsShell.UrlLauncherAction;
-        var origUrlProc = SettingsShell.UrlProcessLauncher;
+        Action<string>? origUrl = SettingsShell.UrlLauncherAction;
+        Action<ProcessStartInfo>? origUrlProc = SettingsShell.UrlProcessLauncher;
         try
         {
             SettingsShell.UrlLauncherAction = null;
@@ -2292,7 +2319,7 @@ public class SettingsShellTests
         try
         {
             SettingsShell.ThrowInBuildDateForTesting = true;
-            var sendSysInfo = typeof(SettingsShell).GetMethod("SendSystemInfo", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? sendSysInfo = typeof(SettingsShell).GetMethod("SendSystemInfo", BindingFlags.NonPublic | BindingFlags.Instance);
             sendSysInfo?.Invoke(ctx.Shell, null);
         }
         finally
@@ -2301,12 +2328,12 @@ public class SettingsShellTests
         }
 
         // 10. TitleBar_MouseLeftButtonDown with single click (line 1515)
-        var titleBar = typeof(SettingsShell).GetMethod("TitleBar_MouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance);
-        var origSkipDrag = SettingsShell.SkipDragMoveForTesting;
+        MethodInfo? titleBar = typeof(SettingsShell).GetMethod("TitleBar_MouseLeftButtonDown", BindingFlags.NonPublic | BindingFlags.Instance);
+        bool origSkipDrag = SettingsShell.SkipDragMoveForTesting;
         try
         {
             SettingsShell.SkipDragMoveForTesting = true;
-            var clickArgs = new MouseButtonEventArgs(
+            MouseButtonEventArgs clickArgs = new(
                 System.Windows.Input.Mouse.PrimaryDevice,
                 0,
                 System.Windows.Input.MouseButton.Left)
@@ -2324,13 +2351,13 @@ public class SettingsShellTests
     [WpfFact]
     public async Task SettingsShell_WebMessage_And_ImportWindowsUsage_Branches_Coverage()
     {
-        using var ctx = new ShellContext();
+        using ShellContext ctx = new();
 
         // 1. ThrowInWebMessageForTesting
         SettingsShell.ThrowInWebMessageForTesting = true;
         try
         {
-            var act = () => ctx.Shell.HandleWebMessageJson("{\"type\":\"getSettings\"}");
+            Action act = () => ctx.Shell.HandleWebMessageJson("{\"type\":\"getSettings\"}");
             act.Should().NotThrow();
         }
         finally
@@ -2344,7 +2371,9 @@ public class SettingsShellTests
         {
             ctx.Shell.HandleWebMessageJson("{\"type\":\"importWindowsUsage\",\"payload\":{\"startDate\":\"2026-01-01\",\"endDate\":\"2026-01-02\"}}");
             if (ctx.Shell.LastImportTask is not null)
+            {
                 await ctx.Shell.LastImportTask;
+            }
         }
         finally
         {
@@ -2352,7 +2381,7 @@ public class SettingsShellTests
         }
 
         // 3. ImportWindowsUsage with DaysImported > 0
-        var origImport = WindowsNetworkUsageProvider.ImportDateRangeAsyncOverride;
+        Func<TrafficHistoryFile, DateTime, DateTime, CancellationToken, Task<WindowsUsageImportResult>>? origImport = WindowsNetworkUsageProvider.ImportDateRangeAsyncOverride;
         try
         {
             WindowsNetworkUsageProvider.ImportDateRangeAsyncOverride = (_, _, _, _) => Task.FromResult(new WindowsUsageImportResult
@@ -2366,7 +2395,9 @@ public class SettingsShellTests
 
             ctx.Shell.HandleWebMessageJson("{\"type\":\"importWindowsUsage\",\"payload\":{\"startDate\":\"2026-01-01\",\"endDate\":\"2026-01-03\"}}");
             if (ctx.Shell.LastImportTask is not null)
+            {
                 await ctx.Shell.LastImportTask;
+            }
         }
         finally
         {
@@ -2377,15 +2408,15 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_TrafficTimers_And_OpenSpecificFolder_Coverage()
     {
-        using var ctx = new ShellContext();
-        var shell = ctx.Shell;
+        using ShellContext ctx = new();
+        SettingsShell shell = ctx.Shell;
 
-        var priorSkip = SettingsShell.SkipShowForTesting;
+        bool priorSkip = SettingsShell.SkipShowForTesting;
         try
         {
             SettingsShell.SkipShowForTesting = true;
-            var onTick = typeof(SettingsShell).GetMethod("OnTrafficTodayTimerTick", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var actTick = () => onTick.Invoke(shell, null);
+            MethodInfo onTick = typeof(SettingsShell).GetMethod("OnTrafficTodayTimerTick", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Func<object?> actTick = () => onTick.Invoke(shell, null);
             actTick.Should().NotThrow();
 
             typeof(SettingsShell).GetField("_webViewReady", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(shell, false);
@@ -2400,11 +2431,11 @@ public class SettingsShellTests
         }
 
         bool folderLaunched = false;
-        var priorLauncher = SettingsShell.FolderLauncherAction;
+        Action<string>? priorLauncher = SettingsShell.FolderLauncherAction;
         try
         {
             SettingsShell.FolderLauncherAction = _ => folderLaunched = true;
-            var openFolder = typeof(SettingsShell).GetMethod("OpenSpecificFolder", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo openFolder = typeof(SettingsShell).GetMethod("OpenSpecificFolder", BindingFlags.NonPublic | BindingFlags.Static)!;
             openFolder.Invoke(null, [AppContext.BaseDirectory]);
             folderLaunched.Should().BeTrue();
         }
@@ -2417,20 +2448,20 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_HandleExportDatabase_Exception_Coverage()
     {
-        using var ctx = new ShellContext();
-        var shell = ctx.Shell;
+        using ShellContext ctx = new();
+        SettingsShell shell = ctx.Shell;
 
-        var priorSave = SettingsShell.SaveFileDialogOverride;
+        Func<string, (bool? Result, string? SelectedPath)>? priorSave = SettingsShell.SaveFileDialogOverride;
         try
         {
             SettingsShell.SaveFileDialogOverride = _ => throw new IOException("Disk error");
-            var jsonDoc = System.Text.Json.JsonDocument.Parse("{\"payload\":{\"content\":\"test\",\"defaultFileName\":\"data.jsonl\"}}");
-            var actThrow = () => shell.HandleExportDatabase(jsonDoc.RootElement);
+            JsonDocument jsonDoc = System.Text.Json.JsonDocument.Parse("{\"payload\":{\"content\":\"test\",\"defaultFileName\":\"data.jsonl\"}}");
+            Action actThrow = () => shell.HandleExportDatabase(jsonDoc.RootElement);
             actThrow.Should().NotThrow();
 
             // Cancelled dialog branch
             SettingsShell.SaveFileDialogOverride = _ => (false, null);
-            var actCancel = () => shell.HandleExportDatabase(jsonDoc.RootElement);
+            Action actCancel = () => shell.HandleExportDatabase(jsonDoc.RootElement);
             actCancel.Should().NotThrow();
         }
         finally
@@ -2442,24 +2473,24 @@ public class SettingsShellTests
     [WpfFact]
     public void SettingsShell_OpenSpecificFolder_DefaultProcess_And_WorkingSet_Coverage()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), $"traffic_spec_{Guid.NewGuid():N}.dat");
         try
         {
-            var historyFile = new TrafficHistoryFile(tempPath);
-            using var netLogger = new NetUsageLogger(cfg, historyFile);
-            var shell = new SettingsShell(cfg, netLogger);
+            TrafficHistoryFile historyFile = new(tempPath);
+            using NetUsageLogger netLogger = new(cfg, historyFile);
+            SettingsShell shell = new(cfg, netLogger);
 
             // 1. OpenSpecificFolder with FolderLauncherAction == null and FolderProcessLauncher set
-            var priorLauncher = SettingsShell.FolderLauncherAction;
-            var priorProcess = SettingsShell.FolderProcessLauncher;
+            Action<string>? priorLauncher = SettingsShell.FolderLauncherAction;
+            Action<ProcessStartInfo>? priorProcess = SettingsShell.FolderProcessLauncher;
             try
             {
                 System.Diagnostics.ProcessStartInfo? capturedPsi = null;
                 SettingsShell.FolderLauncherAction = null;
                 SettingsShell.FolderProcessLauncher = psi => capturedPsi = psi;
 
-                var openSpecific = typeof(SettingsShell).GetMethod("OpenSpecificFolder", BindingFlags.Static | BindingFlags.NonPublic)!;
+                MethodInfo openSpecific = typeof(SettingsShell).GetMethod("OpenSpecificFolder", BindingFlags.Static | BindingFlags.NonPublic)!;
                 openSpecific.Invoke(null, [Path.GetTempPath()]);
                 capturedPsi.Should().NotBeNull();
                 capturedPsi.FileName.Should().Contain("explorer.exe");
@@ -2471,12 +2502,12 @@ public class SettingsShellTests
             }
 
             // 2. OnAppUsageTick when SkipShowForTesting is false and WindowState is Minimized
-            var priorSkip = SettingsShell.SkipShowForTesting;
+            bool priorSkip = SettingsShell.SkipShowForTesting;
             try
             {
                 SettingsShell.SkipShowForTesting = false;
                 shell.WindowState = System.Windows.WindowState.Minimized;
-                var act = () => shell.OnAppUsageTick(null, EventArgs.Empty);
+                Action act = () => shell.OnAppUsageTick(null, EventArgs.Empty);
                 act.Should().NotThrow();
             }
             finally
@@ -2486,7 +2517,10 @@ public class SettingsShellTests
         }
         finally
         {
-            if (File.Exists(tempPath)) File.Delete(tempPath);
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
         }
     }
 
@@ -2502,6 +2536,8 @@ public class SettingsShellTests
         public uint IanaInterfaceType => ianaType;
         public Task<IReadOnlyList<(ulong BytesReceived, ulong BytesSent)>> GetNetworkUsageAsync(
             DateTimeOffset start, DateTimeOffset end, Windows.Networking.Connectivity.DataUsageGranularity granularity)
-            => usageFunc(start, end, granularity);
+        {
+            return usageFunc(start, end, granularity);
+        }
     }
 }

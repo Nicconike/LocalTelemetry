@@ -21,3 +21,4 @@ public enum OverlayDeploymentState
     /// <summary>Overlay is actively attempting recovery after a failure or Explorer restart.</summary>
     Recovering,
 }
+

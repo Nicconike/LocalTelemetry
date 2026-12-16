@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Dynamic;
-using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
@@ -31,8 +30,8 @@ public class AppTests
 
     private static IPawnIoManager CreateMockPawnIoManager()
     {
-        var transport = Substitute.For<IPawnIoTransport>();
-        var manager = Substitute.For<IPawnIoManager>();
+        IPawnIoTransport transport = Substitute.For<IPawnIoTransport>();
+        IPawnIoManager manager = Substitute.For<IPawnIoManager>();
         manager.TryCreate().Returns(transport);
         return manager;
     }
@@ -44,10 +43,7 @@ public class AppTests
 
     internal static void InstallSafetyNet()
     {
-        if (System.Windows.Application.ResourceAssembly is null)
-        {
-            System.Windows.Application.ResourceAssembly = typeof(App).Assembly;
-        }
+        System.Windows.Application.ResourceAssembly ??= typeof(App).Assembly;
 
         App.IsAdministratorCheck = () => true;
         App.EnforceSingleInstance = false;
@@ -92,10 +88,12 @@ public class AppTests
     private static App GetOrCreateApp()
     {
         if (System.Windows.Application.Current is App current && current.Dispatcher == Dispatcher.CurrentDispatcher)
+        {
             return current;
+        }
 
-        var appType = typeof(System.Windows.Application);
-        var flags = BindingFlags.Static | BindingFlags.NonPublic;
+        Type appType = typeof(System.Windows.Application);
+        BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
         appType.GetField("_appInstance", flags)?.SetValue(null, null);
         appType.GetField("_appCreatedInThisAppDomain", flags)?.SetValue(null, false);
 
@@ -105,7 +103,7 @@ public class AppTests
     [Fact]
     public void ApplyVendorColors_AppliesBrandColorsToMetricsAndGroups()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.MetricColors.Clear();
         cfg.Overlay.GroupColors.Clear();
 
@@ -121,7 +119,7 @@ public class AppTests
     [Fact]
     public void ApplyVendorColors_PreservesUserCustomizedColors()
     {
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         cfg.Overlay.MetricColors[Metrics.CpuPct] = "#123456";
         cfg.Overlay.UserCustomizedMetricColors.Add(Metrics.CpuPct);
 
@@ -137,53 +135,53 @@ public class AppTests
     [WpfFact]
     public void App_IsAdministrator_ReturnsBoolean()
     {
-        var isAdmin = typeof(App).GetMethod("IsAdministrator", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? isAdmin = typeof(App).GetMethod("IsAdministrator", BindingFlags.NonPublic | BindingFlags.Static);
         isAdmin.Should().NotBeNull();
-        var adminResult = (bool)isAdmin.Invoke(null, null)!;
+        bool adminResult = (bool)isAdmin.Invoke(null, null)!;
         adminResult.Should().Be(adminResult);
     }
 
     [WpfFact]
     public void App_HandleUnhandledException_LogsException()
     {
-        var handleUnhandled = typeof(App).GetMethod("HandleUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
-        var actUnhandled = () => handleUnhandled!.Invoke(null, [null!, new UnhandledExceptionEventArgs(new InvalidOperationException("Test exception"), false)]);
+        MethodInfo? handleUnhandled = typeof(App).GetMethod("HandleUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<object?> actUnhandled = () => handleUnhandled!.Invoke(null, [null!, new UnhandledExceptionEventArgs(new InvalidOperationException("Test exception"), false)]);
         actUnhandled.Should().NotThrow();
 
-        var actNonException = () => handleUnhandled!.Invoke(null, [null!, new UnhandledExceptionEventArgs("raw object", false)]);
+        Func<object?> actNonException = () => handleUnhandled!.Invoke(null, [null!, new UnhandledExceptionEventArgs("raw object", false)]);
         actNonException.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_HandleUnobservedTaskException_LogsException()
     {
-        var handleUnobserved = typeof(App).GetMethod("HandleUnobservedTaskException", BindingFlags.NonPublic | BindingFlags.Static);
-        var actUnobserved = () => handleUnobserved!.Invoke(null, [null!, new UnobservedTaskExceptionEventArgs(new AggregateException(new InvalidOperationException("Test unobserved")))]);
+        MethodInfo? handleUnobserved = typeof(App).GetMethod("HandleUnobservedTaskException", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<object?> actUnobserved = () => handleUnobserved!.Invoke(null, [null!, new UnobservedTaskExceptionEventArgs(new AggregateException(new InvalidOperationException("Test unobserved")))]);
         actUnobserved.Should().NotThrow();
 
-        var unobservedNull = (UnobservedTaskExceptionEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(UnobservedTaskExceptionEventArgs));
-        var actNull = () => handleUnobserved!.Invoke(null, [null!, unobservedNull]);
+        UnobservedTaskExceptionEventArgs unobservedNull = (UnobservedTaskExceptionEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(UnobservedTaskExceptionEventArgs));
+        Func<object?> actNull = () => handleUnobserved!.Invoke(null, [null!, unobservedNull]);
         actNull.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_HandleDispatcherUnhandledException_LogsException()
     {
-        var handleDispatcher = typeof(App).GetMethod("HandleDispatcherUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
-        var dispatcherArgs = (DispatcherUnhandledExceptionEventArgs)typeof(DispatcherUnhandledExceptionEventArgs)
+        MethodInfo? handleDispatcher = typeof(App).GetMethod("HandleDispatcherUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
+        DispatcherUnhandledExceptionEventArgs dispatcherArgs = (DispatcherUnhandledExceptionEventArgs)typeof(DispatcherUnhandledExceptionEventArgs)
             .GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance)[0]
             .Invoke([Dispatcher.CurrentDispatcher]);
         typeof(DispatcherUnhandledExceptionEventArgs).GetField("_exception", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(dispatcherArgs, new InvalidOperationException("Test dispatcher"));
-        var actDispatcher = () => handleDispatcher!.Invoke(null, [null!, dispatcherArgs]);
+        Func<object?> actDispatcher = () => handleDispatcher!.Invoke(null, [null!, dispatcherArgs]);
         actDispatcher.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_BuildContainer_RegistersRequiredServices()
     {
-        var app = GetOrCreateApp();
-        var buildContainer = typeof(App).GetMethod("BuildContainer", BindingFlags.NonPublic | BindingFlags.Instance);
-        var container = (ServiceProvider)buildContainer!.Invoke(app, null)!;
+        App app = GetOrCreateApp();
+        MethodInfo? buildContainer = typeof(App).GetMethod("BuildContainer", BindingFlags.NonPublic | BindingFlags.Instance);
+        ServiceProvider container = (ServiceProvider)buildContainer!.Invoke(app, null)!;
         container.Should().NotBeNull();
         container.Dispose();
     }
@@ -191,27 +189,27 @@ public class AppTests
     [WpfFact]
     public void App_ToggleMetricsLogging_ManagesFileLoggingState()
     {
-        var app = GetOrCreateApp();
-        var toggleMetrics = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act1 = () => toggleMetrics!.Invoke(app, [true]);
+        App app = GetOrCreateApp();
+        MethodInfo? toggleMetrics = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act1 = () => toggleMetrics!.Invoke(app, [true]);
         act1.Should().NotThrow();
-        var act2 = () => toggleMetrics!.Invoke(app, [true]); // duplicate
+        Func<object?> act2 = () => toggleMetrics!.Invoke(app, [true]); // duplicate
         act2.Should().NotThrow();
-        var act3 = () => toggleMetrics!.Invoke(app, [false]);
+        Func<object?> act3 = () => toggleMetrics!.Invoke(app, [false]);
         act3.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_OnStartup_HandlesUnelevatedExecution()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         bool elevatedCalled = false;
         App.IsAdministratorCheck = () => false;
         App.ElevateAndExitAction = _ => elevatedCalled = true;
         App.NotifierLauncherAction = _ => { };
 
-        var onStartup = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance);
-        var startupArgs = (StartupEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
+        MethodInfo? onStartup = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance);
+        StartupEventArgs startupArgs = (StartupEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
 
         onStartup!.Invoke(app, [startupArgs]);
         elevatedCalled.Should().BeTrue();
@@ -225,7 +223,7 @@ public class AppTests
     [WpfFact]
     public void App_OnStartup_HandlesElevatedExecution()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         App.IsAdministratorCheck = () => true;
         App.NotifierLauncherAction = _ => { };
         App.SrumImporterAction = _ => Task.CompletedTask;
@@ -237,17 +235,17 @@ public class AppTests
         try
         {
             typeof(AppSettings).GetProperty("LastDirectoryError", BindingFlags.Static | BindingFlags.Public)!.SetValue(null, new InvalidOperationException("Test fallback warning"));
-            var onStartup = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance);
-            var startupArgs = (StartupEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
+            MethodInfo? onStartup = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance);
+            StartupEventArgs startupArgs = (StartupEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
             typeof(StartupEventArgs).GetField("_args", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(startupArgs, ElevatedArgs);
 
-            var act = () => onStartup!.Invoke(app, [startupArgs]);
+            Func<object?> act = () => onStartup!.Invoke(app, [startupArgs]);
             act.Should().NotThrow();
         }
         finally
         {
             typeof(AppSettings).GetProperty("LastDirectoryError", BindingFlags.Static | BindingFlags.Public)!.SetValue(null, null);
-            var monitorField = typeof(App).GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance);
+            FieldInfo? monitorField = typeof(App).GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance);
             if (monitorField?.GetValue(app) is HardwareMonitor monitor)
             {
                 try { monitor.Stop(); } catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { Trace.WriteLine(ex.Message); }
@@ -270,7 +268,7 @@ public class AppTests
     [WpfFact]
     public void App_OnStartup_WithMinimizedAndStartupFlags_ExecutesConfigurationBranches()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         App.IsAdministratorCheck = () => true;
         App.NotifierLauncherAction = _ => { };
         App.SrumImporterAction = _ => Task.CompletedTask;
@@ -281,16 +279,16 @@ public class AppTests
 
         try
         {
-            var onStartup = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance);
-            var startupArgs = (StartupEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
+            MethodInfo? onStartup = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance);
+            StartupEventArgs startupArgs = (StartupEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
             typeof(StartupEventArgs).GetField("_args", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(startupArgs, MinimizedArgs);
 
-            var act = () => onStartup!.Invoke(app, [startupArgs]);
+            Func<object?> act = () => onStartup!.Invoke(app, [startupArgs]);
             act.Should().NotThrow();
         }
         finally
         {
-            var monitorField = typeof(App).GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance);
+            FieldInfo? monitorField = typeof(App).GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance);
             if (monitorField?.GetValue(app) is HardwareMonitor monitor)
             {
                 try { monitor.Stop(); } catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException) { Trace.WriteLine(ex.Message); }
@@ -313,29 +311,29 @@ public class AppTests
     [WpfFact]
     public void App_HandleSnapshotReadyAndSettingsApplied_UpdatesOverlayAndNotifiesListeners()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         WindowHelpers.TaskSchedulerFactory = () => new ExpandoObject();
         App.TaskManagerLauncherAction = _ => { };
         SettingsShell.SkipWebView2InitForTesting = true;
 
-        var cfg = new AppSettings { RunAtStartup = false };
-        var embedder = new TaskbarEmbedder(cfg);
-        var overlay = new TaskbarOverlay(cfg, embedder);
-        var tray = new TrayIconManager();
-        var notifClient = Substitute.For<NotificationClient>();
-        var alertService = new AlertService(cfg, overlay, notifClient);
+        AppSettings cfg = new() { RunAtStartup = false };
+        TaskbarEmbedder embedder = new(cfg);
+        TaskbarOverlay overlay = new(cfg, embedder);
+        TrayIconManager tray = new();
+        NotificationClient notifClient = Substitute.For<NotificationClient>();
+        AlertService alertService = new(cfg, overlay, notifClient);
 
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
-        var netLogger = new NetUsageLogger(cfg, historyFile);
+        TrafficHistoryFile historyFile = new(tempPath);
+        NetUsageLogger netLogger = new(cfg, historyFile);
 
-        var sysInfo = Substitute.For<ISystemInfo>();
-        var pawnIo = CreateMockPawnIoManager();
+        ISystemInfo sysInfo = Substitute.For<ISystemInfo>();
+        IPawnIoManager pawnIo = CreateMockPawnIoManager();
         pawnIo.TryInstall().Returns(true);
         pawnIo.StartDriverService().Returns(true);
-        var monitor = new HardwareMonitor(cfg, sysInfo, pawnIo);
+        HardwareMonitor monitor = new(cfg, sysInfo, pawnIo);
 
-        var appFields = typeof(App);
+        Type appFields = typeof(App);
         appFields.GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
         appFields.GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
         appFields.GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, tray);
@@ -347,28 +345,28 @@ public class AppTests
 
         try
         {
-            var wireEvents = typeof(App).GetMethod("WireEvents", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? wireEvents = typeof(App).GetMethod("WireEvents", BindingFlags.NonPublic | BindingFlags.Instance);
             wireEvents!.Invoke(app, null);
 
-            var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
             (typeof(TrayIconManager).GetField("ToggleOverlayRequested", flags)!.GetValue(tray) as Action)?.Invoke();
             (typeof(TrayIconManager).GetField("OpenSettingsRequested", flags)!.GetValue(tray) as Action)?.Invoke();
 
             overlay.OnDoubleClick?.Invoke("taskmanager");
             overlay.OnDoubleClick?.Invoke("settings");
 
-            var snap = new TelemetrySnapshot { CpuUsagePct = 50f };
-            var handleSnapshot = typeof(App).GetMethod("HandleSnapshotReady", BindingFlags.NonPublic | BindingFlags.Instance);
-            var actSnap = () => handleSnapshot!.Invoke(app, [snap]);
+            TelemetrySnapshot snap = new() { CpuUsagePct = 50f };
+            MethodInfo? handleSnapshot = typeof(App).GetMethod("HandleSnapshotReady", BindingFlags.NonPublic | BindingFlags.Instance);
+            Func<object?> actSnap = () => handleSnapshot!.Invoke(app, [snap]);
             actSnap.Should().NotThrow();
 
-            var handleSettings = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? handleSettings = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
             cfg.Overlay.Visible = true;
-            var actSettings1 = () => handleSettings!.Invoke(app, null);
+            Func<object?> actSettings1 = () => handleSettings!.Invoke(app, null);
             actSettings1.Should().NotThrow();
 
             cfg.Overlay.Visible = false;
-            var actSettings2 = () => handleSettings!.Invoke(app, null);
+            Func<object?> actSettings2 = () => handleSettings!.Invoke(app, null);
             actSettings2.Should().NotThrow();
         }
         finally
@@ -380,18 +378,21 @@ public class AppTests
             overlay.Dispose();
             tray.Dispose();
             notifClient.Dispose();
-            if (File.Exists(tempPath)) File.Delete(tempPath);
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
         }
     }
 
     [WpfFact]
     public void App_OpenSettings_WhenSuppressedForTesting_ReturnsEarly()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         App.SuppressSettingsWindowForTesting = true;
 
-        var openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => openSettings!.Invoke(app, null);
+        MethodInfo? openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => openSettings!.Invoke(app, null);
         act.Should().NotThrow();
     }
 
@@ -401,14 +402,17 @@ public class AppTests
         App.SrumImporterAction = _ => Task.CompletedTask;
 
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile historyFile = new(tempPath);
 
-        var method = typeof(App).GetMethod("RunSrumPreImport", BindingFlags.NonPublic | BindingFlags.Static);
-        var act = () => method!.Invoke(null, [historyFile]);
+        MethodInfo? method = typeof(App).GetMethod("RunSrumPreImport", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<object?> act = () => method!.Invoke(null, [historyFile]);
         act.Should().NotThrow();
 
         App.SrumImporterAction = null;
-        if (File.Exists(tempPath)) File.Delete(tempPath);
+        if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
     }
 
     [WpfFact]
@@ -417,14 +421,17 @@ public class AppTests
         App.SrumImporterAction = _ => throw new InvalidOperationException("boom");
 
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile historyFile = new(tempPath);
 
-        var method = typeof(App).GetMethod("RunSrumPreImport", BindingFlags.NonPublic | BindingFlags.Static);
-        var act = () => method!.Invoke(null, [historyFile]);
+        MethodInfo? method = typeof(App).GetMethod("RunSrumPreImport", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<object?> act = () => method!.Invoke(null, [historyFile]);
         act.Should().NotThrow();
 
         App.SrumImporterAction = null;
-        if (File.Exists(tempPath)) File.Delete(tempPath);
+        if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
     }
 
     [WpfFact]
@@ -433,57 +440,60 @@ public class AppTests
         App.SrumImporterAction = null;
 
         string tempPath = Path.Combine(Path.GetTempPath(), "net_history_" + Guid.NewGuid().ToString("N") + ".dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile historyFile = new(tempPath);
 
-        var method = typeof(App).GetMethod("RunSrumPreImport", BindingFlags.NonPublic | BindingFlags.Static);
-        var act = () => method!.Invoke(null, [historyFile]);
+        MethodInfo? method = typeof(App).GetMethod("RunSrumPreImport", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<object?> act = () => method!.Invoke(null, [historyFile]);
         act.Should().NotThrow();
 
         App.SrumImporterAction = _ => Task.CompletedTask;
-        if (File.Exists(tempPath)) File.Delete(tempPath);
+        if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
     }
 
     [WpfFact]
     public void App_LaunchTaskManager_WithAndWithoutDelegate_DoesNotThrow()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         string? launched = null;
         App.TaskManagerLauncherAction = act => launched = act;
 
-        var launchMethod = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? launchMethod = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Static);
         launchMethod!.Invoke(app, null);
         launched.Should().Be("taskmanager");
 
         App.TaskManagerLauncherAction = null;
-        var actNull = () => launchMethod.Invoke(app, null);
+        Func<object?> actNull = () => launchMethod.Invoke(app, null);
         actNull.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_EnsureNotifierLaunched_And_EnsureNotifierStopped_WithProcessAndLauncher()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         string? launchedDir = null;
         App.NotifierLauncherAction = dir => launchedDir = dir;
 
-        var cfgField = typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var cfg = (AppSettings)cfgField.GetValue(app)!;
+        FieldInfo cfgField = typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        AppSettings cfg = (AppSettings)cfgField.GetValue(app)!;
         cfg.Alerts.Enabled = true;
         cfg.Alerts.ShowToastNotif = true;
 
-        var launchMethod = typeof(App).GetMethod("EnsureNotifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? launchMethod = typeof(App).GetMethod("EnsureNotifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance);
         launchMethod!.Invoke(app, null);
         launchedDir.Should().Be(AppContext.BaseDirectory);
 
         App.NotifierLauncherAction = null;
 
-        var stopMethod = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance);
-        var procField = typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo? stopMethod = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo procField = typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!;
         typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
         procField.SetValue(app, Process.GetCurrentProcess());
 
         // Call stopMethod - should handle existing process safely
-        var actStop = () => stopMethod!.Invoke(app, null);
+        Func<object?> actStop = () => stopMethod!.Invoke(app, null);
         actStop.Should().NotThrow();
 
         // Clear process field so process isn't disposed twice
@@ -493,13 +503,13 @@ public class AppTests
     [WpfFact]
     public void App_EnsureNotifierStopped_WhenProcessNotNullAndExited_DisposesProcessSafely()
     {
-        var app = GetOrCreateApp();
-        var proc = new Process();
+        App app = GetOrCreateApp();
+        Process proc = new();
         typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, proc);
         typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
 
-        var stopMethod = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => stopMethod!.Invoke(app, null);
+        MethodInfo? stopMethod = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => stopMethod!.Invoke(app, null);
         act.Should().NotThrow();
     }
 
@@ -523,16 +533,16 @@ public class AppTests
     [WpfFact]
     public void App_EnsureNotifierLaunched_WhenAlertsDisabled_DoesNotLaunch()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         bool launcherCalled = false;
         App.NotifierLauncherAction = _ => launcherCalled = true;
 
-        var cfgField = typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var cfg = (AppSettings)cfgField.GetValue(app)!;
+        FieldInfo cfgField = typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        AppSettings cfg = (AppSettings)cfgField.GetValue(app)!;
         cfg.Alerts.Enabled = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        var launchMethod = typeof(App).GetMethod("EnsureNotifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? launchMethod = typeof(App).GetMethod("EnsureNotifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance);
         launchMethod!.Invoke(app, null);
 
         launcherCalled.Should().BeFalse();
@@ -542,38 +552,38 @@ public class AppTests
     [WpfFact]
     public void App_EnsureNotifierStopped_WhenAlreadyStopped_ReturnsEarly()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, false);
         typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, null);
 
-        var stopMethod = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance);
-        var actStop = () => stopMethod!.Invoke(app, null);
+        MethodInfo? stopMethod = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> actStop = () => stopMethod!.Invoke(app, null);
         actStop.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_HandleSettingsApplied_ExercisesPollIntervalChangeAndAlertsToggling()
     {
-        var app = GetOrCreateApp();
-        var cfg = new AppSettings { RunAtStartup = false };
+        App app = GetOrCreateApp();
+        AppSettings cfg = new() { RunAtStartup = false };
         cfg.Monitoring.PollIntervalMs = 2000;
         cfg.Alerts.Enabled = false;
         cfg.Alerts.ShowToastNotif = false;
         cfg.Overlay.Visible = true;
 
-        var embedder = new TaskbarEmbedder(cfg);
-        var overlay = new TaskbarOverlay(cfg, embedder);
-        var sysInfo = Substitute.For<ISystemInfo>();
-        var pawnIo = CreateMockPawnIoManager();
-        var monitor = new HardwareMonitor(cfg, sysInfo, pawnIo);
+        TaskbarEmbedder embedder = new(cfg);
+        TaskbarOverlay overlay = new(cfg, embedder);
+        ISystemInfo sysInfo = Substitute.For<ISystemInfo>();
+        IPawnIoManager pawnIo = CreateMockPawnIoManager();
+        HardwareMonitor monitor = new(cfg, sysInfo, pawnIo);
 
-        var appFields = typeof(App);
+        Type appFields = typeof(App);
         appFields.GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
         appFields.GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
         appFields.GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, monitor);
 
-        var handleSettings = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
-        var actSettings = () => handleSettings!.Invoke(app, null);
+        MethodInfo? handleSettings = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> actSettings = () => handleSettings!.Invoke(app, null);
         actSettings.Should().NotThrow();
 
         overlay.Dispose();
@@ -583,22 +593,22 @@ public class AppTests
     [WpfFact]
     public void App_HandleSettingsApplied_WhenOverlayInstanceIsNull_LogsErrorSafely()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, null);
 
-        var handleSettings = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
-        var actSettings = () => handleSettings!.Invoke(app, null);
+        MethodInfo? handleSettings = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> actSettings = () => handleSettings!.Invoke(app, null);
         actSettings.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_LaunchNotifier_WhenLauncherActionNull_ExecutesFallbackLogicSafely()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         App.NotifierLauncherAction = null;
 
-        var launchMethod = typeof(App).GetMethod("LaunchNotifier", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => launchMethod!.Invoke(app, null);
+        MethodInfo? launchMethod = typeof(App).GetMethod("LaunchNotifier", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => launchMethod!.Invoke(app, null);
         act.Should().NotThrow();
 
         App.NotifierLauncherAction = _ => { };
@@ -607,22 +617,22 @@ public class AppTests
     [WpfFact]
     public void App_WireEvents_OverlayContextAndActionCallbacks_ExerciseTriggers()
     {
-        var app = GetOrCreateApp();
-        var cfg = new AppSettings();
-        var embedder = new TaskbarEmbedder(cfg);
-        var overlay = new TaskbarOverlay(cfg, embedder);
-        var tray = new TrayIconManager();
-        var sysInfo = Substitute.For<ISystemInfo>();
-        var pawnIo = CreateMockPawnIoManager();
-        var monitor = new HardwareMonitor(cfg, sysInfo, pawnIo);
+        App app = GetOrCreateApp();
+        AppSettings cfg = new();
+        TaskbarEmbedder embedder = new(cfg);
+        TaskbarOverlay overlay = new(cfg, embedder);
+        TrayIconManager tray = new();
+        ISystemInfo sysInfo = Substitute.For<ISystemInfo>();
+        IPawnIoManager pawnIo = CreateMockPawnIoManager();
+        HardwareMonitor monitor = new(cfg, sysInfo, pawnIo);
 
-        var appFields = typeof(App);
+        Type appFields = typeof(App);
         appFields.GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
         appFields.GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
         appFields.GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, tray);
         appFields.GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, monitor);
 
-        var wireEvents = typeof(App).GetMethod("WireEvents", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? wireEvents = typeof(App).GetMethod("WireEvents", BindingFlags.NonPublic | BindingFlags.Instance);
         wireEvents!.Invoke(app, null);
 
         // Test overlay callbacks wired by WireEvents
@@ -644,34 +654,34 @@ public class AppTests
     [WpfFact]
     public void App_QuitApp_ClosesSettingsShellSafely()
     {
-        var app = GetOrCreateApp();
-        var quitApp = typeof(App).GetMethod("QuitApp", BindingFlags.NonPublic | BindingFlags.Instance);
-        var actQuit = () => quitApp!.Invoke(app, null);
+        App app = GetOrCreateApp();
+        MethodInfo? quitApp = typeof(App).GetMethod("QuitApp", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> actQuit = () => quitApp!.Invoke(app, null);
         actQuit.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_HandleSettingsApplied_WhenOverlayInvisibleAndPollIntervalChanges_ExecutesCleanly()
     {
-        var app = GetOrCreateApp();
-        var cfg = new AppSettings();
+        App app = GetOrCreateApp();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = false;
         cfg.Monitoring.PollIntervalMs = 2000;
         cfg.Alerts.Enabled = false;
 
-        var embedder = new TaskbarEmbedder(cfg);
-        var overlay = new TaskbarOverlay(cfg, embedder);
-        var sysInfo = Substitute.For<ISystemInfo>();
-        var pawnIo = CreateMockPawnIoManager();
-        var monitor = new HardwareMonitor(cfg, sysInfo, pawnIo);
+        TaskbarEmbedder embedder = new(cfg);
+        TaskbarOverlay overlay = new(cfg, embedder);
+        ISystemInfo sysInfo = Substitute.For<ISystemInfo>();
+        IPawnIoManager pawnIo = CreateMockPawnIoManager();
+        HardwareMonitor monitor = new(cfg, sysInfo, pawnIo);
 
-        var appFields = typeof(App);
+        Type appFields = typeof(App);
         appFields.GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
         appFields.GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
         appFields.GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, monitor);
 
-        var handleSettings = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => handleSettings!.Invoke(app, null);
+        MethodInfo? handleSettings = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> act = () => handleSettings!.Invoke(app, null);
         act.Should().NotThrow();
 
         overlay.Dispose();
@@ -681,30 +691,30 @@ public class AppTests
     [WpfFact]
     public void App_EnsureNotifierStopped_Branches_ExecuteWithoutExceptions()
     {
-        var app = GetOrCreateApp();
-        var appFields = typeof(App);
+        App app = GetOrCreateApp();
+        Type appFields = typeof(App);
 
         // 1. Neither launched nor process
         appFields.GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, false);
         appFields.GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, null);
-        var act1 = () => app.EnsureNotifierStopped();
+        Action act1 = app.EnsureNotifierStopped;
         act1.Should().NotThrow();
 
         // 2. Launched true but process null
         appFields.GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
         appFields.GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, null);
-        var act2 = () => app.EnsureNotifierStopped();
+        Action act2 = app.EnsureNotifierStopped;
         act2.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_LaunchTaskManager_Fallback_ExecutesSafely()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         App.TaskManagerLauncherAction = null;
 
-        var method = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance);
-        var act = () => method!.Invoke(app, null);
+        MethodInfo? method = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<object?> act = () => method!.Invoke(app, null);
         act.Should().NotThrow();
 
         App.TaskManagerLauncherAction = _ => { };
@@ -713,11 +723,11 @@ public class AppTests
     [WpfFact]
     public void App_ToggleMetricsLogging_Branches_ExecuteWithoutExceptions()
     {
-        var app = GetOrCreateApp();
-        var method = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
+        App app = GetOrCreateApp();
+        MethodInfo? method = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
 
         // Call true then false
-        var act = () =>
+        Action act = () =>
         {
             method!.Invoke(app, [true]);
             method.Invoke(app, [false]);
@@ -728,25 +738,25 @@ public class AppTests
     [WpfFact]
     public void App_ExceptionHandlers_HandleSafelyWithoutCrashing()
     {
-        var unhandledMethod = typeof(App).GetMethod("HandleUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
-        var actUnhandled = () => unhandledMethod!.Invoke(null, [new object(), new UnhandledExceptionEventArgs(new InvalidOperationException("Test unhandled"), false)]);
+        MethodInfo? unhandledMethod = typeof(App).GetMethod("HandleUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
+        Func<object?> actUnhandled = () => unhandledMethod!.Invoke(null, [new object(), new UnhandledExceptionEventArgs(new InvalidOperationException("Test unhandled"), false)]);
         actUnhandled.Should().NotThrow();
 
-        var unobservedMethod = typeof(App).GetMethod("HandleUnobservedTaskException", BindingFlags.NonPublic | BindingFlags.Static);
-        var actUnobserved = () =>
+        MethodInfo? unobservedMethod = typeof(App).GetMethod("HandleUnobservedTaskException", BindingFlags.NonPublic | BindingFlags.Static);
+        Action actUnobserved = () =>
         {
             unobservedMethod!.Invoke(null, [null, new UnobservedTaskExceptionEventArgs(new AggregateException(new InvalidOperationException("Test unobserved")))]);
             unobservedMethod.Invoke(null, [null, new UnobservedTaskExceptionEventArgs(null!)]);
         };
         actUnobserved.Should().NotThrow();
 
-        var dispatcherMethod = typeof(App).GetMethod("HandleDispatcherUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
-        var dispArgs = (DispatcherUnhandledExceptionEventArgs)
+        MethodInfo? dispatcherMethod = typeof(App).GetMethod("HandleDispatcherUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
+        DispatcherUnhandledExceptionEventArgs dispArgs = (DispatcherUnhandledExceptionEventArgs)
             RuntimeHelpers.GetUninitializedObject(typeof(DispatcherUnhandledExceptionEventArgs));
         typeof(DispatcherUnhandledExceptionEventArgs)
             .GetField("_exception", BindingFlags.NonPublic | BindingFlags.Instance)?
             .SetValue(dispArgs, new InvalidOperationException("Test dispatcher ex"));
-        var actDisp = () => dispatcherMethod!.Invoke(null, [new object(), dispArgs]);
+        Func<object?> actDisp = () => dispatcherMethod!.Invoke(null, [new object(), dispArgs]);
         actDisp.Should().NotThrow();
     }
 
@@ -757,12 +767,12 @@ public class AppTests
         App.IsAdministratorCheck = () => false;
         App.ElevateAndExitAction = _ => { elevateCalled = true; };
 
-        var app = GetOrCreateApp();
-        var onStartupMethod = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance);
-        var args = (StartupEventArgs)
+        App app = GetOrCreateApp();
+        MethodInfo? onStartupMethod = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance);
+        StartupEventArgs args = (StartupEventArgs)
             RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
 
-        var field = typeof(StartupEventArgs).GetField("_args", BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo? field = typeof(StartupEventArgs).GetField("_args", BindingFlags.NonPublic | BindingFlags.Instance);
         field?.SetValue(args, NonElevatedArgs);
 
         onStartupMethod!.Invoke(app, [args]);
@@ -777,28 +787,28 @@ public class AppTests
     [WpfFact]
     public void App_OpenSettings_ShowsAndActivatesSettingsShell()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         App.SuppressSettingsWindowForTesting = false;
         SettingsShell.SkipShowForTesting = true;
-        var cfg = new AppSettings();
+        AppSettings cfg = new();
         string tempPath = Path.Combine(Path.GetTempPath(), "test_" + Guid.NewGuid().ToString("N") + ".jsonl");
-        var tempFile = new TrafficHistoryFile(tempPath);
+        TrafficHistoryFile tempFile = new(tempPath);
         TrafficHistoryStore.Initialize(tempFile);
-        var logger = new NetUsageLogger(cfg, tempFile);
+        NetUsageLogger logger = new(cfg, tempFile);
 
-        var appFields = typeof(App);
+        Type appFields = typeof(App);
         appFields.GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
         appFields.GetField("_netLogger", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, logger);
 
-        var shells = new List<SettingsShell>();
+        List<SettingsShell> shells = [];
         App.SettingsShellFactory = (c, l) =>
         {
-            var s = new SettingsShell(c, l);
+            SettingsShell s = new(c, l);
             shells.Add(s);
             return s;
         };
 
-        var openSettingsMethod = typeof(App).GetMethod("OpenSettings", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? openSettingsMethod = typeof(App).GetMethod("OpenSettings", BindingFlags.NonPublic | BindingFlags.Instance);
         openSettingsMethod!.Invoke(app, null);
 
         // Call again to exercise already loaded branch
@@ -806,7 +816,7 @@ public class AppTests
 
         shells.Should().NotBeEmpty();
 
-        foreach (var s in shells)
+        foreach (SettingsShell s in shells)
         {
             try { s.Close(); } catch (InvalidOperationException ex) { Trace.WriteLine(ex.Message); }
         }
@@ -814,46 +824,49 @@ public class AppTests
         logger.Dispose();
         App.SettingsShellFactory = null;
         App.SuppressSettingsWindowForTesting = true;
-        if (File.Exists(tempPath)) File.Delete(tempPath);
+        if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
     }
 
     [WpfFact]
     public void App_OnExit_DisposesAllComponentsCleanly()
     {
-        var app = GetOrCreateApp();
-        var cfg = new AppSettings();
-        var embedder = new TaskbarEmbedder(cfg);
-        var overlay = new TaskbarOverlay(cfg, embedder);
-        var tray = new TrayIconManager();
-        var sysInfo = Substitute.For<ISystemInfo>();
-        var pawnIo = CreateMockPawnIoManager();
-        var monitor = new HardwareMonitor(cfg, sysInfo, pawnIo);
-        var notifClient = Substitute.For<NotificationClient>();
+        App app = GetOrCreateApp();
+        AppSettings cfg = new();
+        TaskbarEmbedder embedder = new(cfg);
+        TaskbarOverlay overlay = new(cfg, embedder);
+        TrayIconManager tray = new();
+        ISystemInfo sysInfo = Substitute.For<ISystemInfo>();
+        IPawnIoManager pawnIo = CreateMockPawnIoManager();
+        HardwareMonitor monitor = new(cfg, sysInfo, pawnIo);
+        NotificationClient notifClient = Substitute.For<NotificationClient>();
         notifClient.SendShutdownAsync().Returns(Task.FromException(new InvalidOperationException("Pipe error")));
 
-        var appFields = typeof(App);
+        Type appFields = typeof(App);
         appFields.GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
         appFields.GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
         appFields.GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, tray);
         appFields.GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, monitor);
         appFields.GetField("_notifClient", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, notifClient);
 
-        var onExitMethod = typeof(App).GetMethod("OnExit", BindingFlags.NonPublic | BindingFlags.Instance);
-        var exitArgs = (ExitEventArgs)
+        MethodInfo? onExitMethod = typeof(App).GetMethod("OnExit", BindingFlags.NonPublic | BindingFlags.Instance);
+        ExitEventArgs exitArgs = (ExitEventArgs)
             RuntimeHelpers.GetUninitializedObject(typeof(ExitEventArgs));
 
-        var act = () => onExitMethod!.Invoke(app, [exitArgs]);
+        Func<object?> act = () => onExitMethod!.Invoke(app, [exitArgs]);
         act.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_ToggleMetricsLogging_AlreadyMatchingState_EarlyReturns()
     {
-        var app = GetOrCreateApp();
-        var method = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
+        App app = GetOrCreateApp();
+        MethodInfo? method = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
 
         // Invoke with true, then invoke with true again to hit early return (enable == _metricsWasEnabled)
-        var act = () =>
+        Action act = () =>
         {
             method!.Invoke(app, [true]);
             method.Invoke(app, [true]);
@@ -864,38 +877,39 @@ public class AppTests
     [WpfFact]
     public void App_HandleSessionEnding_ShutdownAndLogoff_WritesSessionEnd()
     {
-        var app = GetOrCreateApp();
-        var sessionEnding = typeof(App).GetMethod("HandleSessionEnding", BindingFlags.NonPublic | BindingFlags.Instance);
+        App app = GetOrCreateApp();
+        MethodInfo? sessionEnding = typeof(App).GetMethod("HandleSessionEnding", BindingFlags.NonPublic | BindingFlags.Instance);
         sessionEnding.Should().NotBeNull();
 
         // 1. Shutdown
-        var shutdownArgs = (SessionEndingCancelEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(SessionEndingCancelEventArgs));
+        SessionEndingCancelEventArgs shutdownArgs = (SessionEndingCancelEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(SessionEndingCancelEventArgs));
         typeof(SessionEndingCancelEventArgs).GetField("_reason", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(shutdownArgs, ReasonSessionEnding.Shutdown);
-        var actShutdown = () => sessionEnding.Invoke(app, [null, shutdownArgs]);
+        Func<object?> actShutdown = () => sessionEnding.Invoke(app, [null, shutdownArgs]);
         actShutdown.Should().NotThrow();
 
         // 2. Logoff
-        var logoffArgs = (SessionEndingCancelEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(SessionEndingCancelEventArgs));
+        SessionEndingCancelEventArgs logoffArgs = (SessionEndingCancelEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(SessionEndingCancelEventArgs));
         typeof(SessionEndingCancelEventArgs).GetField("_reason", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(logoffArgs, ReasonSessionEnding.Logoff);
-        var actLogoff = () => sessionEnding.Invoke(app, [null, logoffArgs]);
+        Func<object?> actLogoff = () => sessionEnding.Invoke(app, [null, logoffArgs]);
         actLogoff.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_BuildContainer_WithoutPawnIoOverride_RegistersWrapper()
     {
-        var app = GetOrCreateApp();
-        var priorOverride = App.PawnIoManagerOverride;
+        App app = GetOrCreateApp();
+        IPawnIoManager? priorOverride = App.PawnIoManagerOverride;
         try
         {
             App.PawnIoManagerOverride = null;
-            var buildContainer = typeof(App).GetMethod("BuildContainer", BindingFlags.NonPublic | BindingFlags.Instance);
-            using var container = (ServiceProvider)buildContainer!.Invoke(app, null)!;
+            MethodInfo? buildContainer = typeof(App).GetMethod("BuildContainer", BindingFlags.NonPublic | BindingFlags.Instance);
+            using ServiceProvider container = (ServiceProvider)buildContainer!.Invoke(app, null)!;
             container.Should().NotBeNull();
 
-            var loggerFactory = container.GetRequiredService<ILoggerFactory>();
-            var logger = loggerFactory.CreateLogger("TestLogger");
-            logger.LogError("Test error message");
+            ILoggerFactory loggerFactory = container.GetRequiredService<ILoggerFactory>();
+            ILogger logger = loggerFactory.CreateLogger("TestLogger");
+            Action<ILogger, Exception?> logError = LoggerMessage.Define(LogLevel.Error, new EventId(1, "TestError"), "Test error message");
+            logError(logger, null);
         }
         finally
         {
@@ -906,13 +920,13 @@ public class AppTests
     [WpfFact]
     public void App_LaunchTaskManager_WhenProcessLauncherThrows_HandlesErrorGracefully()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         Action<ProcessStartInfo>? priorLauncher = App.TaskManagerProcessLauncher;
         try
         {
             App.TaskManagerProcessLauncher = _ => throw new InvalidOperationException("Failed to launch task manager");
-            var launchMethod = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance);
-            var act = () => launchMethod!.Invoke(app, null);
+            MethodInfo? launchMethod = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Static);
+            Func<object?> act = () => launchMethod!.Invoke(app, null);
             act.Should().NotThrow();
         }
         finally
@@ -924,20 +938,20 @@ public class AppTests
     [WpfFact]
     public void App_HandleSettingsApplied_AllBranchesCoverage()
     {
-        var app = GetOrCreateApp();
-        var cfg = new AppSettings();
-        var embedder = new TaskbarEmbedder(cfg);
-        using var overlay = new TaskbarOverlay(cfg, embedder);
-        using var tray = new TrayIconManager();
-        using var monitor = new HardwareMonitor(cfg, new SystemInfoWrapper(), CreateMockPawnIoManager());
+        App app = GetOrCreateApp();
+        AppSettings cfg = new();
+        TaskbarEmbedder embedder = new(cfg);
+        using TaskbarOverlay overlay = new(cfg, embedder);
+        using TrayIconManager tray = new();
+        using HardwareMonitor monitor = new(cfg, new SystemInfoWrapper(), CreateMockPawnIoManager());
 
-        var appFields = typeof(App);
+        Type appFields = typeof(App);
         appFields.GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
         appFields.GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
         appFields.GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, tray);
         appFields.GetField("_monitor", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, monitor);
 
-        var handleApplied = appFields.GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? handleApplied = appFields.GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance);
 
         // Branch 1: Overlay visible = true, startup toggled, poll interval changed, alerts toast enabled
         cfg.Overlay.Visible = true;
@@ -960,15 +974,15 @@ public class AppTests
 
         // Branch 3: Overlay is null
         appFields.GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, null);
-        var act = () => handleApplied.Invoke(app, null);
+        Func<object?> act = () => handleApplied.Invoke(app, null);
         act.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_EnsureNotifierLaunched_And_Stopped_StateHandling()
     {
-        var app = GetOrCreateApp();
-        var cfg = new AppSettings();
+        App app = GetOrCreateApp();
+        AppSettings cfg = new();
         typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
 
         // 1. Notifier already launched -> early return
@@ -1010,39 +1024,39 @@ public class AppTests
     public void App_ExceptionHandlers_HandleDispatcherAndUnobservedTask()
     {
         // 1. HandleUnobservedTaskException
-        var handleTaskEx = typeof(App).GetMethod("HandleUnobservedTaskException", BindingFlags.NonPublic | BindingFlags.Static);
-        var taskExArgs = (UnobservedTaskExceptionEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(UnobservedTaskExceptionEventArgs));
+        MethodInfo? handleTaskEx = typeof(App).GetMethod("HandleUnobservedTaskException", BindingFlags.NonPublic | BindingFlags.Static);
+        UnobservedTaskExceptionEventArgs taskExArgs = (UnobservedTaskExceptionEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(UnobservedTaskExceptionEventArgs));
         typeof(UnobservedTaskExceptionEventArgs).GetField("_exception", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(taskExArgs, new AggregateException(new InvalidOperationException("Task error")));
-        var actTask = () => handleTaskEx!.Invoke(null, [null, taskExArgs]);
+        Func<object?> actTask = () => handleTaskEx!.Invoke(null, [null, taskExArgs]);
         actTask.Should().NotThrow();
 
         // 2. HandleDispatcherUnhandledException
-        var handleDispEx = typeof(App).GetMethod("HandleDispatcherUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
-        var dispArgs = (DispatcherUnhandledExceptionEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(DispatcherUnhandledExceptionEventArgs));
+        MethodInfo? handleDispEx = typeof(App).GetMethod("HandleDispatcherUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
+        DispatcherUnhandledExceptionEventArgs dispArgs = (DispatcherUnhandledExceptionEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(DispatcherUnhandledExceptionEventArgs));
         typeof(DispatcherUnhandledExceptionEventArgs).GetField("_exception", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(dispArgs, new InvalidOperationException("UI error"));
-        var actDisp = () => handleDispEx!.Invoke(null, [null!, dispArgs]);
+        Func<object?> actDisp = () => handleDispEx!.Invoke(null, [null!, dispArgs]);
         actDisp.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_WireEvents_AllHandlersAndCallbacks()
     {
-        var app = GetOrCreateApp();
-        var cfg = new AppSettings();
+        App app = GetOrCreateApp();
+        AppSettings cfg = new();
         cfg.Overlay.Visible = true;
         cfg.Overlay.DoubleClickAction = "settings";
 
-        var embedder = new TaskbarEmbedder(cfg);
-        using var overlay = new TaskbarOverlay(cfg, embedder);
-        using var tray = new TrayIconManager();
-        using var monitor = new HardwareMonitor(cfg, new SystemInfoWrapper(), CreateMockPawnIoManager());
+        TaskbarEmbedder embedder = new(cfg);
+        using TaskbarOverlay overlay = new(cfg, embedder);
+        using TrayIconManager tray = new();
+        using HardwareMonitor monitor = new(cfg, new SystemInfoWrapper(), CreateMockPawnIoManager());
         string tempPath = Path.Combine(Path.GetTempPath(), $"history_{Guid.NewGuid():N}.dat");
-        var historyFile = new TrafficHistoryFile(tempPath);
-        using var netLogger = new NetUsageLogger(cfg, historyFile);
-        using var notifClient = new NotificationClient();
-        var alerts = new AlertService(cfg, overlay, notifClient, netLogger);
+        TrafficHistoryFile historyFile = new(tempPath);
+        using NetUsageLogger netLogger = new(cfg, historyFile);
+        using NotificationClient notifClient = new();
+        AlertService alerts = new(cfg, overlay, notifClient, netLogger);
 
-        var appFields = typeof(App);
+        Type appFields = typeof(App);
         appFields.GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
         appFields.GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
         appFields.GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, tray);
@@ -1051,7 +1065,7 @@ public class AppTests
         appFields.GetField("_alerts", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, alerts);
         appFields.GetField("_netLogger", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, netLogger);
 
-        var wireEvents = appFields.GetMethod("WireEvents", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? wireEvents = appFields.GetMethod("WireEvents", BindingFlags.NonPublic | BindingFlags.Instance);
         wireEvents!.Invoke(app, null);
 
         // Exercise overlay actions
@@ -1064,8 +1078,8 @@ public class AppTests
         overlay.OnExitRequested?.Invoke();
 
         // Exercise DoubleClick on overlay
-        var doubleClickEvent = typeof(TaskbarOverlay).GetField("OnDoubleClick", BindingFlags.Instance | BindingFlags.NonPublic);
-        var doubleClickAction = (Action<string>?)doubleClickEvent?.GetValue(overlay);
+        FieldInfo? doubleClickEvent = typeof(TaskbarOverlay).GetField("OnDoubleClick", BindingFlags.Instance | BindingFlags.NonPublic);
+        Action<string>? doubleClickAction = (Action<string>?)doubleClickEvent?.GetValue(overlay);
         doubleClickAction?.Invoke("taskmanager");
         doubleClickAction?.Invoke("settings");
         doubleClickAction?.Invoke("unknown");
@@ -1074,22 +1088,22 @@ public class AppTests
         tray.ShowOverlayContextMenu(new System.Drawing.Point(50, 50));
 
         // Fire tray TaskbarCreated and TaskManagerRequested
-        var trayTaskbarCreated = typeof(TrayIconManager).GetField("TaskbarCreated", BindingFlags.Instance | BindingFlags.NonPublic);
-        var taskbarCreatedAction = (Action?)trayTaskbarCreated?.GetValue(tray);
+        FieldInfo? trayTaskbarCreated = typeof(TrayIconManager).GetField("TaskbarCreated", BindingFlags.Instance | BindingFlags.NonPublic);
+        Action? taskbarCreatedAction = (Action?)trayTaskbarCreated?.GetValue(tray);
         taskbarCreatedAction?.Invoke();
 
-        var trayTaskMgr = typeof(TrayIconManager).GetField("TaskManagerRequested", BindingFlags.Instance | BindingFlags.NonPublic);
-        var taskMgrAction = (Action?)trayTaskMgr?.GetValue(tray);
+        FieldInfo? trayTaskMgr = typeof(TrayIconManager).GetField("TaskManagerRequested", BindingFlags.Instance | BindingFlags.NonPublic);
+        Action? taskMgrAction = (Action?)trayTaskMgr?.GetValue(tray);
         taskMgrAction?.Invoke();
 
         // Exercise LaunchTaskManager with null TaskManagerLauncherAction
-        var priorLauncher = App.TaskManagerLauncherAction;
-        var priorProcLauncher = App.TaskManagerProcessLauncher;
+        Action<string>? priorLauncher = App.TaskManagerLauncherAction;
+        Action<ProcessStartInfo>? priorProcLauncher = App.TaskManagerProcessLauncher;
         try
         {
             App.TaskManagerLauncherAction = null;
             App.TaskManagerProcessLauncher = _ => { };
-            var launchMethod = appFields.GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance);
+            MethodInfo? launchMethod = appFields.GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Static);
             launchMethod!.Invoke(app, null);
         }
         finally
@@ -1099,7 +1113,7 @@ public class AppTests
         }
 
         // Exercise EnsureNotifierLaunched when NotifierLauncherAction is null
-        var priorNotifAction = App.NotifierLauncherAction;
+        Action<string>? priorNotifAction = App.NotifierLauncherAction;
         try
         {
             App.NotifierLauncherAction = null;
@@ -1114,32 +1128,35 @@ public class AppTests
         }
 
         // Exercise HandleSnapshotReady
-        var snap = new TelemetrySnapshot { CpuUsagePct = 40f, RamUsagePct = 50f };
-        var handleSnap = appFields.GetMethod("HandleSnapshotReady", BindingFlags.NonPublic | BindingFlags.Instance);
-        var actSnap = () => handleSnap!.Invoke(app, [snap]);
+        TelemetrySnapshot snap = new() { CpuUsagePct = 40f, RamUsagePct = 50f };
+        MethodInfo? handleSnap = appFields.GetMethod("HandleSnapshotReady", BindingFlags.NonPublic | BindingFlags.Instance);
+        Func<object?> actSnap = () => handleSnap!.Invoke(app, [snap]);
         actSnap.Should().NotThrow();
 
-        if (File.Exists(tempPath)) File.Delete(tempPath);
+        if (File.Exists(tempPath))
+        {
+            File.Delete(tempPath);
+        }
     }
 
     [WpfFact]
     public void App_ExceptionHandlers_And_SessionEnding_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. HandleUnhandledException
-        var handleUnhandled = typeof(App).GetMethod("HandleUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? handleUnhandled = typeof(App).GetMethod("HandleUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
         handleUnhandled!.Invoke(null, [app, new UnhandledExceptionEventArgs(new InvalidOperationException("Test exception"), false)]);
         handleUnhandled.Invoke(null, [app, new UnhandledExceptionEventArgs("Non-exception object", false)]);
 
         // 2. HandleUnobservedTaskException
-        var handleUnobserved = typeof(App).GetMethod("HandleUnobservedTaskException", BindingFlags.NonPublic | BindingFlags.Static);
-        var unobservedArgs = new UnobservedTaskExceptionEventArgs(new AggregateException(new InvalidOperationException("Task boom")));
+        MethodInfo? handleUnobserved = typeof(App).GetMethod("HandleUnobservedTaskException", BindingFlags.NonPublic | BindingFlags.Static);
+        UnobservedTaskExceptionEventArgs unobservedArgs = new(new AggregateException(new InvalidOperationException("Task boom")));
         handleUnobserved!.Invoke(null, [app, unobservedArgs]);
 
         // 3. HandleDispatcherUnhandledException
-        var handleDispatcher = typeof(App).GetMethod("HandleDispatcherUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
-        var dispArgs = (DispatcherUnhandledExceptionEventArgs)RuntimeHelpers.GetUninitializedObject(
+        MethodInfo? handleDispatcher = typeof(App).GetMethod("HandleDispatcherUnhandledException", BindingFlags.NonPublic | BindingFlags.Static);
+        DispatcherUnhandledExceptionEventArgs dispArgs = (DispatcherUnhandledExceptionEventArgs)RuntimeHelpers.GetUninitializedObject(
             typeof(DispatcherUnhandledExceptionEventArgs));
         typeof(DispatcherUnhandledExceptionEventArgs)
             .GetField("_exception", BindingFlags.NonPublic | BindingFlags.Instance)?
@@ -1148,15 +1165,15 @@ public class AppTests
         dispArgs.Handled.Should().BeTrue();
 
         // 4. HandleSessionEnding
-        var handleSessionEnding = typeof(App).GetMethod("HandleSessionEnding", BindingFlags.NonPublic | BindingFlags.Instance);
-        var sessionCtor = typeof(SessionEndingCancelEventArgs).GetConstructors(
+        MethodInfo? handleSessionEnding = typeof(App).GetMethod("HandleSessionEnding", BindingFlags.NonPublic | BindingFlags.Instance);
+        ConstructorInfo? sessionCtor = typeof(SessionEndingCancelEventArgs).GetConstructors(
             BindingFlags.NonPublic | BindingFlags.Instance).FirstOrDefault();
         if (sessionCtor != null)
         {
-            var sessionArgs = (SessionEndingCancelEventArgs)sessionCtor.Invoke([ReasonSessionEnding.Shutdown]);
+            SessionEndingCancelEventArgs sessionArgs = (SessionEndingCancelEventArgs)sessionCtor.Invoke([ReasonSessionEnding.Shutdown]);
             handleSessionEnding!.Invoke(app, [app, sessionArgs]);
 
-            var logoffArgs = (SessionEndingCancelEventArgs)sessionCtor.Invoke([ReasonSessionEnding.Logoff]);
+            SessionEndingCancelEventArgs logoffArgs = (SessionEndingCancelEventArgs)sessionCtor.Invoke([ReasonSessionEnding.Logoff]);
             handleSessionEnding.Invoke(app, [app, logoffArgs]);
         }
     }
@@ -1164,15 +1181,15 @@ public class AppTests
     [WpfFact]
     public void App_IsAdministrator_And_ToggleMetricsLogging_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. IsAdministrator fallback (lines 65-67)
-        var priorAdminCheck = App.IsAdministratorCheck;
+        Func<bool>? priorAdminCheck = App.IsAdministratorCheck;
         try
         {
             App.IsAdministratorCheck = null;
-            var isAdm = typeof(App).GetMethod("IsAdministrator", BindingFlags.NonPublic | BindingFlags.Static);
-            var res = (bool)isAdm!.Invoke(null, null)!;
+            MethodInfo? isAdm = typeof(App).GetMethod("IsAdministrator", BindingFlags.NonPublic | BindingFlags.Static);
+            bool res = (bool)isAdm!.Invoke(null, null)!;
             res.Should().Be(res);
         }
         finally
@@ -1181,7 +1198,7 @@ public class AppTests
         }
 
         // 2. ToggleMetricsLogging (lines 229-242)
-        var toggleMethod = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? toggleMethod = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
         toggleMethod!.Invoke(app, [true]);
         toggleMethod.Invoke(app, [true]); // early return when unchanged
         toggleMethod.Invoke(app, [false]);
@@ -1190,7 +1207,7 @@ public class AppTests
     [WpfFact]
     public void App_EnsureNotifierStopped_And_ProcessTermination_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. Early return when not launched and process is null (line 600)
         typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, false);
@@ -1198,7 +1215,7 @@ public class AppTests
         app.EnsureNotifierStopped();
 
         // 2. Terminate running process (lines 604-622)
-        using var dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3")
+        using Process? dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3")
         {
             CreateNoWindow = true,
             UseShellExecute = false
@@ -1214,14 +1231,14 @@ public class AppTests
     public void App_ElevateAndExit_And_Shutdown_Coverage()
     {
         // 1. ElevateAndExitAction fallback and string building logic
-        var originalAction = App.ElevateAndExitAction;
-        var originalMsg = App.MessageBoxAction;
+        Action<string[]>? originalAction = App.ElevateAndExitAction;
+        Action<string, string>? originalMsg = App.MessageBoxAction;
         try
         {
             string[] passedArgs = [];
             App.ElevateAndExitAction = args => passedArgs = args;
 
-            var elevateMethod = typeof(App).GetMethod("ElevateAndExit", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? elevateMethod = typeof(App).GetMethod("ElevateAndExit", BindingFlags.NonPublic | BindingFlags.Static);
             elevateMethod.Should().NotBeNull();
 
             string[] testArgs = ["--minimized", "path with spaces"];
@@ -1239,24 +1256,24 @@ public class AppTests
     [WpfFact]
     public void App_LaunchTaskManager_And_WireEvents_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. LaunchTaskManager with ProcessLauncher and with exception handling
-        var originalTaskMgrAction = App.TaskManagerLauncherAction;
-        var originalTaskMgrProc = App.TaskManagerProcessLauncher;
+        Action<string>? originalTaskMgrAction = App.TaskManagerLauncherAction;
+        Action<ProcessStartInfo>? originalTaskMgrProc = App.TaskManagerProcessLauncher;
         try
         {
             App.TaskManagerLauncherAction = null;
             bool launchedProcess = false;
             App.TaskManagerProcessLauncher = _ => launchedProcess = true;
 
-            var launchTaskMgr = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo launchTaskMgr = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Static)!;
             launchTaskMgr.Invoke(app, null);
             launchedProcess.Should().BeTrue();
 
             // Exception handling path
             App.TaskManagerProcessLauncher = _ => throw new InvalidOperationException("Failed to start taskmgr");
-            var actThrow = () => launchTaskMgr.Invoke(app, null);
+            Func<object?> actThrow = () => launchTaskMgr.Invoke(app, null);
             actThrow.Should().NotThrow();
         }
         finally
@@ -1266,16 +1283,16 @@ public class AppTests
         }
 
         // 2. WireEvents early return when instances are null
-        var wireEvents = typeof(App).GetMethod("WireEvents", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo wireEvents = typeof(App).GetMethod("WireEvents", BindingFlags.NonPublic | BindingFlags.Instance)!;
         typeof(App).GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, null);
-        var actWire = () => wireEvents.Invoke(app, null);
+        Func<object?> actWire = () => wireEvents.Invoke(app, null);
         actWire.Should().NotThrow();
 
         // 3. EnsureNotifierLaunched when NotifierLauncherAction is null and executable does not exist
-        var origNotifierAction = App.NotifierLauncherAction;
+        Action<string>? origNotifierAction = App.NotifierLauncherAction;
         try
         {
-            var cfg = (AppSettings)typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
+            AppSettings cfg = (AppSettings)typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
             App.NotifierLauncherAction = null;
             typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, false);
             cfg.Alerts.Enabled = true;
@@ -1292,37 +1309,37 @@ public class AppTests
     [WpfFact]
     public void App_HandleSnapshotReady_And_DoubleClicks_Coverage()
     {
-        var app = GetOrCreateApp();
-        var origNetLogger = typeof(App).GetField("_netLogger", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
-        var origAlerts = typeof(App).GetField("_alerts", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
-        var origOverlay = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
+        App app = GetOrCreateApp();
+        object? origNetLogger = typeof(App).GetField("_netLogger", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
+        object? origAlerts = typeof(App).GetField("_alerts", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
+        object? origOverlay = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
 
         string tempPath = Path.Combine(Path.GetTempPath(), "app_test_net_" + Guid.NewGuid().ToString("N") + ".dat");
         try
         {
-            var cfg = new AppSettings();
-            var history = new TrafficHistoryFile(tempPath);
-            var netLogger = new NetUsageLogger(cfg, history);
-            var embedder = new TaskbarEmbedder(cfg);
-            var overlay = new TaskbarOverlay(cfg, embedder);
-            var notif = new NotificationClient();
-            var alerts = new AlertService(cfg, overlay, notif, netLogger);
+            AppSettings cfg = new();
+            TrafficHistoryFile history = new(tempPath);
+            NetUsageLogger netLogger = new(cfg, history);
+            TaskbarEmbedder embedder = new(cfg);
+            TaskbarOverlay overlay = new(cfg, embedder);
+            NotificationClient notif = new();
+            AlertService alerts = new(cfg, overlay, notif, netLogger);
 
             typeof(App).GetField("_netLogger", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, netLogger);
             typeof(App).GetField("_alerts", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, alerts);
             typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
 
-            var handleSnap = typeof(App).GetMethod("HandleSnapshotReady", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var snap = new TelemetrySnapshot { CpuUsagePct = 25f };
-            var actSnap = () => handleSnap.Invoke(app, [snap]);
+            MethodInfo handleSnap = typeof(App).GetMethod("HandleSnapshotReady", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            TelemetrySnapshot snap = new() { CpuUsagePct = 25f };
+            Func<object?> actSnap = () => handleSnap.Invoke(app, [snap]);
             actSnap.Should().NotThrow();
 
             // OpenSettings when SuppressSettingsWindowForTesting is true
-            var origSuppress = App.SuppressSettingsWindowForTesting;
+            bool origSuppress = App.SuppressSettingsWindowForTesting;
             try
             {
                 App.SuppressSettingsWindowForTesting = true;
-                var openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                MethodInfo openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.NonPublic | BindingFlags.Instance)!;
                 openSettings.Invoke(app, null);
             }
             finally
@@ -1338,45 +1355,45 @@ public class AppTests
             typeof(App).GetField("_netLogger", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, origNetLogger);
             typeof(App).GetField("_alerts", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, origAlerts);
             typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, origOverlay);
-            try { if (File.Exists(tempPath)) File.Delete(tempPath); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
     [Fact]
     public void App_Lifecycle_Settings_And_Notifier_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. ToggleMetricsLogging
-        var toggleMetrics = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo toggleMetrics = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance)!;
         toggleMetrics.Invoke(app, [true]);
         toggleMetrics.Invoke(app, [true]); // duplicate no-op
         toggleMetrics.Invoke(app, [false]);
 
         // 2. EnsureNotifierStopped branches
-        var ensureNotifierStopped = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo ensureNotifierStopped = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance)!;
         typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, false);
         typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, null);
         ensureNotifierStopped.Invoke(app, null); // early exit
 
         // 3. HandleSettingsApplied with null overlay
-        var origOverlay = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
-        var origCfg = typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
-        var handleSettingsApplied = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        object? origOverlay = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
+        object? origCfg = typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app);
+        MethodInfo handleSettingsApplied = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
         try
         {
-            var cfg = new AppSettings();
+            AppSettings cfg = new();
             typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, cfg);
             typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, null);
 
             // Null overlay early return
-            var actNullOverlay = () => handleSettingsApplied.Invoke(app, null);
+            Func<object?> actNullOverlay = () => handleSettingsApplied.Invoke(app, null);
             actNullOverlay.Should().NotThrow();
 
             // Overlay present - toggle visible and run at startup
-            var embedder = new TaskbarEmbedder(cfg);
-            var overlay = new TaskbarOverlay(cfg, embedder);
+            TaskbarEmbedder embedder = new(cfg);
+            TaskbarOverlay overlay = new(cfg, embedder);
             typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, overlay);
 
             cfg.Overlay.Visible = true;
@@ -1400,20 +1417,20 @@ public class AppTests
     [Fact]
     public void App_Notifier_And_OverlayWiring_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. LaunchNotifier with null launcher action (missing file branch)
-        var origLauncher = App.NotifierLauncherAction;
+        Action<string>? origLauncher = App.NotifierLauncherAction;
         try
         {
             App.NotifierLauncherAction = null;
-            var launchNotifier = typeof(App).GetMethod("LaunchNotifier", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var actLaunch = () => launchNotifier.Invoke(app, null);
+            MethodInfo launchNotifier = typeof(App).GetMethod("LaunchNotifier", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Func<object?> actLaunch = () => launchNotifier.Invoke(app, null);
             actLaunch.Should().NotThrow();
 
             // LaunchNotifier with throwing launcher action
             App.NotifierLauncherAction = _ => throw new InvalidOperationException("Launch failure test");
-            var actThrowLaunch = () => launchNotifier.Invoke(app, null);
+            Func<object?> actThrowLaunch = () => launchNotifier.Invoke(app, null);
             actThrowLaunch.Should().NotThrow();
         }
         finally
@@ -1422,14 +1439,14 @@ public class AppTests
         }
 
         // 2. LaunchTaskManager reflection invocation
-        var origTaskMgr = App.TaskManagerProcessLauncher;
-        var origTaskMgrAction = App.TaskManagerLauncherAction;
+        Action<ProcessStartInfo>? origTaskMgr = App.TaskManagerProcessLauncher;
+        Action<string>? origTaskMgrAction = App.TaskManagerLauncherAction;
         try
         {
             App.TaskManagerLauncherAction = null;
             bool taskMgrFired = false;
             App.TaskManagerProcessLauncher = _ => taskMgrFired = true;
-            var launchTaskMgr = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo launchTaskMgr = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Static)!;
             launchTaskMgr.Invoke(app, null);
             taskMgrFired.Should().BeTrue();
         }
@@ -1445,10 +1462,10 @@ public class AppTests
     [WpfFact]
     public void App_ElevateAndExit_And_Lifecycle_Branches()
     {
-        var origElevateAction = App.ElevateAndExitAction;
-        var origStarter = App.ElevateProcessStarter;
-        var origExit = App.ExitHandler;
-        var origMsg = App.MessageBoxAction;
+        Action<string[]>? origElevateAction = App.ElevateAndExitAction;
+        Action<ProcessStartInfo>? origStarter = App.ElevateProcessStarter;
+        Action<int>? origExit = App.ExitHandler;
+        Action<string, string>? origMsg = App.MessageBoxAction;
 
         try
         {
@@ -1464,7 +1481,7 @@ public class AppTests
             };
             App.ExitHandler = code => exitCalled = true;
 
-            var elevateMethod = typeof(App).GetMethod("ElevateAndExit", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo elevateMethod = typeof(App).GetMethod("ElevateAndExit", BindingFlags.NonPublic | BindingFlags.Static)!;
             elevateMethod.Invoke(null, [ElevationSpaceArgs]);
 
             starterCalled.Should().BeTrue();
@@ -1490,13 +1507,13 @@ public class AppTests
     [WpfFact]
     public void App_ToggleMetricsLogging_And_TrayEvents_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         app.Should().NotBeNull();
 
         // 1. ToggleMetricsLogging reflection
-        var toggleMethod = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? toggleMethod = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
         toggleMethod.Should().NotBeNull();
-        var actToggle = () =>
+        Action actToggle = () =>
         {
             toggleMethod.Invoke(app, [true]);
             toggleMethod.Invoke(app, [false]);
@@ -1504,11 +1521,11 @@ public class AppTests
         actToggle.Should().NotThrow();
 
         // 2. Tray TaskbarCreated and ShowContextMenuAction
-        var overlayField = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance);
+        FieldInfo? overlayField = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance);
         overlayField.Should().NotBeNull();
         if (overlayField.GetValue(app) is TaskbarOverlay overlay)
         {
-            var actTray = () =>
+            Action actTray = () =>
             {
                 overlay.ShowContextMenuAction?.Invoke(new System.Drawing.Point(100, 100));
                 overlay.IsContextMenuOpen?.Invoke();
@@ -1522,13 +1539,13 @@ public class AppTests
     [WpfFact]
     public void App_OverlayActions_And_SnapshotReady_Coverage()
     {
-        var app = GetOrCreateApp();
-        var overlayField = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var overlay = overlayField.GetValue(app) as TaskbarOverlay;
+        App app = GetOrCreateApp();
+        FieldInfo overlayField = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        TaskbarOverlay? overlay = overlayField.GetValue(app) as TaskbarOverlay;
         if (overlay is not null)
         {
             // 1. Overlay actions
-            var origLauncher = App.TaskManagerLauncherAction;
+            Action<string>? origLauncher = App.TaskManagerLauncherAction;
             try
             {
                 bool taskMgrLaunched = false;
@@ -1537,7 +1554,7 @@ public class AppTests
                 overlay.OnOpenSettingsRequested?.Invoke();
                 overlay.OnToggleOverlayRequested?.Invoke();
 
-                var raiseDoubleClick = typeof(TaskbarOverlay).GetMethod("RaiseDoubleClickAction", BindingFlags.NonPublic | BindingFlags.Instance);
+                MethodInfo? raiseDoubleClick = typeof(TaskbarOverlay).GetMethod("RaiseDoubleClickAction", BindingFlags.NonPublic | BindingFlags.Instance);
                 if (raiseDoubleClick is not null)
                 {
                     raiseDoubleClick.Invoke(overlay, ["taskmanager"]);
@@ -1552,38 +1569,38 @@ public class AppTests
         }
 
         // 2. HandleSnapshotReady
-        var handleSnapshot = typeof(App).GetMethod("HandleSnapshotReady", BindingFlags.NonPublic | BindingFlags.Instance);
+        MethodInfo? handleSnapshot = typeof(App).GetMethod("HandleSnapshotReady", BindingFlags.NonPublic | BindingFlags.Instance);
         if (handleSnapshot is not null)
         {
-            var netLoggerField = typeof(App).GetField("_netLogger", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var alertsField = typeof(App).GetField("_alerts", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var origNetLogger = netLoggerField.GetValue(app);
-            var origAlerts = alertsField.GetValue(app);
+            FieldInfo netLoggerField = typeof(App).GetField("_netLogger", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            FieldInfo alertsField = typeof(App).GetField("_alerts", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            object? origNetLogger = netLoggerField.GetValue(app);
+            object? origAlerts = alertsField.GetValue(app);
 
-            var overlayFieldToRestore = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var origOverlayInApp = overlayFieldToRestore.GetValue(app);
+            FieldInfo overlayFieldToRestore = typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            object? origOverlayInApp = overlayFieldToRestore.GetValue(app);
 
             string tmp = Path.Combine(Path.GetTempPath(), $"AppSnapshot_{Guid.NewGuid():N}.dat");
             try
             {
-                var cfg = new AppSettings();
-                var history = new TrafficHistoryFile(tmp);
-                using var netLogger = new NetUsageLogger(cfg, history);
-                using var notifClient = new NotificationClient();
-                using var overlayFallback = overlay is null ? new TaskbarOverlay(cfg, new TaskbarEmbedder(cfg)) : null;
-                var effectiveOverlay = overlay ?? overlayFallback!;
-                var alerts = new AlertService(cfg, effectiveOverlay, notifClient, netLogger);
+                AppSettings cfg = new();
+                TrafficHistoryFile history = new(tmp);
+                using NetUsageLogger netLogger = new(cfg, history);
+                using NotificationClient notifClient = new();
+                using TaskbarOverlay? overlayFallback = overlay is null ? new TaskbarOverlay(cfg, new TaskbarEmbedder(cfg)) : null;
+                TaskbarOverlay effectiveOverlay = overlay ?? overlayFallback!;
+                AlertService alerts = new(cfg, effectiveOverlay, notifClient, netLogger);
 
                 overlayFieldToRestore.SetValue(app, effectiveOverlay);
                 netLoggerField.SetValue(app, netLogger);
                 alertsField.SetValue(app, alerts);
 
-                var snap = new TelemetrySnapshot { CpuUsagePct = 25f, RamUsagePct = 50f, GpuUsagePct = 75f };
-                var actSnap = () => handleSnapshot.Invoke(app, [snap]);
+                TelemetrySnapshot snap = new() { CpuUsagePct = 25f, RamUsagePct = 50f, GpuUsagePct = 75f };
+                Func<object?> actSnap = () => handleSnapshot.Invoke(app, [snap]);
                 actSnap.Should().NotThrow();
 
                 // 3. ToggleMetricsLogging coverage
-                var toggleMetrics = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
+                MethodInfo? toggleMetrics = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance);
                 if (toggleMetrics is not null)
                 {
                     toggleMetrics.Invoke(app, [true]);
@@ -1591,25 +1608,25 @@ public class AppTests
                 }
 
                 // 4. ShowContextMenuAction catch block
-                var showCtxAction = effectiveOverlay.ShowContextMenuAction;
+                Action<System.Drawing.Point>? showCtxAction = effectiveOverlay.ShowContextMenuAction;
                 if (showCtxAction is not null)
                 {
                     // Calling with normal point
-                    var actCtx = () => showCtxAction(new System.Drawing.Point(100, 100));
+                    Action actCtx = () => showCtxAction(new System.Drawing.Point(100, 100));
                     actCtx.Should().NotThrow();
                 }
 
                 // 5. EnsureNotifierLaunched when file not found
-                var origLauncher = App.NotifierLauncherAction;
+                Action<string>? origLauncher = App.NotifierLauncherAction;
                 try
                 {
                     App.NotifierLauncherAction = null;
                     typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, false);
-                    var cfgInApp = (AppSettings)typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
+                    AppSettings cfgInApp = (AppSettings)typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
                     cfgInApp.Alerts.Enabled = true;
                     cfgInApp.Alerts.ShowToastNotif = true;
 
-                    var ensureNotif = typeof(App).GetMethod("EnsureNotifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance);
+                    MethodInfo? ensureNotif = typeof(App).GetMethod("EnsureNotifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance);
                     ensureNotif?.Invoke(app, null);
                 }
                 finally
@@ -1622,7 +1639,7 @@ public class AppTests
                 overlayFieldToRestore.SetValue(app, origOverlayInApp);
                 netLoggerField.SetValue(app, origNetLogger);
                 alertsField.SetValue(app, origAlerts);
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+                try { if (File.Exists(tmp)) { File.Delete(tmp); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
             }
         }
     }
@@ -1630,10 +1647,10 @@ public class AppTests
     [WpfFact]
     public void App_RemainingBranches_Coverage()
     {
-        var app = GetOrCreateApp();
-        var initCfg = typeof(App).GetMethod("InitializeConfigurationAndLogging", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        App app = GetOrCreateApp();
+        MethodInfo initCfg = typeof(App).GetMethod("InitializeConfigurationAndLogging", BindingFlags.NonPublic | BindingFlags.Instance)!;
         bool fileStartup = (bool)initCfg.Invoke(app, null)!;
-        var initServices = typeof(App).GetMethod("InitializeCoreServicesAndHistory", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        MethodInfo initServices = typeof(App).GetMethod("InitializeCoreServicesAndHistory", BindingFlags.NonPublic | BindingFlags.Instance)!;
         initServices.Invoke(app, [fileStartup]);
 
         string tempDir = Path.Combine(Path.GetTempPath(), $"AppCoverage_{Guid.NewGuid():N}");
@@ -1642,15 +1659,15 @@ public class AppTests
         try
         {
             // 1. Fresh config with left-aligned taskbar (lines 174-176)
-            var origCentered = TaskbarEmbedder.IsTaskbarCenteredOverride;
+            Func<bool>? origCentered = TaskbarEmbedder.IsTaskbarCenteredOverride;
             try
             {
                 TaskbarEmbedder.IsTaskbarCenteredOverride = () => false;
                 App.ExeDirOverride = tempDir;
-                var initCfgMethod = typeof(App).GetMethod("InitializeConfigurationAndLogging", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                MethodInfo initCfgMethod = typeof(App).GetMethod("InitializeConfigurationAndLogging", BindingFlags.NonPublic | BindingFlags.Instance)!;
                 initCfgMethod.Invoke(app, null);
 
-                var cfg = (AppSettings)typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
+                AppSettings cfg = (AppSettings)typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
                 cfg.Overlay.Placement.Should().Be("right");
             }
             finally
@@ -1661,12 +1678,12 @@ public class AppTests
             }
 
             // 2. EnsureNotifierStopped with mock process
-            var ensureStopped = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo ensureStopped = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance)!;
             typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
             ensureStopped.Invoke(app, null);
 
             // Test line 654: Kill notifier process that does not exit within timeout
-            using var sleepingProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 5 127.0.0.1 >nul")
+            using Process? sleepingProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 5 127.0.0.1 >nul")
             {
                 CreateNoWindow = true,
                 UseShellExecute = false
@@ -1679,11 +1696,11 @@ public class AppTests
             }
 
             // 3. HandleSettingsApplied with null settings shell
-            var handleApplied = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo handleApplied = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance)!;
             handleApplied.Invoke(app, null);
 
             // 4. Test ToggleMetricsLogging exception handling (lines 280-283)
-            var toggleMetrics = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo toggleMetrics = typeof(App).GetMethod("ToggleMetricsLogging", BindingFlags.NonPublic | BindingFlags.Instance)!;
             try
             {
                 App.ThrowInToggleMetricsForTesting = true;
@@ -1696,11 +1713,11 @@ public class AppTests
             }
 
             // 5. Test EnsureNotifierLaunched when binary does not exist (lines 614-616)
-            var ensureLaunched = typeof(App).GetMethod("EnsureNotifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var appCfg = (AppSettings)typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
+            MethodInfo ensureLaunched = typeof(App).GetMethod("EnsureNotifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            AppSettings appCfg = (AppSettings)typeof(App).GetField("_cfg", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
             appCfg.Alerts.Enabled = true;
             appCfg.Alerts.ShowToastNotif = true;
-            var origLauncher = App.NotifierLauncherAction;
+            Action<string>? origLauncher = App.NotifierLauncherAction;
             try
             {
                 App.NotifierLauncherAction = null;
@@ -1712,7 +1729,7 @@ public class AppTests
             }
 
             // 6. Test WireEvents context menu exception handling (lines 428-431)
-            var overlay = (TaskbarOverlay)typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
+            TaskbarOverlay overlay = (TaskbarOverlay)typeof(App).GetField("_overlay", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
             try
             {
                 App.ThrowInTrayContextMenuForTesting = true;
@@ -1724,13 +1741,13 @@ public class AppTests
             }
 
             // 7. Test TaskbarCreated invocation (lines 419-422)
-            var tray = (TrayIconManager)typeof(App).GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
+            TrayIconManager tray = (TrayIconManager)typeof(App).GetField("_tray", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app)!;
             appCfg.Overlay.Visible = true;
             tray.RaiseTaskbarCreated();
 
             // 8. Test LaunchTaskManager with ProcessStarter (lines 488-490)
-            var launchTaskMgr = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var origProcLauncher = App.TaskManagerProcessLauncher;
+            MethodInfo launchTaskMgr = typeof(App).GetMethod("LaunchTaskManager", BindingFlags.NonPublic | BindingFlags.Static)!;
+            Action<ProcessStartInfo>? origProcLauncher = App.TaskManagerProcessLauncher;
             try
             {
                 App.TaskManagerProcessLauncher = null;
@@ -1744,10 +1761,10 @@ public class AppTests
             }
 
             // 9. Test OpenSettings with SettingsShellFactory null (lines 522-524)
-            var openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var origShellFactory = App.SettingsShellFactory;
-            var origSuppressSettings = App.SuppressSettingsWindowForTesting;
-            var origOutOfProc = App.LaunchSettingsOutOfProcess;
+            MethodInfo openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Func<AppSettings, NetUsageLogger, SettingsShell>? origShellFactory = App.SettingsShellFactory;
+            bool origSuppressSettings = App.SuppressSettingsWindowForTesting;
+            bool origOutOfProc = App.LaunchSettingsOutOfProcess;
             try
             {
                 App.SettingsShellFactory = null;
@@ -1767,9 +1784,9 @@ public class AppTests
             }
 
             // 10. Test StartUserInterface with Suppress flags false (lines 234, 237)
-            var startUi = typeof(App).GetMethod("StartUserInterface", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var origSuppressOverlay = App.SuppressOverlayForTesting;
-            var origSuppressMonitor = App.SuppressHardwareMonitorForTesting;
+            MethodInfo startUi = typeof(App).GetMethod("StartUserInterface", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            bool origSuppressOverlay = App.SuppressOverlayForTesting;
+            bool origSuppressMonitor = App.SuppressHardwareMonitorForTesting;
             try
             {
                 App.SuppressOverlayForTesting = false;
@@ -1787,14 +1804,14 @@ public class AppTests
             }
 
             // 11. Test ApplyVendorColors with user customizations (lines 327, 335)
-            var customCfg = new AppSettings();
+            AppSettings customCfg = new();
             customCfg.Overlay.UserCustomizedMetricColors.Add("cpu");
             customCfg.Overlay.UserCustomizedGroupColors.Add("cpu");
             App.ApplyVendorColors(customCfg);
 
             // 12. Test StartBackgroundInitialization exception logging (lines 257-262)
-            var startBg = typeof(App).GetMethod("StartBackgroundInitialization", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var origInvAction = App.HardwareInventoryAction;
+            MethodInfo startBg = typeof(App).GetMethod("StartBackgroundInitialization", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Action<ISystemInfo, string>? origInvAction = App.HardwareInventoryAction;
             try
             {
                 App.HardwareInventoryAction = (_, _) => throw new InvalidOperationException("Simulated hardware error");
@@ -1807,7 +1824,7 @@ public class AppTests
         }
         finally
         {
-            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (Directory.Exists(tempDir)) { Directory.Delete(tempDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -1824,15 +1841,15 @@ public class AppTests
         App.SingleInstanceMutexName = @"Local\LocalTelemetry_App_SingleInstance_Test_" + uniqueTestSuffix;
         App.SingleInstanceEventName = @"Local\LocalTelemetry_App_ShowSettingsEvent_Test_" + uniqueTestSuffix;
 
-        using var existingMutex = new Mutex(true, App.SingleInstanceMutexName, out bool createdNew);
+        using Mutex existingMutex = new(true, App.SingleInstanceMutexName, out bool createdNew);
         createdNew.Should().BeTrue();
 
         try
         {
             App.EnforceSingleInstance = true;
-            var app = GetOrCreateApp();
-            var onStartup = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            var startupEventArgs = (StartupEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
+            App app = GetOrCreateApp();
+            MethodInfo onStartup = typeof(App).GetMethod("OnStartup", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            StartupEventArgs startupEventArgs = (StartupEventArgs)RuntimeHelpers.GetUninitializedObject(typeof(StartupEventArgs));
             typeof(StartupEventArgs).GetField("_args", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(startupEventArgs, ElevatedArgs);
 
             onStartup.Invoke(app, [startupEventArgs]);
@@ -1850,17 +1867,17 @@ public class AppTests
     [WpfFact]
     public void App_LaunchSettingsProcess_WhenCalled_LaunchesOutOfProcessSettings()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         ProcessStartInfo? capturedPsi = null;
-        var origLauncher = App.SettingsProcessLauncher;
-        var origShowEvent = App.SettingsShowEventName;
+        Action<ProcessStartInfo>? origLauncher = App.SettingsProcessLauncher;
+        string origShowEvent = App.SettingsShowEventName;
         string suffix = Guid.NewGuid().ToString("N");
         App.SettingsShowEventName = @"Local\LocalTelemetry_Settings_ShowEvent_Test_" + suffix;
 
         try
         {
             App.SettingsProcessLauncher = psi => capturedPsi = psi;
-            var launchMethod = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo launchMethod = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.NonPublic | BindingFlags.Instance)!;
             launchMethod.Invoke(app, null);
 
             capturedPsi.Should().NotBeNull();
@@ -1877,22 +1894,22 @@ public class AppTests
     [WpfFact]
     public void App_LaunchSettingsProcess_WhenSettingsAlreadyRunning_SignalsShowEvent()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         bool launcherCalled = false;
-        var origLauncher = App.SettingsProcessLauncher;
-        var origShowEvent = App.SettingsShowEventName;
-        var origMutex = App.SettingsMutexName;
+        Action<ProcessStartInfo>? origLauncher = App.SettingsProcessLauncher;
+        string origShowEvent = App.SettingsShowEventName;
+        string origMutex = App.SettingsMutexName;
         string suffix = Guid.NewGuid().ToString("N");
         App.SettingsShowEventName = @"Local\LocalTelemetry_Settings_ShowEvent_Test_" + suffix;
         App.SettingsMutexName = @"Local\LocalTelemetry_Settings_Mutex_Test_" + suffix;
 
-        using var mutex = new Mutex(true, App.SettingsMutexName);
-        using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, App.SettingsShowEventName);
+        using Mutex mutex = new(true, App.SettingsMutexName);
+        using EventWaitHandle showEvent = new(false, EventResetMode.AutoReset, App.SettingsShowEventName);
 
         try
         {
             App.SettingsProcessLauncher = _ => launcherCalled = true;
-            var launchMethod = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            MethodInfo launchMethod = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.NonPublic | BindingFlags.Instance)!;
             launchMethod.Invoke(app, null);
 
             launcherCalled.Should().BeFalse();
@@ -1918,15 +1935,15 @@ public class AppTests
         App.SettingsMutexName = @"Local\LocalTelemetry_Settings_SingleInstance_Test_" + suffix;
         App.SettingsShowEventName = @"Local\LocalTelemetry_Settings_ShowEvent_Test_" + suffix;
 
-        using var mutex = new Mutex(true, App.SettingsMutexName, out bool createdNew);
+        using Mutex mutex = new(true, App.SettingsMutexName, out bool createdNew);
         createdNew.Should().BeTrue();
-        using var showWait = new EventWaitHandle(false, EventResetMode.AutoReset, App.SettingsShowEventName);
+        using EventWaitHandle showWait = new(false, EventResetMode.AutoReset, App.SettingsShowEventName);
 
         try
         {
             App.EnforceSingleInstance = true;
-            var app = GetOrCreateApp();
-            var startSettings = typeof(App).GetMethod("StartSettingsMode", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            App app = GetOrCreateApp();
+            MethodInfo startSettings = typeof(App).GetMethod("StartSettingsMode", BindingFlags.NonPublic | BindingFlags.Instance)!;
             startSettings.Invoke(app, [SettingsElevatedArgs]);
 
             exitCode.Should().Be(0);
@@ -1943,7 +1960,7 @@ public class AppTests
     [Fact]
     public void AppSettings_CopyFrom_CopiesAllProperties()
     {
-        var source = new AppSettings
+        AppSettings source = new()
         {
             RunAtStartup = true,
             StartMinimized = true,
@@ -1957,7 +1974,7 @@ public class AppTests
         source.Overlay.Visible = false;
         source.Alerts.Enabled = false;
 
-        var target = new AppSettings();
+        AppSettings target = new();
         target.CopyFrom(source);
 
         target.RunAtStartup.Should().BeTrue();
@@ -1975,7 +1992,7 @@ public class AppTests
     [WpfFact]
     public void App_HandleTaskbarSpaceConstraintChanged_TogglesWarningState()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // Reset state
         app.HandleTaskbarSpaceConstraintChanged(false, 300);
@@ -2001,9 +2018,9 @@ public class AppTests
     [WpfFact]
     public void App_EnsureNotifierLaunched_ForceLaunchesEvenWhenAlertsDisabled()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         bool launcherCalled = false;
-        var origLauncher = App.NotifierLauncherAction;
+        Action<string>? origLauncher = App.NotifierLauncherAction;
         try
         {
             App.NotifierLauncherAction = _ => launcherCalled = true;
@@ -2023,26 +2040,26 @@ public class AppTests
     [WpfFact]
     public void App_SettingsWaitHandles_And_ExitSettingsProcess_Coverage()
     {
-        var app = GetOrCreateApp();
-        var origEnforce = App.EnforceSingleInstance;
+        App app = GetOrCreateApp();
+        bool origEnforce = App.EnforceSingleInstance;
         try
         {
             App.EnforceSingleInstance = true;
-            var regWait = typeof(App).GetMethod("RegisterSettingsWaitHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo regWait = typeof(App).GetMethod("RegisterSettingsWaitHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
             regWait.Invoke(app, null);
 
-            var regSingle = typeof(App).GetMethod("RegisterSingleInstanceWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo regSingle = typeof(App).GetMethod("RegisterSingleInstanceWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
             regSingle.Invoke(app, null);
 
             // ActivateSettingsShellWindow when _settingsShell is null (no-op)
-            var activate = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo activate = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
             activate.Invoke(app, null);
 
             // ExitSettingsProcess cleans up handles cleanly
-            var exitSettings = typeof(App).GetMethod("ExitSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var exitArgsCtor = typeof(System.Windows.ExitEventArgs).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(int)], null);
-            var exitArgs = (System.Windows.ExitEventArgs)exitArgsCtor!.Invoke([0]);
-            var act = () => exitSettings.Invoke(app, [exitArgs]);
+            MethodInfo exitSettings = typeof(App).GetMethod("ExitSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            ConstructorInfo? exitArgsCtor = typeof(System.Windows.ExitEventArgs).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(int)], null);
+            ExitEventArgs exitArgs = (System.Windows.ExitEventArgs)exitArgsCtor!.Invoke([0]);
+            Func<object?> act = () => exitSettings.Invoke(app, [exitArgs]);
             act.Should().NotThrow();
         }
         finally
@@ -2054,11 +2071,11 @@ public class AppTests
     [WpfFact]
     public void App_PowerSuspension_And_SessionLock_StateCoverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
-        var onSuspended = typeof(App).GetMethod("HandlePowerSuspended", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var onResumed = typeof(App).GetMethod("HandlePowerResumed", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var onLock = typeof(App).GetMethod("HandleSessionLockStateChanged", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo onSuspended = typeof(App).GetMethod("HandlePowerSuspended", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo onResumed = typeof(App).GetMethod("HandlePowerResumed", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo onLock = typeof(App).GetMethod("HandleSessionLockStateChanged", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
         // Suspend -> resume while unlocked
         onSuspended.Invoke(app, null);
@@ -2088,42 +2105,42 @@ public class AppTests
     [WpfFact]
     public void App_SignalTrafficUpdated_And_CloseExternalSettingsProcess_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
         string testTrafficEvent = @"Local\Test_TrafficUpdated_" + Guid.NewGuid().ToString("N");
         string testCloseEvent = @"Local\Test_SettingsClose_" + Guid.NewGuid().ToString("N");
 
-        var origTrafficName = App.SettingsTrafficUpdatedEventName;
-        var origCloseName = App.SettingsCloseEventName;
+        string origTrafficName = App.SettingsTrafficUpdatedEventName;
+        string origCloseName = App.SettingsCloseEventName;
 
         try
         {
             App.SettingsTrafficUpdatedEventName = testTrafficEvent;
             App.SettingsCloseEventName = testCloseEvent;
 
-            var signalTraffic = typeof(App).GetMethod("SignalTrafficUpdated", BindingFlags.Static | BindingFlags.NonPublic)!;
-            var closeExternal = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo signalTraffic = typeof(App).GetMethod("SignalTrafficUpdated", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo closeExternal = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
             // 1. When events do not exist (TryOpenExisting returns false)
-            var actTrafficMissing = () => signalTraffic.Invoke(null, null);
+            Func<object?> actTrafficMissing = () => signalTraffic.Invoke(null, null);
             actTrafficMissing.Should().NotThrow();
 
-            var actCloseMissing = () => closeExternal.Invoke(app, null);
+            Func<object?> actCloseMissing = () => closeExternal.Invoke(app, null);
             actCloseMissing.Should().NotThrow();
 
             // 2. When events exist (signal sets them)
-            using (var trafficWaitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testTrafficEvent))
+            using (EventWaitHandle trafficWaitHandle = new(false, EventResetMode.AutoReset, testTrafficEvent))
             {
                 signalTraffic.Invoke(null, null);
                 trafficWaitHandle.WaitOne(500).Should().BeTrue();
             }
 
-            using (var closeWaitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testCloseEvent))
+            using (EventWaitHandle closeWaitHandle = new(false, EventResetMode.AutoReset, testCloseEvent))
             {
                 closeExternal.Invoke(app, null);
                 closeWaitHandle.WaitOne(500).Should().BeTrue();
             }
 
-            var cleanUpHandles = typeof(App).GetMethod("CleanUpIpcAndInstanceHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo cleanUpHandles = typeof(App).GetMethod("CleanUpIpcAndInstanceHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
             cleanUpHandles.Invoke(app, null);
         }
         finally
@@ -2136,9 +2153,9 @@ public class AppTests
     [WpfFact]
     public void App_SetupSettingsProcessMainWindow_And_ActivateSettingsShell_Coverage()
     {
-        var app = GetOrCreateApp();
-        var origSuppress = App.SuppressSettingsWindowForTesting;
-        var origReloadEvent = App.SettingsReloadEventName;
+        App app = GetOrCreateApp();
+        bool origSuppress = App.SuppressSettingsWindowForTesting;
+        string origReloadEvent = App.SettingsReloadEventName;
         string testReloadName = @"Local\Test_SettingsReload_" + Guid.NewGuid().ToString("N");
 
         try
@@ -2146,22 +2163,22 @@ public class AppTests
             App.SuppressSettingsWindowForTesting = true;
             App.SettingsReloadEventName = testReloadName;
 
-            var setupSettings = typeof(App).GetMethod("SetupSettingsProcessMainWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo setupSettings = typeof(App).GetMethod("SetupSettingsProcessMainWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
             setupSettings.Invoke(app, null);
 
-            var shell = (SettingsShell?)typeof(App).GetField("_settingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app);
+            SettingsShell? shell = (SettingsShell?)typeof(App).GetField("_settingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app);
             shell.Should().NotBeNull();
 
             // Test ActivateSettingsShellWindow when minimized
             shell.WindowState = WindowState.Minimized;
-            var activate = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo activate = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
             activate.Invoke(app, null);
             shell.WindowState.Should().Be(WindowState.Normal);
 
             // Test settings applied handler attached by SetupSettingsProcessMainWindow
-            using (var reloadWaitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testReloadName))
+            using (EventWaitHandle reloadWaitHandle = new(false, EventResetMode.AutoReset, testReloadName))
             {
-                var appliedField = typeof(SettingsShell).GetField("SettingsApplied", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                FieldInfo? appliedField = typeof(SettingsShell).GetField("SettingsApplied", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 if (appliedField?.GetValue(shell) is Action appliedHandler)
                 {
                     appliedHandler.Invoke();
@@ -2170,8 +2187,8 @@ public class AppTests
             }
 
             // Static helper kill orphaned notifiers call
-            var killOrphans = typeof(App).GetMethod("KillOrphanedNotifierProcesses", BindingFlags.Static | BindingFlags.NonPublic)!;
-            var actKill = () => killOrphans.Invoke(null, null);
+            MethodInfo killOrphans = typeof(App).GetMethod("KillOrphanedNotifierProcesses", BindingFlags.Static | BindingFlags.NonPublic)!;
+            Func<object?> actKill = () => killOrphans.Invoke(null, null);
             actKill.Should().NotThrow();
         }
         finally
@@ -2184,19 +2201,19 @@ public class AppTests
     [WpfFact]
     public void App_SignalRunningInstances_And_QuitApp_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. SignalRunningMainInstance with and without event
-        var sigMain = typeof(App).GetMethod("SignalRunningMainInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var actSigMain = () => sigMain.Invoke(null, null);
+        MethodInfo sigMain = typeof(App).GetMethod("SignalRunningMainInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Func<object?> actSigMain = () => sigMain.Invoke(null, null);
         actSigMain.Should().NotThrow();
 
         string testMainEvent = @"Local\Test_MainInst_" + Guid.NewGuid().ToString("N");
-        var origMainName = App.SingleInstanceEventName;
+        string origMainName = App.SingleInstanceEventName;
         try
         {
             App.SingleInstanceEventName = testMainEvent;
-            using var waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testMainEvent);
+            using EventWaitHandle waitHandle = new(false, EventResetMode.AutoReset, testMainEvent);
             sigMain.Invoke(null, null);
             waitHandle.WaitOne(500).Should().BeTrue();
         }
@@ -2206,16 +2223,16 @@ public class AppTests
         }
 
         // 2. SignalRunningSettingsInstance with and without event
-        var sigSettings = typeof(App).GetMethod("SignalRunningSettingsInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var actSigSettings = () => sigSettings.Invoke(null, null);
+        MethodInfo sigSettings = typeof(App).GetMethod("SignalRunningSettingsInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Func<object?> actSigSettings = () => sigSettings.Invoke(null, null);
         actSigSettings.Should().NotThrow();
 
         string testSettingsEvent = @"Local\Test_SettingsInst_" + Guid.NewGuid().ToString("N");
-        var origSettingsName = App.SettingsShowEventName;
+        string origSettingsName = App.SettingsShowEventName;
         try
         {
             App.SettingsShowEventName = testSettingsEvent;
-            using var waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset, testSettingsEvent);
+            using EventWaitHandle waitHandle = new(false, EventResetMode.AutoReset, testSettingsEvent);
             sigSettings.Invoke(null, null);
             waitHandle.WaitOne(500).Should().BeTrue();
         }
@@ -2225,16 +2242,16 @@ public class AppTests
         }
 
         // 3. TryActivateExistingSettingsShell when null and when set
-        var tryActivate = typeof(App).GetMethod("TryActivateExistingSettingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo tryActivate = typeof(App).GetMethod("TryActivateExistingSettingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
         ((bool)tryActivate.Invoke(app, null)!).Should().BeFalse();
 
         // 4. QuitApp with QuitAppAction override
         bool quitFired = false;
-        var origQuit = App.QuitAppAction;
+        Action? origQuit = App.QuitAppAction;
         try
         {
             App.QuitAppAction = () => quitFired = true;
-            var quitMethod = typeof(App).GetMethod("QuitApp", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo quitMethod = typeof(App).GetMethod("QuitApp", BindingFlags.Instance | BindingFlags.NonPublic)!;
             quitMethod.Invoke(app, null);
             quitFired.Should().BeTrue();
         }
@@ -2247,22 +2264,22 @@ public class AppTests
     [WpfFact]
     public void App_CleanUpIpcAndInstanceHandles_FullCoverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
-        using var evReload = new EventWaitHandle(false, EventResetMode.AutoReset);
-        using var evShow = new EventWaitHandle(false, EventResetMode.AutoReset);
-        using var evClose = new EventWaitHandle(false, EventResetMode.AutoReset);
-        using var evTraffic = new EventWaitHandle(false, EventResetMode.AutoReset);
-        using var evSingle = new EventWaitHandle(false, EventResetMode.AutoReset);
+        using EventWaitHandle evReload = new(false, EventResetMode.AutoReset);
+        using EventWaitHandle evShow = new(false, EventResetMode.AutoReset);
+        using EventWaitHandle evClose = new(false, EventResetMode.AutoReset);
+        using EventWaitHandle evTraffic = new(false, EventResetMode.AutoReset);
+        using EventWaitHandle evSingle = new(false, EventResetMode.AutoReset);
 
-        var whReload = ThreadPool.RegisterWaitForSingleObject(evReload, (_, _) => { }, null, -1, true);
-        var whShow = ThreadPool.RegisterWaitForSingleObject(evShow, (_, _) => { }, null, -1, true);
-        var whClose = ThreadPool.RegisterWaitForSingleObject(evClose, (_, _) => { }, null, -1, true);
-        var whTraffic = ThreadPool.RegisterWaitForSingleObject(evTraffic, (_, _) => { }, null, -1, true);
-        var whSingle = ThreadPool.RegisterWaitForSingleObject(evSingle, (_, _) => { }, null, -1, true);
+        RegisteredWaitHandle whReload = ThreadPool.RegisterWaitForSingleObject(evReload, (_, _) => { }, null, -1, true);
+        RegisteredWaitHandle whShow = ThreadPool.RegisterWaitForSingleObject(evShow, (_, _) => { }, null, -1, true);
+        RegisteredWaitHandle whClose = ThreadPool.RegisterWaitForSingleObject(evClose, (_, _) => { }, null, -1, true);
+        RegisteredWaitHandle whTraffic = ThreadPool.RegisterWaitForSingleObject(evTraffic, (_, _) => { }, null, -1, true);
+        RegisteredWaitHandle whSingle = ThreadPool.RegisterWaitForSingleObject(evSingle, (_, _) => { }, null, -1, true);
 
-        var mutexSettings = new Mutex(false);
-        var mutexSingle = new Mutex(false);
+        Mutex mutexSettings = new(false);
+        Mutex mutexSingle = new(false);
 
         typeof(App).GetField("_settingsReloadEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evReload);
         typeof(App).GetField("_settingsReloadWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whReload);
@@ -2277,7 +2294,7 @@ public class AppTests
         typeof(App).GetField("_settingsMutex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, mutexSettings);
         typeof(App).GetField("_singleInstanceMutex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, mutexSingle);
 
-        var cleanup = typeof(App).GetMethod("CleanUpIpcAndInstanceHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo cleanup = typeof(App).GetMethod("CleanUpIpcAndInstanceHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
         cleanup.Invoke(app, null);
 
         typeof(App).GetField("_settingsReloadEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(app).Should().BeNull();
@@ -2288,14 +2305,14 @@ public class AppTests
     [WpfFact]
     public void App_LaunchSettingsProcess_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         string testMutex = @"Local\Test_SettingsMut_" + Guid.NewGuid().ToString("N");
         string testShow = @"Local\Test_SettingsShow_" + Guid.NewGuid().ToString("N");
 
-        var origMutexName = App.SettingsMutexName;
-        var origShowName = App.SettingsShowEventName;
-        var origLauncher = App.SettingsProcessLauncher;
+        string origMutexName = App.SettingsMutexName;
+        string origShowName = App.SettingsShowEventName;
+        Action<ProcessStartInfo>? origLauncher = App.SettingsProcessLauncher;
 
         try
         {
@@ -2303,10 +2320,10 @@ public class AppTests
             App.SettingsShowEventName = testShow;
 
             // 1. Mutex and event exist -> signals event
-            using var mutex = new Mutex(false, testMutex);
-            using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, testShow);
+            using Mutex mutex = new(false, testMutex);
+            using EventWaitHandle showEvent = new(false, EventResetMode.AutoReset, testShow);
 
-            var launch = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo launch = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
             launch.Invoke(app, null);
             showEvent.WaitOne(500).Should().BeTrue();
 
@@ -2330,9 +2347,9 @@ public class AppTests
     [WpfFact]
     public void App_EnsureNotifierStopped_WithProcess_Coverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
-        using var dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!;
+        using Process dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!;
         dummyProc.WaitForExit(2000);
 
         typeof(App).GetField("_notifierProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, dummyProc);
@@ -2345,32 +2362,32 @@ public class AppTests
     [WpfFact]
     public void App_SettingsProcessAndLifecycle_FullCoverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. CloseExternalSettingsProcess with exited and running processes
-        using (var exitedProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!)
+        using (Process exitedProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!)
         {
             exitedProc.WaitForExit(2000);
             typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, exitedProc);
-            var closeMethod = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo closeMethod = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
             closeMethod.Invoke(app, null);
         }
 
-        using (var runningProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 > nul") { CreateNoWindow = true, UseShellExecute = false })!)
+        using (Process runningProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 > nul") { CreateNoWindow = true, UseShellExecute = false })!)
         {
             typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, runningProc);
-            var closeMethod = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo closeMethod = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
             closeMethod.Invoke(app, null);
         }
 
         // 2. LaunchSettingsProcess with ProcessStarter
-        var origLauncher = App.SettingsProcessLauncher;
-        var origStarter = App.ProcessStarter;
+        Action<ProcessStartInfo>? origLauncher = App.SettingsProcessLauncher;
+        Func<ProcessStartInfo, Process?>? origStarter = App.ProcessStarter;
         try
         {
             App.SettingsProcessLauncher = null;
             App.ProcessStarter = _ => null;
-            var launchMethod = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo launchMethod = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
             launchMethod.Invoke(app, null);
         }
         finally
@@ -2380,19 +2397,19 @@ public class AppTests
         }
 
         // 3. TryActivateExistingSettingsShell & WireSettingsShellLifecycle
-        var origSuppress = App.SuppressSettingsWindowForTesting;
+        bool origSuppress = App.SuppressSettingsWindowForTesting;
         try
         {
             App.SuppressSettingsWindowForTesting = false;
-            var shell = new SettingsShell(new AppSettings());
+            SettingsShell shell = new(new AppSettings());
             new System.Windows.Interop.WindowInteropHelper(shell).EnsureHandle();
             typeof(App).GetField("_settingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, shell);
 
             shell.WindowState = WindowState.Minimized;
-            var tryActivate = typeof(App).GetMethod("TryActivateExistingSettingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo tryActivate = typeof(App).GetMethod("TryActivateExistingSettingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
             ((bool)tryActivate.Invoke(app, null)!).Should().BeTrue();
 
-            var wireLifecycle = typeof(App).GetMethod("WireSettingsShellLifecycle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo wireLifecycle = typeof(App).GetMethod("WireSettingsShellLifecycle", BindingFlags.Instance | BindingFlags.NonPublic)!;
             Action<bool, int> dummySlotHandler = (_, _) => { };
             wireLifecycle.Invoke(app, [dummySlotHandler]);
 
@@ -2404,13 +2421,13 @@ public class AppTests
         }
 
         // 4. ExitSettingsProcess with active handles
-        using var evShow = new EventWaitHandle(false, EventResetMode.AutoReset);
-        using var evClose = new EventWaitHandle(false, EventResetMode.AutoReset);
-        using var evTraffic = new EventWaitHandle(false, EventResetMode.AutoReset);
-        var whShow = ThreadPool.RegisterWaitForSingleObject(evShow, (_, _) => { }, null, -1, true);
-        var whClose = ThreadPool.RegisterWaitForSingleObject(evClose, (_, _) => { }, null, -1, true);
-        var whTraffic = ThreadPool.RegisterWaitForSingleObject(evTraffic, (_, _) => { }, null, -1, true);
-        var mutexSettings = new Mutex(false);
+        using EventWaitHandle evShow = new(false, EventResetMode.AutoReset);
+        using EventWaitHandle evClose = new(false, EventResetMode.AutoReset);
+        using EventWaitHandle evTraffic = new(false, EventResetMode.AutoReset);
+        RegisteredWaitHandle whShow = ThreadPool.RegisterWaitForSingleObject(evShow, (_, _) => { }, null, -1, true);
+        RegisteredWaitHandle whClose = ThreadPool.RegisterWaitForSingleObject(evClose, (_, _) => { }, null, -1, true);
+        RegisteredWaitHandle whTraffic = ThreadPool.RegisterWaitForSingleObject(evTraffic, (_, _) => { }, null, -1, true);
+        Mutex mutexSettings = new(false);
 
         typeof(App).GetField("_settingsShowEvent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, evShow);
         typeof(App).GetField("_settingsShowWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whShow);
@@ -2420,25 +2437,25 @@ public class AppTests
         typeof(App).GetField("_settingsTrafficUpdatedWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, whTraffic);
         typeof(App).GetField("_settingsMutex", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, mutexSettings);
 
-        var exitSettings = typeof(App).GetMethod("ExitSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var exitArgsCtor = typeof(System.Windows.ExitEventArgs).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(int)], null);
-        var exitArgs = (System.Windows.ExitEventArgs)exitArgsCtor!.Invoke([0]);
-        var actExit = () => exitSettings.Invoke(app, [exitArgs]);
+        MethodInfo exitSettings = typeof(App).GetMethod("ExitSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ConstructorInfo? exitArgsCtor = typeof(System.Windows.ExitEventArgs).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null, [typeof(int)], null);
+        ExitEventArgs exitArgs = (System.Windows.ExitEventArgs)exitArgsCtor!.Invoke([0]);
+        Func<object?> actExit = () => exitSettings.Invoke(app, [exitArgs]);
         actExit.Should().NotThrow();
     }
 
     [WpfFact]
     public void App_CrossProcessSignaling_And_WaitHandles_ErrorCoverage()
     {
-        var app = GetOrCreateApp();
+        App app = GetOrCreateApp();
 
         // 1. SignalRunningMainInstance with invalid event name
-        var origMainName = App.SingleInstanceEventName;
+        string origMainName = App.SingleInstanceEventName;
         try
         {
             App.SingleInstanceEventName = new string('X', 300);
-            var sigMain = typeof(App).GetMethod("SignalRunningMainInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
-            var act = () => sigMain.Invoke(null, null);
+            MethodInfo sigMain = typeof(App).GetMethod("SignalRunningMainInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
+            Func<object?> act = () => sigMain.Invoke(null, null);
             act.Should().NotThrow();
         }
         finally
@@ -2447,12 +2464,12 @@ public class AppTests
         }
 
         // 2. SignalRunningSettingsInstance with invalid event name
-        var origSettingsName = App.SettingsShowEventName;
+        string origSettingsName = App.SettingsShowEventName;
         try
         {
             App.SettingsShowEventName = new string('X', 300);
-            var sigSettings = typeof(App).GetMethod("SignalRunningSettingsInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
-            var act = () => sigSettings.Invoke(null, null);
+            MethodInfo sigSettings = typeof(App).GetMethod("SignalRunningSettingsInstance", BindingFlags.Static | BindingFlags.NonPublic)!;
+            Func<object?> act = () => sigSettings.Invoke(null, null);
             act.Should().NotThrow();
         }
         finally
@@ -2461,16 +2478,16 @@ public class AppTests
         }
 
         // 3. RegisterSettingsWaitHandles catch blocks
-        var origShow = App.SettingsShowEventName;
-        var origClose = App.SettingsCloseEventName;
-        var origTraffic = App.SettingsTrafficUpdatedEventName;
+        string origShow = App.SettingsShowEventName;
+        string origClose = App.SettingsCloseEventName;
+        string origTraffic = App.SettingsTrafficUpdatedEventName;
         try
         {
             App.SettingsShowEventName = new string('X', 300);
             App.SettingsCloseEventName = new string('X', 300);
             App.SettingsTrafficUpdatedEventName = new string('X', 300);
-            var regHandles = typeof(App).GetMethod("RegisterSettingsWaitHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var act = () => regHandles.Invoke(app, null);
+            MethodInfo regHandles = typeof(App).GetMethod("RegisterSettingsWaitHandles", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Func<object?> act = () => regHandles.Invoke(app, null);
             act.Should().NotThrow();
         }
         finally
@@ -2481,12 +2498,12 @@ public class AppTests
         }
 
         // 4. RegisterSettingsReloadListener catch block
-        var origReload = App.SettingsReloadEventName;
+        string origReload = App.SettingsReloadEventName;
         try
         {
             App.SettingsReloadEventName = new string('X', 300);
-            var regReload = typeof(App).GetMethod("RegisterSettingsReloadListener", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var act = () => regReload.Invoke(app, null);
+            MethodInfo regReload = typeof(App).GetMethod("RegisterSettingsReloadListener", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Func<object?> act = () => regReload.Invoke(app, null);
             act.Should().NotThrow();
         }
         finally
@@ -2495,12 +2512,12 @@ public class AppTests
         }
 
         // 5. RegisterSingleInstanceWaitHandle catch block
-        var origSingle = App.SingleInstanceEventName;
+        string origSingle = App.SingleInstanceEventName;
         try
         {
             App.SingleInstanceEventName = new string('X', 300);
-            var regSingle = typeof(App).GetMethod("RegisterSingleInstanceWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var act = () => regSingle.Invoke(app, null);
+            MethodInfo regSingle = typeof(App).GetMethod("RegisterSingleInstanceWaitHandle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Func<object?> act = () => regSingle.Invoke(app, null);
             act.Should().NotThrow();
         }
         finally
@@ -2510,12 +2527,12 @@ public class AppTests
 
         // 6. QuitApp with existing settings close event
         string testCloseName = @"Local\Test_CloseEvent_" + Guid.NewGuid().ToString("N");
-        var origCloseEv = App.SettingsCloseEventName;
+        string origCloseEv = App.SettingsCloseEventName;
         try
         {
             App.SettingsCloseEventName = testCloseName;
-            using var closeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, testCloseName);
-            var quitMethod = typeof(App).GetMethod("QuitApp", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            using EventWaitHandle closeEvent = new(false, EventResetMode.AutoReset, testCloseName);
+            MethodInfo quitMethod = typeof(App).GetMethod("QuitApp", BindingFlags.Instance | BindingFlags.NonPublic)!;
             quitMethod.Invoke(app, null);
             closeEvent.WaitOne(500).Should().BeTrue();
         }
@@ -2528,25 +2545,25 @@ public class AppTests
     [WpfFact]
     public async Task App_OpenSettings_ThreadAndException_Coverage()
     {
-        var app = GetOrCreateApp();
-        var origSuppress = App.SuppressSettingsWindowForTesting;
-        var origLauncher = App.SettingsProcessLauncher;
+        App app = GetOrCreateApp();
+        bool origSuppress = App.SuppressSettingsWindowForTesting;
+        Action<ProcessStartInfo>? origLauncher = App.SettingsProcessLauncher;
         try
         {
             App.SuppressSettingsWindowForTesting = false;
             App.SettingsProcessLauncher = _ => { };
 
             // 1. OpenSettings from background thread (Dispatcher.CheckAccess() == false)
-            var openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo openSettings = typeof(App).GetMethod("OpenSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
             await Task.Run(() => openSettings.Invoke(app, null));
 
             // 2. RunInProcessSettings catch block
-            var origFactory = App.SettingsShellFactory;
+            Func<AppSettings, NetUsageLogger, SettingsShell>? origFactory = App.SettingsShellFactory;
             try
             {
                 App.SettingsShellFactory = (_, _) => throw new InvalidOperationException("Simulated shell open failure");
-                var runInProc = typeof(App).GetMethod("RunInProcessSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var act = () => runInProc.Invoke(app, null);
+                MethodInfo runInProc = typeof(App).GetMethod("RunInProcessSettings", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                Func<object?> act = () => runInProc.Invoke(app, null);
                 act.Should().NotThrow();
             }
             finally
@@ -2555,25 +2572,25 @@ public class AppTests
             }
 
             // 3. ActivateSettingsShellWindow with valid HWND
-            var shell = new SettingsShell(new AppSettings());
+            SettingsShell shell = new(new AppSettings());
             new System.Windows.Interop.WindowInteropHelper(shell).EnsureHandle();
             typeof(App).GetField("_settingsShell", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, shell);
-            var actWindow = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var actActWindow = () => actWindow.Invoke(app, null);
+            MethodInfo actWindow = typeof(App).GetMethod("ActivateSettingsShellWindow", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Func<object?> actActWindow = () => actWindow.Invoke(app, null);
             actActWindow.Should().NotThrow();
             shell.Close();
 
             // 4. LaunchSettingsProcess with exited _settingsProcess
-            var psi = new ProcessStartInfo("cmd.exe", "/c exit 0")
+            ProcessStartInfo psi = new("cmd.exe", "/c exit 0")
             {
                 CreateNoWindow = true,
                 UseShellExecute = false,
             };
-            var proc = Process.Start(psi)!;
+            Process proc = Process.Start(psi)!;
             await proc.WaitForExitAsync();
             typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, proc);
 
-            var launchSettings = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            MethodInfo launchSettings = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
             launchSettings.Invoke(app, null);
         }
         finally

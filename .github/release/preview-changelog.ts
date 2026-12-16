@@ -7,7 +7,7 @@
  *
  * Usage:
  *   bun preview-changelog.ts
- *   bun preview-changelog.ts --from v1.3.0-beta.2 --to v1.3.0-beta.3
+ *   bun preview-changelog.ts --from v1.2.0 --to v1.3.0
  *   bun preview-changelog.ts --format github
  *   bun preview-changelog.ts --format changelog
  */

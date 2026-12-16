@@ -41,7 +41,7 @@ LocalTelemetry/
 │   │   └── Settings/wwwroot/          # Vitest unit tests for Svelte components
 │   └── LocalTelemetry.Notifier.Tests/ # Unit tests for notifier IPC contracts
 ├── setup.iss                    # Inno Setup 7 installer compilation script
-└── LocalTelemetry.sln           # Visual Studio solution file
+└── LocalTelemetry.slnx          # Visual Studio XML solution file
 ```
 
 ---

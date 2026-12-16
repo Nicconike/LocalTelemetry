@@ -104,17 +104,17 @@ public class SystemInfoTests
     public void SystemInfo_BatteryHealthAndCycles_Calculation_ReturnsExpectedMetrics()
     {
         SystemInfo.ResetCaches();
-        var origHasBattery = SystemInfo.HasBatteryOverride;
-        var origRootInt = SystemInfo.QueryRootWmiIntOverride;
+        bool? origHasBattery = SystemInfo.HasBatteryOverride;
+        Func<string, string, int>? origRootInt = SystemInfo.QueryRootWmiIntOverride;
         try
         {
             SystemInfo.HasBatteryOverride = true;
-            SystemInfo.QueryRootWmiIntOverride = (cls, prop) =>
+            SystemInfo.QueryRootWmiIntOverride = (cls, prop) => (cls, prop) switch
             {
-                if (cls == "BatteryStaticData" && prop == "DesignedCapacity") return 50000;
-                if (cls == "BatteryFullChargedCapacity" && prop == "FullChargedCapacity") return 45000;
-                if (cls == "BatteryCycleCount" && prop == "CycleCount") return 120;
-                return 0;
+                ("BatteryStaticData", "DesignedCapacity") => 50000,
+                ("BatteryFullChargedCapacity", "FullChargedCapacity") => 45000,
+                ("BatteryCycleCount", "CycleCount") => 120,
+                _ => 0,
             };
 
             SystemInfo.GetBatteryCycleCount().Should().Be(120);
@@ -134,7 +134,7 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_IsSocketName_ValidatesSocketsCorrectly()
     {
-        var method = typeof(SystemInfo).GetMethod("IsSocketName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SystemInfo).GetMethod("IsSocketName", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         method.Invoke(null, ["LGA 1700"]).Should().Be(true);
@@ -150,7 +150,7 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_SmbiosSocketName_MapsCodesCorrectly()
     {
-        var method = typeof(SystemInfo).GetMethod("SmbiosSocketName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SystemInfo).GetMethod("SmbiosSocketName", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         method.Invoke(null, [25]).Should().Be("Socket LGA 1366");
@@ -165,14 +165,14 @@ public class SystemInfoTests
 
     private static T GetDelegate<T>(string methodName) where T : Delegate
     {
-        var method = typeof(SystemInfo).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SystemInfo).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
         return method.CreateDelegate<T>();
     }
 
     private static object? Invoke(string methodName, params object?[]? args)
     {
-        var method = typeof(SystemInfo).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SystemInfo).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
         return method.Invoke(null, args);
     }
@@ -205,7 +205,7 @@ public class SystemInfoTests
     [InlineData("INTEL(R) ATOM(TM) X5-Z8350", "")]
     public void SystemInfo_DeriveIntelSocket_ReturnsExpected(string name, string expected)
     {
-        var del = GetDelegate<SpanStringFunc>("DeriveIntelSocket");
+        SpanStringFunc del = GetDelegate<SpanStringFunc>("DeriveIntelSocket");
         del(name.AsSpan()).Should().Be(expected);
     }
 
@@ -236,7 +236,7 @@ public class SystemInfoTests
     [InlineData("INTEL XEON GOLD 6248", "")]
     public void SystemInfo_DeriveAmdSocket_ReturnsExpected(string name, string expected)
     {
-        var del = GetDelegate<SpanStringFunc>("DeriveAmdSocket");
+        SpanStringFunc del = GetDelegate<SpanStringFunc>("DeriveAmdSocket");
         del(name.AsSpan()).Should().Be(expected);
     }
 
@@ -259,7 +259,7 @@ public class SystemInfoTests
     [InlineData("0000", "", "")]
     public void SystemInfo_IntelSocketByGen_ReturnsExpected(string num, string suffix, string expected)
     {
-        var del = GetDelegate<SpanSpanStringFunc>("IntelSocketByGen");
+        SpanSpanStringFunc del = GetDelegate<SpanSpanStringFunc>("IntelSocketByGen");
         del(num.AsSpan(), suffix.AsSpan()).Should().Be(expected);
     }
 
@@ -271,7 +271,7 @@ public class SystemInfoTests
     [InlineData("PLATINUM 8468", "Socket LGA 4189")]
     public void SystemInfo_IntelXeonSocket_ReturnsExpected(string name, string expected)
     {
-        var del = GetDelegate<SpanStringFunc>("IntelXeonSocket");
+        SpanStringFunc del = GetDelegate<SpanStringFunc>("IntelXeonSocket");
         del(name.AsSpan()).Should().Be(expected);
     }
 
@@ -292,7 +292,7 @@ public class SystemInfoTests
     [InlineData("1000", "G", "Socket AM4")]
     public void SystemInfo_AmdSocketByArch_ReturnsExpected(string num, string suffix, string expected)
     {
-        var del = GetDelegate<SpanSpanStringFunc>("AmdSocketByArch");
+        SpanSpanStringFunc del = GetDelegate<SpanSpanStringFunc>("AmdSocketByArch");
         del(num.AsSpan(), suffix.AsSpan()).Should().Be(expected);
     }
 
@@ -475,7 +475,7 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_AppendCpuid_WritesLittleEndian()
     {
-        var del = GetDelegate<CpuidAppender>("AppendCpuid");
+        CpuidAppender del = GetDelegate<CpuidAppender>("AppendCpuid");
         Span<byte> buf = stackalloc byte[8];
         int pos = 0;
 
@@ -570,7 +570,7 @@ public class SystemInfoTests
     [InlineData(null, false)]
     public void SystemInfo_IsValidBatteryString_FiltersVirtualAndDummyFirmwareStrings(string? input, bool expected)
     {
-        var method = typeof(SystemInfo).GetMethod("IsValidBatteryString", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SystemInfo).GetMethod("IsValidBatteryString", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
         bool result = (bool)method.Invoke(null, [input])!;
         result.Should().Be(expected);
@@ -582,7 +582,7 @@ public class SystemInfoTests
         byte[] blob = BuildBlob();
         WithSmbios(blob, () =>
         {
-            var result = (byte[])Invoke("GetSmbiosRaw")!;
+            byte[] result = (byte[])Invoke("GetSmbiosRaw")!;
             result.Should().BeSameAs(blob);
         });
     }
@@ -590,8 +590,8 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_GetPsuMaxCapacity_SkipsUnknownCapacity()
     {
-        var blob = new List<byte>();
-        var data = new byte[0x10];
+        List<byte> blob = [];
+        byte[] data = new byte[0x10];
         data[0] = 39;
         data[1] = 0x10;
         data[0x0A] = 0x00;
@@ -600,7 +600,7 @@ public class SystemInfoTests
         blob.Add(0);
         blob.Add(0);
 
-        WithSmbios(blob.ToArray(), () =>
+        WithSmbios([.. blob], () =>
         {
             SystemInfo.GetPsuMaxCapacity().Should().Be("");
             SystemInfo.GetPsuName().Should().Be("");
@@ -609,10 +609,10 @@ public class SystemInfoTests
 
     private static byte[] BuildBlob()
     {
-        var blob = new List<byte>();
+        List<byte> blob = [];
         void AddStruct(byte type, int len, Action<byte[]> fill, params string[] strings)
         {
-            var data = new byte[len];
+            byte[] data = new byte[len];
             data[0] = type;
             data[1] = (byte)len;
             fill(data);
@@ -632,7 +632,7 @@ public class SystemInfoTests
         AddStruct(39, 0x10, d => { d[0x06] = 1; d[0x08] = 2; d[0x0A] = 0xE8; d[0x0B] = 0xFD; }, "Seasonic", "FOCUS GX-850");
         AddStruct(127, 4, _ => { });
         blob.Add(0);
-        return blob.ToArray();
+        return [.. blob];
     }
 
     private delegate string ReadOnlySpanFunc(ReadOnlySpan<char> s);
@@ -641,58 +641,58 @@ public class SystemInfoTests
     public void SystemInfo_InternalCpuMethods_And_BatteryFlows_Coverage()
     {
         // 1. CpuIdSocketLookup
-        var cpuIdSocketMethod = typeof(SystemInfo).GetMethod("CpuIdSocketLookup", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? cpuIdSocketMethod = typeof(SystemInfo).GetMethod("CpuIdSocketLookup", BindingFlags.NonPublic | BindingFlags.Static);
         cpuIdSocketMethod.Should().NotBeNull();
         cpuIdSocketMethod.Invoke(null, null);
 
         // 2. GetCpuBrandStringCpuid
-        var cpuidBrandMethod = typeof(SystemInfo).GetMethod("GetCpuBrandStringCpuid", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? cpuidBrandMethod = typeof(SystemInfo).GetMethod("GetCpuBrandStringCpuid", BindingFlags.NonPublic | BindingFlags.Static);
         cpuidBrandMethod.Should().NotBeNull();
         cpuidBrandMethod.Invoke(null, null);
 
         // 3. GetCpuBrandString
-        var brandMethod = typeof(SystemInfo).GetMethod("GetCpuBrandString", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? brandMethod = typeof(SystemInfo).GetMethod("GetCpuBrandString", BindingFlags.NonPublic | BindingFlags.Static);
         brandMethod.Should().NotBeNull();
         brandMethod.Invoke(null, null);
 
         // 4. DeriveSocketFromCpuName
-        var deriveSocketMethod = typeof(SystemInfo).GetMethod("DeriveSocketFromCpuName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? deriveSocketMethod = typeof(SystemInfo).GetMethod("DeriveSocketFromCpuName", BindingFlags.NonPublic | BindingFlags.Static);
         deriveSocketMethod.Should().NotBeNull();
         deriveSocketMethod.Invoke(null, null);
 
         // 5. DeriveQualcommSocket
-        var qualcommMethod = typeof(SystemInfo).GetMethod("DeriveQualcommSocket", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? qualcommMethod = typeof(SystemInfo).GetMethod("DeriveQualcommSocket", BindingFlags.NonPublic | BindingFlags.Static);
         qualcommMethod.Should().NotBeNull();
-        var qualcommDelegate = qualcommMethod.CreateDelegate<ReadOnlySpanFunc>();
+        ReadOnlySpanFunc qualcommDelegate = qualcommMethod.CreateDelegate<ReadOnlySpanFunc>();
         qualcommDelegate("Snapdragon X Elite".AsSpan()).Should().Be("Socket 2050");
         qualcommDelegate("Snapdragon 8 Gen 2".AsSpan()).Should().BeEmpty();
 
         // 6. QueryNtPowerMaxMhz
-        var ntPowerMethod = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? ntPowerMethod = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static);
         ntPowerMethod.Should().NotBeNull();
         ntPowerMethod.Invoke(null, null);
 
         // 7. QueryRegistryProcessorSpeed
-        var regSpeedMethod = typeof(SystemInfo).GetMethod("QueryRegistryProcessorSpeed", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? regSpeedMethod = typeof(SystemInfo).GetMethod("QueryRegistryProcessorSpeed", BindingFlags.NonPublic | BindingFlags.Static);
         regSpeedMethod.Should().NotBeNull();
         regSpeedMethod.Invoke(null, null);
 
         // 8. QueryRamTypeSmbios and FindSmbiosType17MemoryType
         WithSmbios(BuildBlob(), () =>
         {
-            var ramSmbiosMethod = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? ramSmbiosMethod = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static);
             ramSmbiosMethod.Should().NotBeNull();
             string ramType = (string)ramSmbiosMethod.Invoke(null, null)!;
             ramType.Should().Be("DDR4");
 
             // Battery properties with SMBIOS Type 22 present
-            var hasBatField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static);
-            var batMfrField = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static);
-            var batNameField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static);
-            var batCapField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
-            var batFccField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
-            var batCapMwhField = typeof(SystemInfo).GetField("_batteryDesignCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
-            var batFccMwhField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
+            FieldInfo? hasBatField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static);
+            FieldInfo? batMfrField = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static);
+            FieldInfo? batNameField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static);
+            FieldInfo? batCapField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
+            FieldInfo? batFccField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
+            FieldInfo? batCapMwhField = typeof(SystemInfo).GetField("_batteryDesignCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
+            FieldInfo? batFccMwhField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityMwhCache", BindingFlags.NonPublic | BindingFlags.Static);
 
             object? origHasBat = hasBatField!.GetValue(null);
             object? origMfr = batMfrField!.GetValue(null);
@@ -737,10 +737,10 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_WmiCatchBlocks_HandleInvalidQueriesGracefully()
     {
-        var qWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static);
-        var qWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static);
-        var qRootWmiStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static);
-        var qRootWmiInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? qWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? qWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? qRootWmiStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? qRootWmiInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static);
 
         qWmiFirst.Should().NotBeNull();
         qWmiFirstInt.Should().NotBeNull();
@@ -761,10 +761,10 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_DeriveSocketFromCpuName_And_BrandString_Coverage()
     {
-        var deriveSocket = typeof(SystemInfo).GetMethod("DeriveSocketFromCpuName", BindingFlags.NonPublic | BindingFlags.Static);
-        var deriveIntel = typeof(SystemInfo).GetMethod("DeriveIntelSocket", BindingFlags.NonPublic | BindingFlags.Static);
-        var deriveAmd = typeof(SystemInfo).GetMethod("DeriveAmdSocket", BindingFlags.NonPublic | BindingFlags.Static);
-        var deriveQualcomm = typeof(SystemInfo).GetMethod("DeriveQualcommSocket", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? deriveSocket = typeof(SystemInfo).GetMethod("DeriveSocketFromCpuName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? deriveIntel = typeof(SystemInfo).GetMethod("DeriveIntelSocket", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? deriveAmd = typeof(SystemInfo).GetMethod("DeriveAmdSocket", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? deriveQualcomm = typeof(SystemInfo).GetMethod("DeriveQualcommSocket", BindingFlags.NonPublic | BindingFlags.Static);
 
         deriveSocket.Should().NotBeNull();
         deriveIntel.Should().NotBeNull();
@@ -772,7 +772,7 @@ public class SystemInfoTests
         deriveQualcomm.Should().NotBeNull();
 
         // 1. SmbiosSocketName coverage
-        var smbiosSocketMethod = typeof(SystemInfo).GetMethod("SmbiosSocketName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? smbiosSocketMethod = typeof(SystemInfo).GetMethod("SmbiosSocketName", BindingFlags.NonPublic | BindingFlags.Static);
         smbiosSocketMethod.Should().NotBeNull();
         ((string)smbiosSocketMethod.Invoke(null, [64])!).Should().Be("Socket LGA 1700");
         ((string)smbiosSocketMethod.Invoke(null, [71])!).Should().Be("Socket AM5");
@@ -781,8 +781,8 @@ public class SystemInfoTests
         ((string)smbiosSocketMethod.Invoke(null, [999])!).Should().BeEmpty();
 
         // 2. IsSocketName and IsPlaceholderSocket
-        var isSocketMethod = typeof(SystemInfo).GetMethod("IsSocketName", BindingFlags.NonPublic | BindingFlags.Static);
-        var isPlaceholderMethod = typeof(SystemInfo).GetMethod("IsPlaceholderSocket", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? isSocketMethod = typeof(SystemInfo).GetMethod("IsSocketName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? isPlaceholderMethod = typeof(SystemInfo).GetMethod("IsPlaceholderSocket", BindingFlags.NonPublic | BindingFlags.Static);
         isSocketMethod.Should().NotBeNull();
         isPlaceholderMethod.Should().NotBeNull();
 
@@ -800,8 +800,8 @@ public class SystemInfoTests
         ((bool)isPlaceholderMethod.Invoke(null, [""])!).Should().BeTrue();
 
         // 3. DeriveSocketFromCpuName and GetCpuSocket with synthetic _cpuNameCache values
-        var cpuNameField = typeof(SystemInfo).GetField("_cpuNameCache", BindingFlags.NonPublic | BindingFlags.Static);
-        var cpuSocketField = typeof(SystemInfo).GetField("_cpuSocketCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? cpuNameField = typeof(SystemInfo).GetField("_cpuNameCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? cpuSocketField = typeof(SystemInfo).GetField("_cpuSocketCache", BindingFlags.NonPublic | BindingFlags.Static);
         cpuNameField.Should().NotBeNull();
         cpuSocketField.Should().NotBeNull();
 
@@ -870,7 +870,7 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_FindSmbiosType4Value_Coverage()
     {
-        var findValue = typeof(SystemInfo).GetMethod("FindSmbiosType4Value", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? findValue = typeof(SystemInfo).GetMethod("FindSmbiosType4Value", BindingFlags.NonPublic | BindingFlags.Static);
         findValue.Should().NotBeNull();
 
         // 1. empty raw array
@@ -917,9 +917,9 @@ public class SystemInfoTests
         string ramType = SystemInfo.GetRamType();
         ramType.Should().NotBeNullOrEmpty();
         ramType.Should().NotBe("Unknown");
-        var ramModules = SystemInfo.GetRamModules();
+        List<Dictionary<string, object?>> ramModules = SystemInfo.GetRamModules();
         ramModules.Should().NotBeEmpty();
-        foreach (var mod in ramModules)
+        foreach (Dictionary<string, object?> mod in ramModules)
         {
             mod["type"].Should().NotBe("Unknown");
         }
@@ -941,63 +941,63 @@ public class SystemInfoTests
     public void SystemInfo_SmbiosEnums_And_SocketLookups_Coverage()
     {
         // 1. SmbiosSocketName for all enumeration values 0..86
-        var smbiosSocketMethod = typeof(SystemInfo).GetMethod("SmbiosSocketName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? smbiosSocketMethod = typeof(SystemInfo).GetMethod("SmbiosSocketName", BindingFlags.NonPublic | BindingFlags.Static);
         smbiosSocketMethod.Should().NotBeNull();
         for (int i = 0; i <= 86; i++)
         {
-            var res = (string)smbiosSocketMethod.Invoke(null, [i])!;
+            string res = (string)smbiosSocketMethod.Invoke(null, [i])!;
             res.Should().NotBeNull();
         }
 
         // 2. SmbiosMemoryTypeString for all memory type codes 0..36
-        var memTypeMethod = typeof(SystemInfo).GetMethod("SmbiosMemoryTypeString", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? memTypeMethod = typeof(SystemInfo).GetMethod("SmbiosMemoryTypeString", BindingFlags.NonPublic | BindingFlags.Static);
         if (memTypeMethod != null)
         {
             for (int i = 0; i <= 36; i++)
             {
-                var res = (string)memTypeMethod.Invoke(null, [i])!;
+                string res = (string)memTypeMethod.Invoke(null, [i])!;
                 res.Should().NotBeNull();
             }
         }
 
         // 3. SmbiosFormFactorString for all form factors 0..16
-        var formFactorMethod = typeof(SystemInfo).GetMethod("SmbiosFormFactorString", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? formFactorMethod = typeof(SystemInfo).GetMethod("SmbiosFormFactorString", BindingFlags.NonPublic | BindingFlags.Static);
         if (formFactorMethod != null)
         {
             for (int i = 0; i <= 16; i++)
             {
-                var res = (string)formFactorMethod.Invoke(null, [i])!;
+                string res = (string)formFactorMethod.Invoke(null, [i])!;
                 res.Should().NotBeNull();
             }
         }
 
         // 4. CpuIdSocketLookup for key codes
-        var cpuIdMethod = typeof(SystemInfo).GetMethod("CpuIdSocketLookup", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? cpuIdMethod = typeof(SystemInfo).GetMethod("CpuIdSocketLookup", BindingFlags.NonPublic | BindingFlags.Static);
         if (cpuIdMethod != null)
         {
-            var act = () => cpuIdMethod.Invoke(null, null);
+            Func<object?> act = () => cpuIdMethod.Invoke(null, null);
             act.Should().NotThrow();
         }
 
         // 5. QueryWin32BatteryManufacturer and QueryWin32BatteryName fallbacks
-        var battMfrMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? battMfrMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static);
         battMfrMethod?.Invoke(null, null);
 
-        var battNameMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? battNameMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static);
         battNameMethod?.Invoke(null, null);
     }
 
     [Fact]
     public void SystemInfo_ReadMsrRatioMhz_AllBranches_Coverage()
     {
-        var readMsr = typeof(SystemInfo).GetMethod("ReadMsrRatioMhz", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? readMsr = typeof(SystemInfo).GetMethod("ReadMsrRatioMhz", BindingFlags.NonPublic | BindingFlags.Static);
         readMsr.Should().NotBeNull();
 
-        var transport = Substitute.For<IPawnIoTransport>();
+        IPawnIoTransport transport = Substitute.For<IPawnIoTransport>();
 
         // 1. Valid ratio (40 -> 4000 MHz)
         transport.Execute("ioctl_read_msr", Arg.Any<ulong[]>(), 1).Returns([(ulong)40]);
-        var mhz = (int)readMsr.Invoke(null, [transport, 0x1ADu])!;
+        int mhz = (int)readMsr.Invoke(null, [transport, 0x1ADu])!;
         mhz.Should().Be(4000);
 
         // 2. Small ratio (5 -> 500 MHz, not > 1000)
@@ -1021,24 +1021,24 @@ public class SystemInfoTests
         mhz.Should().Be(0);
 
         // 6. QueryCpuMaxSpeedMsr with pawnIo
-        var queryMsr = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedMsr", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? queryMsr = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedMsr", BindingFlags.NonPublic | BindingFlags.Static);
         queryMsr?.Invoke(null, null);
     }
 
     [Fact]
     public void SystemInfo_BatteryQueries_WhenBatteryReportedPresent_Coverage()
     {
-        var battCache = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static);
-        var mfrCache = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static);
-        var devCache = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static);
-        var desCache = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
-        var fullCache = typeof(SystemInfo).GetField("_batteryFullChargedCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? battCache = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? mfrCache = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? devCache = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? desCache = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? fullCache = typeof(SystemInfo).GetField("_batteryFullChargedCapacityCache", BindingFlags.NonPublic | BindingFlags.Static);
 
-        var priorBatt = battCache?.GetValue(null);
-        var priorMfr = mfrCache?.GetValue(null);
-        var priorDev = devCache?.GetValue(null);
-        var priorDes = desCache?.GetValue(null);
-        var priorFull = fullCache?.GetValue(null);
+        object? priorBatt = battCache?.GetValue(null);
+        object? priorMfr = mfrCache?.GetValue(null);
+        object? priorDev = devCache?.GetValue(null);
+        object? priorDes = desCache?.GetValue(null);
+        object? priorFull = fullCache?.GetValue(null);
 
         try
         {
@@ -1067,13 +1067,13 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_FindSmbiosString_AllBranches_Coverage()
     {
-        var method = typeof(SystemInfo).GetMethod("FindSmbiosString", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? method = typeof(SystemInfo).GetMethod("FindSmbiosString", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
         // 1. Build a synthetic SMBIOS Type 1 table with strings:
         // Struct header: [type=1, len=8, handle=0,0, mfrIdx=1, prodIdx=2, verIdx=0, serialIdx=3]
         // Strings: "Vendor Corp\0" + "Product Name\0" + "Serial123\0" + "\0"
-        var ms = new MemoryStream();
+        MemoryStream ms = new();
         ms.Write([1, 8, 0, 0, 1, 2, 0, 3]);
         ms.Write(Encoding.ASCII.GetBytes("Vendor Corp\0Product Name\0Serial123\0\0"));
         // Add end-of-table structure (type 127)
@@ -1081,33 +1081,33 @@ public class SystemInfoTests
         byte[] blob = ms.ToArray();
 
         // Match type 1, offset 4 (Vendor Corp)
-        var mfr = (string)method.Invoke(null, [blob, (byte)1, (byte)0x04])!;
+        string mfr = (string)method.Invoke(null, [blob, (byte)1, (byte)0x04])!;
         mfr.Should().Be("Vendor Corp");
 
         // Match type 1, offset 5 (Product Name)
-        var prod = (string)method.Invoke(null, [blob, (byte)1, (byte)0x05])!;
+        string prod = (string)method.Invoke(null, [blob, (byte)1, (byte)0x05])!;
         prod.Should().Be("Product Name");
 
         // String index 0 -> returns empty
-        var str0 = (string)method.Invoke(null, [blob, (byte)1, (byte)0x06])!;
+        string str0 = (string)method.Invoke(null, [blob, (byte)1, (byte)0x06])!;
         str0.Should().BeEmpty();
 
         // Type not in blob -> returns empty
-        var strNone = (string)method.Invoke(null, [blob, (byte)22, (byte)0x04])!;
+        string strNone = (string)method.Invoke(null, [blob, (byte)22, (byte)0x04])!;
         strNone.Should().BeEmpty();
 
         // Truncated blob
-        var strTrunc = (string)method.Invoke(null, [new byte[] { 1, 20 }, (byte)1, (byte)0x04])!;
+        string strTrunc = (string)method.Invoke(null, [new byte[] { 1, 20 }, (byte)1, (byte)0x04])!;
         strTrunc.Should().BeEmpty();
 
         // Empty blob
-        var strEmpty = (string)method.Invoke(null, [Array.Empty<byte>(), (byte)1, (byte)0x04])!;
+        string strEmpty = (string)method.Invoke(null, [Array.Empty<byte>(), (byte)1, (byte)0x04])!;
         strEmpty.Should().BeEmpty();
     }
 
     private static void WithSmbios(byte[] blob, Action test)
     {
-        var field = typeof(SystemInfo).GetField("_smbiosCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? field = typeof(SystemInfo).GetField("_smbiosCache", BindingFlags.NonPublic | BindingFlags.Static);
         field.Should().NotBeNull();
         object? prior = field.GetValue(null);
         field.SetValue(null, blob);
@@ -1127,44 +1127,47 @@ public class SystemInfoTests
     public void SystemInfo_QueryProcessorAndSocketDerivation_Coverage()
     {
         // 1. Processor Speed and Brand Query Methods
-        var ntPower = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? ntPower = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static);
         ntPower.Should().NotBeNull();
-        var ntVal = (int)ntPower.Invoke(null, null)!;
+        int ntVal = (int)ntPower.Invoke(null, null)!;
         ntVal.Should().BeGreaterThanOrEqualTo(0);
 
-        var regSpeed = typeof(SystemInfo).GetMethod("QueryRegistryProcessorSpeed", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? regSpeed = typeof(SystemInfo).GetMethod("QueryRegistryProcessorSpeed", BindingFlags.NonPublic | BindingFlags.Static);
         regSpeed.Should().NotBeNull();
-        var regVal = (int)regSpeed.Invoke(null, null)!;
+        int regVal = (int)regSpeed.Invoke(null, null)!;
         regVal.Should().BeGreaterThanOrEqualTo(0);
 
-        var cpuidSpeed = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedCpuid", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? cpuidSpeed = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedCpuid", BindingFlags.NonPublic | BindingFlags.Static);
         cpuidSpeed.Should().NotBeNull();
-        var cpuidVal = (int)cpuidSpeed.Invoke(null, null)!;
+        int cpuidVal = (int)cpuidSpeed.Invoke(null, null)!;
         cpuidVal.Should().BeGreaterThanOrEqualTo(0);
 
-        var brandCpuid = typeof(SystemInfo).GetMethod("GetCpuBrandStringCpuid", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? brandCpuid = typeof(SystemInfo).GetMethod("GetCpuBrandStringCpuid", BindingFlags.NonPublic | BindingFlags.Static);
         brandCpuid.Should().NotBeNull();
         brandCpuid.Invoke(null, null);
 
-        var cpuidSocket = typeof(SystemInfo).GetMethod("CpuIdSocketLookup", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? cpuidSocket = typeof(SystemInfo).GetMethod("CpuIdSocketLookup", BindingFlags.NonPublic | BindingFlags.Static);
         cpuidSocket.Should().NotBeNull();
-        var socketStr = (string)cpuidSocket.Invoke(null, null)!;
+        string socketStr = (string)cpuidSocket.Invoke(null, null)!;
         socketStr.Should().NotBeNull();
 
         // 2. Socket Derivations via Delegates
-        var mIntel = typeof(SystemInfo).GetMethod("DeriveIntelSocket", BindingFlags.NonPublic | BindingFlags.Static);
-        var mAmd = typeof(SystemInfo).GetMethod("DeriveAmdSocket", BindingFlags.NonPublic | BindingFlags.Static);
-        var mQcom = typeof(SystemInfo).GetMethod("DeriveQualcommSocket", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mIntel = typeof(SystemInfo).GetMethod("DeriveIntelSocket", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mAmd = typeof(SystemInfo).GetMethod("DeriveAmdSocket", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mQcom = typeof(SystemInfo).GetMethod("DeriveQualcommSocket", BindingFlags.NonPublic | BindingFlags.Static);
 
         mIntel.Should().NotBeNull();
         mAmd.Should().NotBeNull();
         mQcom.Should().NotBeNull();
 
-        var deriveIntel = mIntel.CreateDelegate<SpanSocketFunc>();
-        var deriveAmd = mAmd.CreateDelegate<SpanSocketFunc>();
-        var deriveQcom = mQcom.CreateDelegate<SpanSocketFunc>();
+        SpanSocketFunc deriveIntel = mIntel.CreateDelegate<SpanSocketFunc>();
+        SpanSocketFunc deriveAmd = mAmd.CreateDelegate<SpanSocketFunc>();
+        SpanSocketFunc deriveQcom = mQcom.CreateDelegate<SpanSocketFunc>();
 
-        static ReadOnlySpan<char> U(string s) => s.ToUpperInvariant().AsSpan();
+        static ReadOnlySpan<char> U(string s)
+        {
+            return s.ToUpperInvariant().AsSpan();
+        }
 
         // Intel Ultra
         deriveIntel(U("Intel Core Ultra 7 155H")).Should().NotBeEmpty();
@@ -1216,7 +1219,7 @@ public class SystemInfoTests
         deriveQcom(U("Snapdragon 8 Gen 3")).Should().BeEmpty();
 
         // 3. GPU Registry Data Query
-        var gpuReg = typeof(SystemInfo).GetMethod("GetGpuRegistryData", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? gpuReg = typeof(SystemInfo).GetMethod("GetGpuRegistryData", BindingFlags.NonPublic | BindingFlags.Static);
         gpuReg.Should().NotBeNull();
         gpuReg.Invoke(null, ["NonExistentDisplayDeviceName"]);
     }
@@ -1224,8 +1227,8 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_SmbiosType17MemoryType_ParsesCorrectly()
     {
-        var mFindType17 = typeof(SystemInfo).GetMethod("FindSmbiosType17MemoryType", BindingFlags.NonPublic | BindingFlags.Static);
-        var mQuerySmbios = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mFindType17 = typeof(SystemInfo).GetMethod("FindSmbiosType17MemoryType", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mQuerySmbios = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static);
         mFindType17.Should().NotBeNull();
         mQuerySmbios.Should().NotBeNull();
 
@@ -1236,7 +1239,7 @@ public class SystemInfoTests
         ((int)mFindType17.Invoke(null, [new byte[] { 17, 2 }])!).Should().Be(0);
 
         // 3. Synthetic SMBIOS buffer with Type 17 DDR4 (code 26 = 0x1A)
-        var ms = new MemoryStream();
+        MemoryStream ms = new();
         byte[] type17Header = new byte[24];
         type17Header[0] = 17; // Type 17
         type17Header[1] = 24; // Length
@@ -1260,11 +1263,11 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_SmbiosPowerSupply_ParsesCorrectly()
     {
-        var mPsuName = typeof(SystemInfo).GetMethod("GetPsuName", BindingFlags.Public | BindingFlags.Static);
+        MethodInfo? mPsuName = typeof(SystemInfo).GetMethod("GetPsuName", BindingFlags.Public | BindingFlags.Static);
         mPsuName.Should().NotBeNull();
 
         // Synthetic Type 39 table
-        var ms = new MemoryStream();
+        MemoryStream ms = new();
         byte[] type39Header = new byte[22];
         type39Header[0] = 39;
         type39Header[1] = 22;
@@ -1283,7 +1286,7 @@ public class SystemInfoTests
         });
 
         // Only manufacturer present
-        var ms2 = new MemoryStream();
+        MemoryStream ms2 = new();
         byte[] type39Header2 = new byte[22];
         type39Header2[0] = 39;
         type39Header2[1] = 22;
@@ -1300,7 +1303,7 @@ public class SystemInfoTests
         });
 
         // Only model present
-        var ms3 = new MemoryStream();
+        MemoryStream ms3 = new();
         byte[] type39Header3 = new byte[22];
         type39Header3[0] = 39;
         type39Header3[1] = 22;
@@ -1320,13 +1323,13 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_SmbiosBatteryStringAndWord_ParsesCorrectly()
     {
-        var mBattStr = typeof(SystemInfo).GetMethod("GetSmbiosBatteryString", BindingFlags.NonPublic | BindingFlags.Static);
-        var mBattWord = typeof(SystemInfo).GetMethod("GetSmbiosBatteryWord", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mBattStr = typeof(SystemInfo).GetMethod("GetSmbiosBatteryString", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mBattWord = typeof(SystemInfo).GetMethod("GetSmbiosBatteryWord", BindingFlags.NonPublic | BindingFlags.Static);
         mBattStr.Should().NotBeNull();
         mBattWord.Should().NotBeNull();
 
         // Synthetic Type 22 table
-        var ms = new MemoryStream();
+        MemoryStream ms = new();
         byte[] type22Header = new byte[26];
         type22Header[0] = 22;
         type22Header[1] = 26;
@@ -1355,14 +1358,14 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_InternalBatteryQueries_Coverage()
     {
-        var mWin32Mfr = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static);
-        var mWin32Name = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mWin32Mfr = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mWin32Name = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static);
 
         mWin32Mfr.Should().NotBeNull();
         mWin32Name.Should().NotBeNull();
 
-        var mfr = (string?)mWin32Mfr.Invoke(null, null);
-        var name = (string?)mWin32Name.Invoke(null, null);
+        string? mfr = (string?)mWin32Mfr.Invoke(null, null);
+        string? name = (string?)mWin32Name.Invoke(null, null);
 
         mfr.Should().NotBeNull();
         name.Should().NotBeNull();
@@ -1371,7 +1374,7 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_IsValidBatteryString_AllBranches_Coverage()
     {
-        var mIsValid = typeof(SystemInfo).GetMethod("IsValidBatteryString", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mIsValid = typeof(SystemInfo).GetMethod("IsValidBatteryString", BindingFlags.NonPublic | BindingFlags.Static);
         mIsValid.Should().NotBeNull();
 
         ((bool)mIsValid.Invoke(null, [null])!).Should().BeFalse();
@@ -1392,12 +1395,12 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_SmbiosSocketName_Coverage()
     {
-        var mSmbiosSocket = typeof(SystemInfo).GetMethod("SmbiosSocketName", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? mSmbiosSocket = typeof(SystemInfo).GetMethod("SmbiosSocketName", BindingFlags.NonPublic | BindingFlags.Static);
         mSmbiosSocket.Should().NotBeNull();
 
         for (int i = 1; i <= 86; i++)
         {
-            var res = (string)mSmbiosSocket.Invoke(null, [i])!;
+            string res = (string)mSmbiosSocket.Invoke(null, [i])!;
             res.Should().NotBeNull();
         }
 
@@ -1409,12 +1412,16 @@ public class SystemInfoTests
     public void SystemInfo_QueryRamTypeSmbios_ParsesType17Correctly()
     {
         // Build synthetic Type 17 (Memory Device) header (length 0x18), byte at offset 0x12 is memory type (0x1A = DDR5)
-        var ms = new MemoryStream();
+        MemoryStream ms = new();
         ms.WriteByte(17); // Type 17
         ms.WriteByte(0x18); // Length
         ms.Write([0, 0]); // Handle
         // Fill up to offset 0x12 (18)
-        for (int i = 4; i < 0x12; i++) ms.WriteByte(0);
+        for (int i = 4; i < 0x12; i++)
+        {
+            ms.WriteByte(0);
+        }
+
         ms.WriteByte(0x22); // 0x22 = DDR5
         ms.Write([0, 0, 0, 0, 0]); // remaining length to 0x18
         // String table: 1 string + double null terminator
@@ -1430,7 +1437,7 @@ public class SystemInfoTests
 
         WithSmbios(blob, () =>
         {
-            var method = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? method = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static);
             method.Should().NotBeNull();
             string ramType = (string)method.Invoke(null, null)!;
             ramType.Should().Be("DDR5");
@@ -1448,7 +1455,7 @@ public class SystemInfoTests
         // offset 7: serial number str index (0)
         // offset 8: device name str index (3)
         // offset 0x0A: design capacity word (50000 mWh = 0xC350)
-        var ms = new MemoryStream();
+        MemoryStream ms = new();
         ms.WriteByte(22); // Type 22
         ms.WriteByte(0x1A); // Length
         ms.Write([0, 0]); // Handle
@@ -1460,7 +1467,10 @@ public class SystemInfoTests
         ms.WriteByte(0); // Chemistry
         ms.WriteByte(0x50); // Design capacity low byte
         ms.WriteByte(0xC3); // Design capacity high byte (50000)
-        for (int i = 0x0C; i < 0x1A; i++) ms.WriteByte(0);
+        for (int i = 0x0C; i < 0x1A; i++)
+        {
+            ms.WriteByte(0);
+        }
 
         // String table: string 1 = "Primary", string 2 = "Dell OEM", string 3 = "Battery-X"
         ms.Write(Encoding.ASCII.GetBytes("Primary"));
@@ -1478,14 +1488,14 @@ public class SystemInfoTests
 
         WithSmbios(blob, () =>
         {
-            var strMethod = typeof(SystemInfo).GetMethod("GetSmbiosBatteryString", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? strMethod = typeof(SystemInfo).GetMethod("GetSmbiosBatteryString", BindingFlags.NonPublic | BindingFlags.Static);
             strMethod.Should().NotBeNull();
             string mfr = (string)strMethod.Invoke(null, [5])!;
             string devName = (string)strMethod.Invoke(null, [8])!;
             mfr.Should().Be("Dell OEM");
             devName.Should().Be("Battery-X");
 
-            var wordMethod = typeof(SystemInfo).GetMethod("GetSmbiosBatteryWord", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? wordMethod = typeof(SystemInfo).GetMethod("GetSmbiosBatteryWord", BindingFlags.NonPublic | BindingFlags.Static);
             wordMethod.Should().NotBeNull();
             int cap = (int)wordMethod.Invoke(null, [0x0A])!;
             cap.Should().Be(50000);
@@ -1495,7 +1505,7 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_HasBattery_And_SystemTypeLabel_CachedBehavior()
     {
-        var cacheField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static);
+        FieldInfo? cacheField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static);
         cacheField.Should().NotBeNull();
         object? prior = cacheField.GetValue(null);
 
@@ -1760,7 +1770,7 @@ public class SystemInfoTests
         SystemInfo.DetectGlpiStructSize(7).Should().Be(0);
 
         // ReadMsrRatioMhz
-        var pawnIoMock = Substitute.For<IPawnIoTransport>();
+        IPawnIoTransport pawnIoMock = Substitute.For<IPawnIoTransport>();
         pawnIoMock.Execute("ioctl_read_msr", Arg.Any<ulong[]>(), 1).Returns([0x30UL]);
         SystemInfo.ReadMsrRatioMhz(pawnIoMock, 0x1AD).Should().Be(4800);
 
@@ -1795,9 +1805,13 @@ public class SystemInfoTests
         SystemInfo.FindSmbiosType4Value([], 0x2A, 0x23).Should().Be(0);
 
         // FindSmbiosString and GetSmbiosString
-        var ms = new MemoryStream();
+        MemoryStream ms = new();
         ms.Write([1, 0x1B, 0, 0, 1, 2]); // Type 1, length 0x1B, offset 4 = str 1, offset 5 = str 2
-        for (int i = 6; i < 0x1B; i++) ms.WriteByte(0);
+        for (int i = 6; i < 0x1B; i++)
+        {
+            ms.WriteByte(0);
+        }
+
         ms.Write(Encoding.ASCII.GetBytes("TestManufacturer"));
         ms.WriteByte(0);
         ms.Write(Encoding.ASCII.GetBytes("TestProduct"));
@@ -1816,10 +1830,10 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_GpuAndBatteryAndColor_Branches_Coverage()
     {
-        var isDiscrete = typeof(SystemInfo).GetMethod("IsDiscreteGpu", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? isDiscrete = typeof(SystemInfo).GetMethod("IsDiscreteGpu", BindingFlags.NonPublic | BindingFlags.Static);
         isDiscrete.Should().NotBeNull();
 
-        var dummyDev = default(NativeMethods.SpDevinfoData);
+        NativeMethods.SpDevinfoData dummyDev = default;
         ((bool)isDiscrete.Invoke(null, ["Intel Arc A770", "Intel", IntPtr.Zero, dummyDev])!).Should().BeTrue();
         ((bool)isDiscrete.Invoke(null, ["AMD Radeon RX 7900 XTX", "AMD", IntPtr.Zero, dummyDev])!).Should().BeTrue();
         ((bool)isDiscrete.Invoke(null, ["AMD Radeon PRO W6800", "AMD", IntPtr.Zero, dummyDev])!).Should().BeTrue();
@@ -1827,8 +1841,8 @@ public class SystemInfoTests
         ((bool)isDiscrete.Invoke(null, ["Radeon Pro WX 7100", "AMD", IntPtr.Zero, dummyDev])!).Should().BeTrue();
         ((bool)isDiscrete.Invoke(null, ["Intel UHD Graphics", "Intel", IntPtr.Zero, dummyDev])!).Should().BeFalse();
 
-        var gpusField = typeof(SystemInfo).GetField("_gpusCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var originalGpus = gpusField.GetValue(null);
+        FieldInfo gpusField = typeof(SystemInfo).GetField("_gpusCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? originalGpus = gpusField.GetValue(null);
 
         try
         {
@@ -1864,12 +1878,12 @@ public class SystemInfoTests
         SystemInfo.GetSystemOemColor().Should().NotBeNull();
 
         // 4. Battery queries with cache forced to true
-        var hasBatField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var originalHasBat = hasBatField.GetValue(null);
-        var mfrCacheField = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var devCacheField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var designCacheField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var fullCacheField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo hasBatField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? originalHasBat = hasBatField.GetValue(null);
+        FieldInfo mfrCacheField = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo devCacheField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo designCacheField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo fullCacheField = typeof(SystemInfo).GetField("_batteryFullChargeCapacityCache", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         try
         {
@@ -1900,46 +1914,46 @@ public class SystemInfoTests
         SystemInfo.GetAllDisks().Should().NotBeNull();
 
         // 6. CPU Max Speed MSR query
-        var queryMsrMethod = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedMsr", BindingFlags.NonPublic | BindingFlags.Static);
+        MethodInfo? queryMsrMethod = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedMsr", BindingFlags.NonPublic | BindingFlags.Static);
         queryMsrMethod?.Invoke(null, null);
 
         // 7. WMI error handling and battery internal helpers
-        var qWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo qWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((string)qWmiFirst.Invoke(null, ["SELECT InvalidProp FROM Win32_NonExistentClass", "InvalidProp"])!).Should().BeEmpty();
 
-        var qWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo qWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)qWmiFirstInt.Invoke(null, ["SELECT InvalidProp FROM Win32_NonExistentClass", "InvalidProp"])!).Should().Be(0);
 
-        var qRootStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo qRootStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((string)qRootStr.Invoke(null, ["NonExistentClass", "Prop"])!).Should().BeEmpty();
 
-        var qRootInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo qRootInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)qRootInt.Invoke(null, ["NonExistentClass", "Prop"])!).Should().Be(0);
 
-        var qWin32Name = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo qWin32Name = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static)!;
         qWin32Name.Invoke(null, null).Should().NotBeNull();
 
-        var qWin32Mfr = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo qWin32Mfr = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static)!;
         qWin32Mfr.Invoke(null, null).Should().NotBeNull();
 
-        var getSmbiosBatStr = typeof(SystemInfo).GetMethod("GetSmbiosBatteryString", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo getSmbiosBatStr = typeof(SystemInfo).GetMethod("GetSmbiosBatteryString", BindingFlags.NonPublic | BindingFlags.Static)!;
         getSmbiosBatStr.Invoke(null, [0x05]).Should().NotBeNull();
 
-        var getSmbiosBatWord = typeof(SystemInfo).GetMethod("GetSmbiosBatteryWord", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo getSmbiosBatWord = typeof(SystemInfo).GetMethod("GetSmbiosBatteryWord", BindingFlags.NonPublic | BindingFlags.Static)!;
         getSmbiosBatWord.Invoke(null, [0x0A]).Should().NotBeNull();
     }
 
     [Fact]
     public void SystemInfo_SmbiosType39_And_Type17_DetailedParsing_Coverage()
     {
-        var smbiosCacheField = typeof(SystemInfo).GetField("_smbiosCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var originalSmbios = smbiosCacheField.GetValue(null);
+        FieldInfo smbiosCacheField = typeof(SystemInfo).GetField("_smbiosCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? originalSmbios = smbiosCacheField.GetValue(null);
 
         try
         {
             // 1. Build synthetic SMBIOS containing Type 39 (PSU), Type 17 (Memory), and Type 127 (End)
-            var psuBytes = new List<byte>
-            {
+            List<byte> psuBytes =
+            [
                 // Type 39 Header (len 0x0C)
                 39, 0x0C, 0x01, 0x00,
                 // 0x04: Power Unit Group
@@ -1957,14 +1971,19 @@ public class SystemInfoTests
                 // 0x0A: Max capacity LSB (65000 mW = 0xFDE8 -> LSB 0xE8)
                 0xE8,
                 // 0x0B: Max capacity MSB (0xFD)
-                0xFD
-            };
-            // Type 39 Strings: "Corsair\0RM850x\0\0"
-            psuBytes.AddRange(Encoding.ASCII.GetBytes("Corsair\0RM850x\0\0"));
+                0xFD,
+                // Type 39 Strings: "Corsair\0RM850x\0\0"
+                .. Encoding.ASCII.GetBytes("Corsair\0RM850x\0\0"),
+17,
+0x14,
+0x02,
+0x00,
+            ];
+            for (int i = 4; i < 0x12; i++)
+            {
+                psuBytes.Add(0);
+            }
 
-            // Type 17 Header (len 0x14)
-            psuBytes.AddRange([17, 0x14, 0x02, 0x00]);
-            for (int i = 4; i < 0x12; i++) psuBytes.Add(0);
             psuBytes.Add(0x22); // 0x12: Memory type DDR5 (0x22)
             psuBytes.Add(0);    // 0x13
             psuBytes.AddRange([0, 0]); // Double null strings
@@ -1972,13 +1991,13 @@ public class SystemInfoTests
             // Type 127 Header (len 4)
             psuBytes.AddRange([127, 4, 0x03, 0x00, 0, 0]);
 
-            byte[] fullSmbios = psuBytes.ToArray();
+            byte[] fullSmbios = [.. psuBytes];
             smbiosCacheField.SetValue(null, fullSmbios);
 
             SystemInfo.GetPsuName().Should().Be("Corsair RM850x");
             SystemInfo.GetPsuMaxCapacity().Should().Be("65 W");
 
-            var findSmbios17 = typeof(SystemInfo).GetMethod("FindSmbiosType17MemoryType", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo findSmbios17 = typeof(SystemInfo).GetMethod("FindSmbiosType17MemoryType", BindingFlags.NonPublic | BindingFlags.Static)!;
             ((int)findSmbios17.Invoke(null, [fullSmbios])!).Should().Be(0x22);
 
             // 2. Only manufacturer (model string idx = 0)
@@ -2026,10 +2045,10 @@ public class SystemInfoTests
     public void SystemInfo_DetailedInternalQueries_And_Fallbacks_Coverage()
     {
         // 1. ReadMsrRatioMhz branches
-        var pawnIoMock = Substitute.For<IPawnIoTransport>();
+        IPawnIoTransport pawnIoMock = Substitute.For<IPawnIoTransport>();
 
         // Empty result
-        pawnIoMock.Execute("ioctl_read_msr", Arg.Any<ulong[]>(), 1).Returns(Array.Empty<ulong>());
+        pawnIoMock.Execute("ioctl_read_msr", Arg.Any<ulong[]>(), 1).Returns([]);
         SystemInfo.ReadMsrRatioMhz(pawnIoMock, 0x1AD).Should().Be(0);
 
         // Ratio 0x00
@@ -2057,8 +2076,8 @@ public class SystemInfoTests
         SystemInfo.IsWirelessAdapter("Realtek PCIe 2.5GbE Family Controller").Should().BeFalse();
 
         // 3. IsDiscreteGpu reflection branches
-        var isDiscreteGpu = typeof(SystemInfo).GetMethod("IsDiscreteGpu", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var dummyDevInfo = new NativeMethods.SpDevinfoData();
+        MethodInfo isDiscreteGpu = typeof(SystemInfo).GetMethod("IsDiscreteGpu", BindingFlags.NonPublic | BindingFlags.Static)!;
+        NativeMethods.SpDevinfoData dummyDevInfo = new();
 
         ((bool)isDiscreteGpu.Invoke(null, ["Intel(R) Arc(TM) A770 Graphics", "Intel", IntPtr.Zero, dummyDevInfo])!).Should().BeTrue();
         ((bool)isDiscreteGpu.Invoke(null, ["AMD Radeon RX 7900 XTX", "AMD", IntPtr.Zero, dummyDevInfo])!).Should().BeTrue();
@@ -2069,27 +2088,27 @@ public class SystemInfoTests
         ((bool)isDiscreteGpu.Invoke(null, ["Intel(R) Iris(R) Xe Graphics", "Intel", IntPtr.Zero, dummyDevInfo])!).Should().BeFalse();
 
         // 4. GetGpuRegistryData with unknown device
-        var getGpuReg = typeof(SystemInfo).GetMethod("GetGpuRegistryData", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var regResult = ((long? Vram, string? Ver))getGpuReg.Invoke(null, ["NonExistentGpu_Device_Description_12345"])!;
-        regResult.Vram.Should().BeNull();
-        regResult.Ver.Should().BeNull();
+        MethodInfo getGpuReg = typeof(SystemInfo).GetMethod("GetGpuRegistryData", BindingFlags.NonPublic | BindingFlags.Static)!;
+        (long? Vram, string? Ver) = ((long? Vram, string? Ver))getGpuReg.Invoke(null, ["NonExistentGpu_Device_Description_12345"])!;
+        Vram.Should().BeNull();
+        Ver.Should().BeNull();
 
         // 5. GetBiosRegValue with unknown key
-        var getBiosReg = typeof(SystemInfo).GetMethod("GetBiosRegValue", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo getBiosReg = typeof(SystemInfo).GetMethod("GetBiosRegValue", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((string)getBiosReg.Invoke(null, ["NonExistentBiosKey_12345"])!).Should().BeEmpty();
 
         // 6. CPU ID and NT Power max Mhz queries
-        var queryCpuid = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedCpuid", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryCpuid = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedCpuid", BindingFlags.NonPublic | BindingFlags.Static)!;
         int cpuidMhz = (int)queryCpuid.Invoke(null, null)!;
         cpuidMhz.Should().BeGreaterThanOrEqualTo(0);
 
-        var queryNtPower = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryNtPower = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static)!;
         int ntPowerMhz = (int)queryNtPower.Invoke(null, null)!;
         ntPowerMhz.Should().BeGreaterThanOrEqualTo(0);
 
         // 7. GetOsDisplayVersion resets cache
-        var osCacheField = typeof(SystemInfo).GetField("_osVersionCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var origOsCache = osCacheField.GetValue(null);
+        FieldInfo osCacheField = typeof(SystemInfo).GetField("_osVersionCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? origOsCache = osCacheField.GetValue(null);
         try
         {
             osCacheField.SetValue(null, null);
@@ -2128,24 +2147,24 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_Wmi_Error_Catch_Branches()
     {
-        var queryWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((string)queryWmiFirst.Invoke(null, ["SELECT InvalidProperty FROM InvalidClass_NonExistent_12345", "InvalidProperty"])!).Should().BeEmpty();
 
-        var queryWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)queryWmiFirstInt.Invoke(null, ["SELECT InvalidProperty FROM InvalidClass_NonExistent_12345", "InvalidProperty"])!).Should().Be(0);
 
-        var queryRootWmiStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryRootWmiStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((string)queryRootWmiStr.Invoke(null, ["InvalidClass_NonExistent_12345", "InvalidProperty"])!).Should().BeEmpty();
 
-        var queryRootWmiInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryRootWmiInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)queryRootWmiInt.Invoke(null, ["InvalidClass_NonExistent_12345", "InvalidProperty"])!).Should().Be(0);
     }
 
     [Fact]
     public void SystemInfo_Smbios_Field_And_Advance_EdgeCases()
     {
-        var readField = typeof(SystemInfo).GetMethod("ReadSmbiosType4Field", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var advanceMethod = typeof(SystemInfo).GetMethod("AdvanceToNextSmbiosStructure", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo readField = typeof(SystemInfo).GetMethod("ReadSmbiosType4Field", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo advanceMethod = typeof(SystemInfo).GetMethod("AdvanceToNextSmbiosStructure", BindingFlags.NonPublic | BindingFlags.Static)!;
 
         // 1. Buffer with wordVal == 0 and byteVal > 0 -> returns byteVal
         byte[] buffer = new byte[32];
@@ -2196,24 +2215,24 @@ public class SystemInfoTests
         SystemInfo.IsValidBatteryString("Panasonic").Should().BeTrue();
 
         // 2. QueryWin32BatteryName and QueryWin32BatteryManufacturer methods
-        var queryNameMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var win32Name = (string)queryNameMethod.Invoke(null, null)!;
+        MethodInfo queryNameMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string win32Name = (string)queryNameMethod.Invoke(null, null)!;
         win32Name.Should().NotBeNull();
 
-        var queryMfrMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var win32Mfr = (string)queryMfrMethod.Invoke(null, null)!;
+        MethodInfo queryMfrMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string win32Mfr = (string)queryMfrMethod.Invoke(null, null)!;
         win32Mfr.Should().NotBeNull();
 
         // 3. Fallback execution with forced battery presence cache
-        var hasBatField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var mfrField = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var devField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var desField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo hasBatField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo mfrField = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo devField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo desField = typeof(SystemInfo).GetField("_batteryDesignCapacityCache", BindingFlags.NonPublic | BindingFlags.Static)!;
 
-        var origHasBat = hasBatField.GetValue(null);
-        var origMfr = mfrField.GetValue(null);
-        var origDev = devField.GetValue(null);
-        var origDes = desField.GetValue(null);
+        object? origHasBat = hasBatField.GetValue(null);
+        object? origMfr = mfrField.GetValue(null);
+        object? origDev = devField.GetValue(null);
+        object? origDes = desField.GetValue(null);
 
         try
         {
@@ -2239,21 +2258,21 @@ public class SystemInfoTests
                 SystemInfo.GetBatteryDeviceName().Should().NotBeNullOrEmpty();
                 SystemInfo.GetBatteryDesignCapacity().Should().NotBeNullOrEmpty();
 
-                var getBatteryStr = typeof(SystemInfo).GetMethod("GetSmbiosBatteryString", BindingFlags.NonPublic | BindingFlags.Static)!;
-                var getBatteryWord = typeof(SystemInfo).GetMethod("GetSmbiosBatteryWord", BindingFlags.NonPublic | BindingFlags.Static)!;
+                MethodInfo getBatteryStr = typeof(SystemInfo).GetMethod("GetSmbiosBatteryString", BindingFlags.NonPublic | BindingFlags.Static)!;
+                MethodInfo getBatteryWord = typeof(SystemInfo).GetMethod("GetSmbiosBatteryWord", BindingFlags.NonPublic | BindingFlags.Static)!;
                 getBatteryStr.Invoke(null, [0x05]).Should().Be("Sunwoda");
                 getBatteryStr.Invoke(null, [0x08]).Should().Be("A31-80");
                 ((int)getBatteryWord.Invoke(null, [0x0A])!).Should().Be(50000);
             });
 
             // 4. WMI error handling paths
-            var qFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var qFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo qFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo qFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
             qFirst.Invoke(null, ["SELECT * FROM Invalid_Wmi_Table_XYZ", "Col"]).Should().Be("");
             qFirstInt.Invoke(null, ["SELECT * FROM Invalid_Wmi_Table_XYZ", "Col"]).Should().Be(0);
 
-            var qRootStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
-            var qRootInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo qRootStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo qRootInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
             qRootStr.Invoke(null, ["Invalid_RootWmi_Class", "Prop"]).Should().Be("");
             qRootInt.Invoke(null, ["Invalid_RootWmi_Class", "Prop"]).Should().Be(0);
         }
@@ -2270,8 +2289,8 @@ public class SystemInfoTests
     public void SystemInfo_Ram_And_Motherboard_Fallbacks()
     {
         // 1. GetInstalledRamGb with empty or invalid module size
-        var ramCacheField = typeof(SystemInfo).GetField("_ramModulesCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var origRamCache = ramCacheField.GetValue(null);
+        FieldInfo ramCacheField = typeof(SystemInfo).GetField("_ramModulesCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? origRamCache = ramCacheField.GetValue(null);
         try
         {
             // Set empty modules list to test fallback calculation
@@ -2280,19 +2299,19 @@ public class SystemInfoTests
             gb.Should().BeGreaterThanOrEqualTo(0);
 
             // Set module list with non-numeric sizeGb
-            var invalidModule = new Dictionary<string, object> { ["sizeGb"] = "NotANumber" };
+            Dictionary<string, object> invalidModule = new() { ["sizeGb"] = "NotANumber" };
             ramCacheField.SetValue(null, new List<Dictionary<string, object>> { invalidModule });
             double fallbackGb = SystemInfo.GetInstalledRamGb();
             fallbackGb.Should().BeGreaterThanOrEqualTo(0);
 
             // Test GetRamManufacturer fallback when manufacturer property is missing
-            var noMfrModule = new Dictionary<string, object> { ["speed"] = "3200 MT/s" };
+            Dictionary<string, object> noMfrModule = new() { ["speed"] = "3200 MT/s" };
             ramCacheField.SetValue(null, new List<Dictionary<string, object>> { noMfrModule });
             string mfr = SystemInfo.GetRamManufacturer();
             mfr.Should().NotBeNull();
 
             // Test GetRamSpeed fallback when speed property is missing
-            var noSpeedModule = new Dictionary<string, object> { ["manufacturer"] = "Corsair" };
+            Dictionary<string, object> noSpeedModule = new() { ["manufacturer"] = "Corsair" };
             ramCacheField.SetValue(null, new List<Dictionary<string, object>> { noSpeedModule });
             string speed = SystemInfo.GetRamSpeed();
             speed.Should().BeEmpty();
@@ -2316,20 +2335,20 @@ public class SystemInfoTests
     public void SystemInfo_PowerSupply_And_Drive_Heuristics_Coverage()
     {
         // 1. Power supply SMBIOS getters
-        var psName = SystemInfo.GetPsuName();
+        string psName = SystemInfo.GetPsuName();
         psName.Should().NotBeNull();
 
-        var psCap = SystemInfo.GetPsuMaxCapacity();
+        string psCap = SystemInfo.GetPsuMaxCapacity();
         psCap.Should().NotBeNull();
 
         // 2. GetAllDisks, GetDiskModel, and GetDiskManufacturer execution
-        var disks = SystemInfo.GetAllDisks();
+        List<DiskInfo> disks = SystemInfo.GetAllDisks();
         disks.Should().NotBeNull();
 
-        var diskModel = SystemInfo.GetDiskModel();
+        string diskModel = SystemInfo.GetDiskModel();
         diskModel.Should().NotBeNull();
 
-        var diskMfr = SystemInfo.GetDiskManufacturer();
+        string diskMfr = SystemInfo.GetDiskManufacturer();
         diskMfr.Should().NotBeNull();
     }
 
@@ -2412,9 +2431,9 @@ public class SystemInfoTests
             "Qualcomm Generic Chip"
         ];
 
-        foreach (var brand in testBrands)
+        foreach (string? brand in testBrands)
         {
-            var socket = SystemInfo.DeriveSocketFromCpuBrand(brand);
+            string socket = SystemInfo.DeriveSocketFromCpuBrand(brand);
             socket.Should().NotBeNull();
         }
     }
@@ -2422,8 +2441,8 @@ public class SystemInfoTests
     [Fact]
     public void SystemInfo_SmbiosCache_EmptyAndPopulated_Coverage()
     {
-        var smbiosField = typeof(SystemInfo).GetField("_smbiosCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var origSmbios = smbiosField.GetValue(null);
+        FieldInfo smbiosField = typeof(SystemInfo).GetField("_smbiosCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        object? origSmbios = smbiosField.GetValue(null);
 
         try
         {
@@ -2455,29 +2474,29 @@ public class SystemInfoTests
         // 2. Disk model, manufacturer, and all disks
         SystemInfo.GetDiskModel().Should().NotBeNull();
         SystemInfo.GetDiskManufacturer().Should().NotBeNull();
-        var disks = SystemInfo.GetAllDisks();
+        List<DiskInfo> disks = SystemInfo.GetAllDisks();
         disks.Should().NotBeNull();
 
         // 3. WMI helper reflection
-        var queryWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
         string resFirst = (string)queryWmiFirst.Invoke(null, ["SELECT Caption FROM Win32_OperatingSystem", "Caption"])!;
         resFirst.Should().NotBeEmpty();
 
-        var queryWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         int resInt = (int)queryWmiFirstInt.Invoke(null, ["SELECT TotalPhysicalMemory FROM Win32_ComputerSystem", "TotalPhysicalMemory"])!;
         (resInt >= 0).Should().BeTrue();
 
-        var tryParseInt = typeof(SystemInfo).GetMethod("TryParseWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo tryParseInt = typeof(SystemInfo).GetMethod("TryParseWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)tryParseInt.Invoke(null, [null])!).Should().Be(0);
         ((int)tryParseInt.Invoke(null, [""])!).Should().Be(0);
         ((int)tryParseInt.Invoke(null, ["-5"])!).Should().Be(0);
         ((int)tryParseInt.Invoke(null, ["42"])!).Should().Be(42);
 
-        var queryRootStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryRootStr = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
         string rootStr = (string)queryRootStr.Invoke(null, ["NonExistentClass", "NonExistentProp"])!;
         rootStr.Should().BeEmpty();
 
-        var queryRootInt = typeof(SystemInfo).GetMethod("QueryRootInt", BindingFlags.NonPublic | BindingFlags.Static)
+        MethodInfo queryRootInt = typeof(SystemInfo).GetMethod("QueryRootInt", BindingFlags.NonPublic | BindingFlags.Static)
             ?? typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         int rootInt = (int)queryRootInt.Invoke(null, ["NonExistentClass", "NonExistentProp"])!;
         rootInt.Should().Be(0);
@@ -2487,18 +2506,18 @@ public class SystemInfoTests
     public void SystemInfo_CpuSocket_And_SystemProduct_And_RamType_Coverage()
     {
         // 1. GetCpuSocket with cleared cache
-        var socketCacheField = typeof(SystemInfo).GetField("_cpuSocketCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo socketCacheField = typeof(SystemInfo).GetField("_cpuSocketCache", BindingFlags.NonPublic | BindingFlags.Static)!;
         socketCacheField.SetValue(null, null);
         string socket = SystemInfo.GetCpuSocket();
         socket.Should().NotBeNull();
 
         // 2. DeriveSocketFromCpuName and CpuIdSocketLookup
-        var deriveSocket = typeof(SystemInfo).GetMethod("DeriveSocketFromCpuName", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var actDerive = () => deriveSocket.Invoke(null, null);
+        MethodInfo deriveSocket = typeof(SystemInfo).GetMethod("DeriveSocketFromCpuName", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Func<object?> actDerive = () => deriveSocket.Invoke(null, null);
         actDerive.Should().NotThrow();
 
-        var cpuidSocket = typeof(SystemInfo).GetMethod("CpuIdSocketLookup", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var actCpuid = () => cpuidSocket.Invoke(null, null);
+        MethodInfo cpuidSocket = typeof(SystemInfo).GetMethod("CpuIdSocketLookup", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Func<object?> actCpuid = () => cpuidSocket.Invoke(null, null);
         actCpuid.Should().NotThrow();
 
         // 3. Thread and core count methods
@@ -2510,46 +2529,46 @@ public class SystemInfoTests
         SystemInfo.GetSystemProductName().Should().NotBeNull();
 
         // 5. Memory queries
-        var queryRamWmi = typeof(SystemInfo).GetMethod("QueryRamTypeWmi", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var ramWmi = (string)queryRamWmi.Invoke(null, null)!;
+        MethodInfo queryRamWmi = typeof(SystemInfo).GetMethod("QueryRamTypeWmi", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string ramWmi = (string)queryRamWmi.Invoke(null, null)!;
         ramWmi.Should().NotBeNull();
 
-        var queryRamSmbios = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var ramSmbios = (string)queryRamSmbios.Invoke(null, null)!;
+        MethodInfo queryRamSmbios = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static)!;
+        string ramSmbios = (string)queryRamSmbios.Invoke(null, null)!;
         ramSmbios.Should().NotBeNull();
 
         // 6. Registry processor speed
-        var querySpeed = typeof(SystemInfo).GetMethod("QueryRegistryProcessorSpeed", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo querySpeed = typeof(SystemInfo).GetMethod("QueryRegistryProcessorSpeed", BindingFlags.NonPublic | BindingFlags.Static)!;
         int speed = (int)querySpeed.Invoke(null, null)!;
         speed.Should().BeGreaterThanOrEqualTo(0);
 
         // 7. WMI error handling paths
-        var queryWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryWmiFirst = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((string)queryWmiFirst.Invoke(null, ["SELECT InvalidProp FROM Win32_NonExistentClassTest", "InvalidProp"])!).Should().BeEmpty();
 
-        var queryWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryWmiFirstInt = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)queryWmiFirstInt.Invoke(null, ["SELECT InvalidProp FROM Win32_NonExistentClassTest", "InvalidProp"])!).Should().Be(0);
 
-        var queryRootWmiString = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryRootWmiString = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((string)queryRootWmiString.Invoke(null, ["NonExistentClassTest", "Prop"])!).Should().BeEmpty();
 
-        var queryRootWmiInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryRootWmiInt = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)queryRootWmiInt.Invoke(null, ["NonExistentClassTest", "Prop"])!).Should().Be(0);
 
         // 8. Power, CPU speed, and disk queries
-        var queryNtPower = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryNtPower = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)queryNtPower.Invoke(null, null)!).Should().BeGreaterThanOrEqualTo(0);
 
-        var queryCpuidSpeed = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedCpuid", BindingFlags.NonPublic | BindingFlags.Static)!;
+        MethodInfo queryCpuidSpeed = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedCpuid", BindingFlags.NonPublic | BindingFlags.Static)!;
         ((int)queryCpuidSpeed.Invoke(null, null)!).Should().BeGreaterThanOrEqualTo(0);
 
         SystemInfo.GetDiskManufacturer().Should().NotBeNull();
         SystemInfo.GetAllDisks().Should().NotBeNull();
 
         // 9. Battery detail fallback branches
-        var hasBatField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var mfrField = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var nameField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo hasBatField = typeof(SystemInfo).GetField("_hasBatteryCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo mfrField = typeof(SystemInfo).GetField("_batteryManufacturerCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+        FieldInfo nameField = typeof(SystemInfo).GetField("_batteryDeviceNameCache", BindingFlags.NonPublic | BindingFlags.Static)!;
         hasBatField.SetValue(null, true);
         mfrField.SetValue(null, null);
         nameField.SetValue(null, null);
@@ -2581,11 +2600,11 @@ public class SystemInfoTests
             SystemInfo.QueryRootWmiStringOverride = (cls, prop) => "";
             SystemInfo.QueryRootWmiIntOverride = (cls, prop) => 0;
 
-            var mfr = SystemInfo.GetBatteryManufacturer();
+            string mfr = SystemInfo.GetBatteryManufacturer();
             mfr.Should().NotBeNull();
-            var dev = SystemInfo.GetBatteryDeviceName();
+            string dev = SystemInfo.GetBatteryDeviceName();
             dev.Should().NotBeNull();
-            var cap = SystemInfo.GetBatteryDesignCapacity();
+            string cap = SystemInfo.GetBatteryDesignCapacity();
             cap.Should().NotBeNull();
 
             // 3. HasBatteryOverride = false
@@ -2596,16 +2615,16 @@ public class SystemInfoTests
             SystemInfo.GetBatteryDesignCapacity().Should().BeEmpty();
 
             // 4. GetNicColor with dummy array returning empty
-            var nicsField = typeof(SystemInfo).GetField("_nicsCache", BindingFlags.NonPublic | BindingFlags.Static)!;
+            FieldInfo nicsField = typeof(SystemInfo).GetField("_nicsCache", BindingFlags.NonPublic | BindingFlags.Static)!;
             nicsField.SetValue(null, new (string, string)[] { ("UnknownAdapter", "NonExistentVendor999") });
             SystemInfo.GetNicColor().Should().BeEmpty();
 
             // 5. IsDiscreteGpu reflection
-            var isDiscreteMethod = typeof(SystemInfo).GetMethod("IsDiscreteGpu", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? isDiscreteMethod = typeof(SystemInfo).GetMethod("IsDiscreteGpu", BindingFlags.NonPublic | BindingFlags.Static);
             if (isDiscreteMethod is not null)
             {
                 // Intel Arc
-                var devInfo = new NativeMethods.SpDevinfoData();
+                NativeMethods.SpDevinfoData devInfo = new();
                 ((bool)isDiscreteMethod.Invoke(null, ["Intel(R) Arc(TM) A770", "Intel", IntPtr.Zero, devInfo])!).Should().BeTrue();
                 // AMD RX
                 ((bool)isDiscreteMethod.Invoke(null, ["AMD Radeon RX 6700 XT", "AMD", IntPtr.Zero, devInfo])!).Should().BeTrue();
@@ -2629,7 +2648,7 @@ public class SystemInfoTests
             SystemInfo.ResetCaches();
             typeof(SystemInfo).GetField("_cpuNameCache", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, "Unknown");
             SystemInfo.FallbackCpuSocketForTesting = true;
-            var socket = SystemInfo.GetCpuSocket();
+            string socket = SystemInfo.GetCpuSocket();
             socket.Should().NotBeNull();
             SystemInfo.ResetCaches();
 
@@ -2643,16 +2662,16 @@ public class SystemInfoTests
             // 3. ThrowInRootWmiForTesting and battery names (ManagementException and generic)
             SystemInfo.ThrowInRootWmiForTesting = true;
             SystemInfo.ThrowInWin32BatteryForTesting = true;
-            var devMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? devMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryName", BindingFlags.NonPublic | BindingFlags.Static);
             devMethod?.Invoke(null, null).Should().Be("");
 
-            var mfrMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? mfrMethod = typeof(SystemInfo).GetMethod("QueryWin32BatteryManufacturer", BindingFlags.NonPublic | BindingFlags.Static);
             mfrMethod?.Invoke(null, null).Should().Be("");
 
-            var rootStrMethod = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? rootStrMethod = typeof(SystemInfo).GetMethod("QueryRootWmiString", BindingFlags.NonPublic | BindingFlags.Static);
             rootStrMethod?.Invoke(null, ["BatteryStaticData", "DeviceName"]).Should().Be("");
 
-            var rootIntMethod = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? rootIntMethod = typeof(SystemInfo).GetMethod("QueryRootWmiInt", BindingFlags.NonPublic | BindingFlags.Static);
             rootIntMethod?.Invoke(null, ["BatteryStaticData", "DesignedCapacity"]).Should().Be(0);
 
             // Generic exception path for RootWmi and Win32Battery
@@ -2673,9 +2692,9 @@ public class SystemInfoTests
 
             // 5. ThrowInQueryWmiForTesting and generic exception
             SystemInfo.ThrowInQueryWmiForTesting = true;
-            var queryWmiMethod = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? queryWmiMethod = typeof(SystemInfo).GetMethod("QueryWmiFirst", BindingFlags.NonPublic | BindingFlags.Static);
             queryWmiMethod?.Invoke(null, ["SELECT Name FROM Win32_Processor", "Name"]).Should().Be("");
-            var queryWmiIntMethod = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? queryWmiIntMethod = typeof(SystemInfo).GetMethod("QueryWmiFirstInt", BindingFlags.NonPublic | BindingFlags.Static);
             queryWmiIntMethod?.Invoke(null, ["SELECT NumberOfCores FROM Win32_Processor", "NumberOfCores"]).Should().Be(0);
             SystemInfo.ThrowInQueryWmiForTesting = false;
 
@@ -2686,29 +2705,29 @@ public class SystemInfoTests
 
             // Physical core count error path
             SystemInfo.ThrowInPhysicalCoreCountForTesting = true;
-            var fallbackMethod = typeof(SystemInfo).GetMethod("GetPhysicalCoreCountFallback", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? fallbackMethod = typeof(SystemInfo).GetMethod("GetPhysicalCoreCountFallback", BindingFlags.NonPublic | BindingFlags.Static);
             fallbackMethod?.Invoke(null, null).Should().Be(Environment.ProcessorCount);
             SystemInfo.ThrowInPhysicalCoreCountForTesting = false;
 
             // 6. SkipCpuidBrandForTesting
             SystemInfo.SkipCpuidBrandForTesting = true;
-            var brandMethod = typeof(SystemInfo).GetMethod("GetCpuBrandString", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? brandMethod = typeof(SystemInfo).GetMethod("GetCpuBrandString", BindingFlags.NonPublic | BindingFlags.Static);
             brandMethod?.Invoke(null, null).Should().NotBeNull();
             SystemInfo.SkipCpuidBrandForTesting = false;
 
             // 7. SkipSmbiosMaxSpeedForTesting & QueryCpuMaxSpeedMsr with SharedPawnIoDevice
             SystemInfo.SkipSmbiosMaxSpeedForTesting = true;
-            var origSharedPawn = HardwareMonitor.SharedPawnIoDevice;
+            IPawnIoTransport? origSharedPawn = HardwareMonitor.SharedPawnIoDevice;
             try
             {
                 // Test QueryCpuMaxSpeedMsr with successful ratio
-                var mockTransport = new MockPawnIoSpeedTransport([35UL]); // 35 * 100 = 3500 MHz
+                MockPawnIoSpeedTransport mockTransport = new([35UL]); // 35 * 100 = 3500 MHz
                 HardwareMonitor.SharedPawnIoDevice = mockTransport;
-                var msrSpeedMethod = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedMsr", BindingFlags.NonPublic | BindingFlags.Static);
+                MethodInfo? msrSpeedMethod = typeof(SystemInfo).GetMethod("QueryCpuMaxSpeedMsr", BindingFlags.NonPublic | BindingFlags.Static);
                 msrSpeedMethod?.Invoke(null, null);
 
                 // Test QueryCpuMaxSpeedMsr with throwing transport
-                var throwingTransport = new ThrowingPawnIoSpeedTransport();
+                ThrowingPawnIoSpeedTransport throwingTransport = new();
                 HardwareMonitor.SharedPawnIoDevice = throwingTransport;
                 msrSpeedMethod?.Invoke(null, null);
 
@@ -2739,10 +2758,10 @@ public class SystemInfoTests
             SystemInfo.GetSystemModel();
 
             // Additional CPU and Battery helper paths
-            var getSmbiosCore = typeof(SystemInfo).GetMethod("GetSmbiosCoreCount", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? getSmbiosCore = typeof(SystemInfo).GetMethod("GetSmbiosCoreCount", BindingFlags.NonPublic | BindingFlags.Static);
             getSmbiosCore?.Invoke(null, null);
 
-            var getArchFallback = typeof(SystemInfo).GetMethod("GetCpuArchitectureFallback", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? getArchFallback = typeof(SystemInfo).GetMethod("GetCpuArchitectureFallback", BindingFlags.NonPublic | BindingFlags.Static);
             getArchFallback?.Invoke(null, null);
 
             SystemInfo.ResetCaches();
@@ -2756,22 +2775,22 @@ public class SystemInfoTests
 
             // 9. ThrowInRamTypeForTesting
             SystemInfo.ThrowInRamTypeForTesting = true;
-            var ramWmi = typeof(SystemInfo).GetMethod("QueryRamTypeWmi", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? ramWmi = typeof(SystemInfo).GetMethod("QueryRamTypeWmi", BindingFlags.NonPublic | BindingFlags.Static);
             ramWmi?.Invoke(null, null).Should().Be("");
-            var ramSmbios = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? ramSmbios = typeof(SystemInfo).GetMethod("QueryRamTypeSmbios", BindingFlags.NonPublic | BindingFlags.Static);
             ramSmbios?.Invoke(null, null).Should().Be("");
 
             // 10. ThrowInNtPowerQueryForTesting and ThrowInRegistrySpeedForTesting
             SystemInfo.ThrowInNtPowerQueryForTesting = true;
             SystemInfo.ThrowInRegistrySpeedForTesting = true;
-            var ntSpeed = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? ntSpeed = typeof(SystemInfo).GetMethod("QueryNtPowerMaxMhz", BindingFlags.NonPublic | BindingFlags.Static);
             ntSpeed?.Invoke(null, null).Should().Be(0);
-            var regSpeed = typeof(SystemInfo).GetMethod("QueryRegistryProcessorSpeed", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo? regSpeed = typeof(SystemInfo).GetMethod("QueryRegistryProcessorSpeed", BindingFlags.NonPublic | BindingFlags.Static);
             regSpeed?.Invoke(null, null).Should().Be(0);
 
             // 11. DiskQuery.QueryDrive0Override & QueryAllDrivesOverride
-            var origPhys0 = DiskQuery.QueryDrive0Override;
-            var origAllDrives = DiskQuery.QueryAllDrivesOverride;
+            Func<DiskInfo?>? origPhys0 = DiskQuery.QueryDrive0Override;
+            Func<List<DiskInfo>>? origAllDrives = DiskQuery.QueryAllDrivesOverride;
             try
             {
                 DiskQuery.QueryDrive0Override = () => new DiskInfo { Model = "Samsung SSD 980", Vendor = "" };
@@ -2833,7 +2852,7 @@ public class SystemInfoTests
         try
         {
             AppSettings.InitPaths(tempDir);
-            var state = new HardwareState
+            HardwareState state = new()
             {
                 Graphics = ["NVIDIA GeForce RTX 4080 (Dedicated)"]
             };
@@ -2841,7 +2860,7 @@ public class SystemInfoTests
             File.WriteAllText(AppSettings.HardwareStatePath, json);
 
             // Set _gpusCache via reflection to only integrated or empty
-            var cacheField = typeof(SystemInfo).GetField("_gpusCache", BindingFlags.NonPublic | BindingFlags.Static);
+            FieldInfo? cacheField = typeof(SystemInfo).GetField("_gpusCache", BindingFlags.NonPublic | BindingFlags.Static);
             cacheField?.SetValue(null, Array.Empty<(string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)>());
 
             string color = SystemInfo.GetGpuColor();
@@ -2861,7 +2880,7 @@ public class SystemInfoTests
         finally
         {
             SystemInfo.ResetCaches();
-            try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (Directory.Exists(tempDir)) { Directory.Delete(tempDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
 
@@ -2882,13 +2901,21 @@ public class SystemInfoTests
 
     private sealed class MockPawnIoSpeedTransport(ulong[] returnValues) : IPawnIoTransport
     {
-        public ulong[] Execute(string name, ulong[]? input, int outLength) => returnValues;
+        public ulong[] Execute(string name, ulong[]? input, int outLength)
+        {
+            return returnValues;
+        }
+
         public void Dispose() { }
     }
 
     private sealed class ThrowingPawnIoSpeedTransport : IPawnIoTransport
     {
-        public ulong[] Execute(string name, ulong[]? input, int outLength) => throw new InvalidOperationException("Simulated MSR read failure");
+        public ulong[] Execute(string name, ulong[]? input, int outLength)
+        {
+            throw new InvalidOperationException("Simulated MSR read failure");
+        }
+
         public void Dispose() { }
     }
 }

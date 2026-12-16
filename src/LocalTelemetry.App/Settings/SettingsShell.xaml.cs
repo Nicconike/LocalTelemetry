@@ -16,11 +16,13 @@ using LocalTelemetry.Core.Config;
 using LocalTelemetry.Core.Diagnostics;
 using LocalTelemetry.Core.Hardware;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+using System.Reflection;
 
 namespace LocalTelemetry.App.Settings;
 
 [SupportedOSPlatform("windows")]
-public sealed partial class SettingsShell : Window
+public sealed partial class SettingsShell : Window, IDisposable
 {
     /// <summary>Fires after settings are saved from the UI.</summary>
     public event Action? SettingsApplied;
@@ -46,14 +48,17 @@ public sealed partial class SettingsShell : Window
 
     public new void Show()
     {
-        if (SkipShowForTesting) return;
+        if (SkipShowForTesting)
+        {
+            return;
+        }
+
         base.Show();
     }
 
     public new bool Activate()
     {
-        if (SkipShowForTesting) return true;
-        return base.Activate();
+        return SkipShowForTesting || base.Activate();
     }
 
     private const string SettingsHost = "localtelemetry.settings";
@@ -135,12 +140,16 @@ public sealed partial class SettingsShell : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        var handle = new WindowInteropHelper(this).Handle;
+        nint handle = new WindowInteropHelper(this).Handle;
         if (handle != IntPtr.Zero)
         {
             int style = NativeMethods.GetWindowLong(handle, NativeMethods.GWL_STYLE);
             style |= NativeMethods.WS_CAPTION | NativeMethods.WS_SYSMENU | NativeMethods.WS_MINIMIZEBOX | NativeMethods.WS_MAXIMIZEBOX;
-            NativeMethods.SetWindowLong(handle, NativeMethods.GWL_STYLE, style);
+            int prevStyle = NativeMethods.SetWindowLong(handle, NativeMethods.GWL_STYLE, style);
+            if (prevStyle == 0)
+            {
+                Log.Debug("SetWindowLong returned 0 in OnSourceInitialized");
+            }
         }
     }
 
@@ -149,12 +158,14 @@ public sealed partial class SettingsShell : Window
         try
         {
             if (ThrowInSetWindowIconForTesting)
+            {
                 throw new InvalidOperationException("Simulated window icon failure");
+            }
 
             string? exePath = Environment.ProcessPath;
             if (exePath is not null)
             {
-                using var sysIcon = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
+                using Icon? sysIcon = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
                 if (sysIcon is not null)
                 {
                     Icon = Imaging.CreateBitmapSourceFromHIcon(
@@ -177,13 +188,19 @@ public sealed partial class SettingsShell : Window
             _lastProcessorTime = _currentProcess.TotalProcessorTime;
             _lastUsageCheckTime = DateTime.UtcNow;
 
-            _appUsageTimer = new System.Windows.Threading.DispatcherTimer();
-            _appUsageTimer.Interval = TimeSpan.FromSeconds(2);
+            _appUsageTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(2)
+            };
             _appUsageTimer.Tick += OnAppUsageTick;
             _appUsageTimer.Start();
         }
 
-        if (_webViewReady) return;
+        if (_webViewReady)
+        {
+            return;
+        }
+
         if (SkipWebView2InitForTesting)
         {
             SetupTimersAndSubscriptions();
@@ -224,7 +241,7 @@ public sealed partial class SettingsShell : Window
                 ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalTelemetry", "webview2_data")
                 : Path.Combine(exeDir, "webview2_data");
 
-            var envOptions = new CoreWebView2EnvironmentOptions
+            CoreWebView2EnvironmentOptions envOptions = new()
             {
                 Language = "en-GB",
                 AdditionalBrowserArguments = "--disable-features=CalculateNativeWinOcclusion,EyeDropper,Translate,OptimizationHints,MediaRouter --renderer-process-limit=1 --js-flags=\"--max-old-space-size=32 --optimize-for-size\" --disable-gpu-shader-disk-cache --disable-background-networking --aggressive-cache-discard --force-dark-mode",
@@ -319,13 +336,21 @@ public sealed partial class SettingsShell : Window
 
     private void OnTrafficTodayTimerTick()
     {
-        if (!SkipShowForTesting && (!IsVisible || WindowState == WindowState.Minimized)) return;
+        if (!SkipShowForTesting && (!IsVisible || WindowState == WindowState.Minimized))
+        {
+            return;
+        }
+
         SendTrafficToday();
     }
 
     internal void OnAppUsageTick(object? s, EventArgs ev)
     {
-        if (_currentProcess == null) return;
+        if (_currentProcess == null)
+        {
+            return;
+        }
+
         if (!SkipShowForTesting && (!IsVisible || WindowState == WindowState.Minimized))
         {
             try
@@ -341,10 +366,10 @@ public sealed partial class SettingsShell : Window
         try
         {
             _currentProcess.Refresh();
-            var cpuTime = _currentProcess.TotalProcessorTime;
-            var now = DateTime.UtcNow;
-            var timeDelta = now - _lastUsageCheckTime;
-            var cpuDelta = cpuTime - _lastProcessorTime;
+            TimeSpan cpuTime = _currentProcess.TotalProcessorTime;
+            DateTime now = DateTime.UtcNow;
+            TimeSpan timeDelta = now - _lastUsageCheckTime;
+            TimeSpan cpuDelta = cpuTime - _lastProcessorTime;
 
             _lastProcessorTime = cpuTime;
             _lastUsageCheckTime = now;
@@ -398,7 +423,9 @@ public sealed partial class SettingsShell : Window
         try
         {
             if (ThrowInWebMessageForTesting)
+            {
                 throw new InvalidOperationException("Simulated web message error");
+            }
 
             using JsonDocument doc = JsonDocument.Parse(json);
             JsonElement root = doc.RootElement;
@@ -417,7 +444,10 @@ public sealed partial class SettingsShell : Window
                 case "getSettings": SendSettings(); break;
                 case "saveSettings":
                     if (root.TryGetProperty(PayloadProp, out JsonElement payload))
+                    {
                         ApplySettings(payload);
+                    }
+
                     break;
                 case "getNics": SendNics(); break;
                 case "getTrafficMonths": SendTrafficMonths(); break;
@@ -431,7 +461,10 @@ public sealed partial class SettingsShell : Window
                     {
                         try
                         {
-                            await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(TrafficHistoryStore.HistoryFile);
+                            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240))
+                            {
+                                await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(TrafficHistoryStore.HistoryFile);
+                            }
                         }
                         catch (Exception ex)
                         {
@@ -452,7 +485,11 @@ public sealed partial class SettingsShell : Window
 
     private static void HandleFrontendLog(JsonElement root)
     {
-        if (!root.TryGetProperty(PayloadProp, out JsonElement payload)) return;
+        if (!root.TryGetProperty(PayloadProp, out JsonElement payload))
+        {
+            return;
+        }
+
         string level = payload.TryGetProperty("level", out JsonElement l) ? l.GetString() ?? "error" : "error";
         string message = payload.TryGetProperty("message", out JsonElement m) ? m.GetString() ?? string.Empty : string.Empty;
         string? detail = payload.TryGetProperty("detail", out JsonElement d) ? d.GetString() : null;
@@ -469,7 +506,7 @@ public sealed partial class SettingsShell : Window
         }
     }
 
-    private void HandleOpenUrl(JsonElement root)
+    private static void HandleOpenUrl(JsonElement root)
     {
         if (!root.TryGetProperty(PayloadProp, out JsonElement urlPayload)
             || !urlPayload.TryGetProperty("url", out JsonElement urlEl))
@@ -488,11 +525,15 @@ public sealed partial class SettingsShell : Window
                 return;
             }
 
-            var psi = new ProcessStartInfo { FileName = parsedUri.AbsoluteUri, UseShellExecute = true };
+            ProcessStartInfo psi = new() { FileName = parsedUri.AbsoluteUri, UseShellExecute = true };
             if (UrlProcessLauncher is not null)
+            {
                 UrlProcessLauncher(psi);
+            }
             else if (!SkipShowForTesting && !SkipWebView2InitForTesting)
+            {
                 Process.Start(psi);
+            }
         }
         else
         {
@@ -503,7 +544,9 @@ public sealed partial class SettingsShell : Window
     private static void HandleOpenFolder(JsonElement root)
     {
         if (!root.TryGetProperty(PayloadProp, out JsonElement folderPayload))
+        {
             return;
+        }
 
         string? specificPath = folderPayload.TryGetProperty("path", out JsonElement pEl) ? pEl.GetString() : null;
         if (!string.IsNullOrWhiteSpace(specificPath) && (File.Exists(specificPath) || Directory.Exists(specificPath)))
@@ -528,7 +571,7 @@ public sealed partial class SettingsShell : Window
         }
 
         string explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-        var psi = new ProcessStartInfo
+        ProcessStartInfo psi = new()
         {
             FileName = explorerPath,
             Arguments = File.Exists(specificPath) ? $"/select,\"{specificPath}\"" : $"\"{specificPath}\"",
@@ -558,7 +601,10 @@ public sealed partial class SettingsShell : Window
             folderLabel = "data";
         }
 
-        if (string.IsNullOrEmpty(dirToOpen) || !Directory.Exists(dirToOpen)) return;
+        if (string.IsNullOrEmpty(dirToOpen) || !Directory.Exists(dirToOpen))
+        {
+            return;
+        }
 
         Log.Info($"Opened {folderLabel} folder in Windows Explorer ({dirToOpen})");
         if (FolderLauncherAction is not null)
@@ -568,7 +614,7 @@ public sealed partial class SettingsShell : Window
         }
 
         string explorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-        var psi = new ProcessStartInfo
+        ProcessStartInfo psi = new()
         {
             FileName = explorerPath,
             Arguments = $"\"{dirToOpen}\"",
@@ -580,14 +626,22 @@ public sealed partial class SettingsShell : Window
     private static void LaunchFolderProcess(ProcessStartInfo psi)
     {
         if (FolderProcessLauncher is not null)
+        {
             FolderProcessLauncher(psi);
+        }
         else if (!SkipShowForTesting && !SkipWebView2InitForTesting)
+        {
             Process.Start(psi);
+        }
     }
 
     internal void HandleExportDatabase(JsonElement root)
     {
-        if (!root.TryGetProperty(PayloadProp, out JsonElement payload)) return;
+        if (!root.TryGetProperty(PayloadProp, out JsonElement payload))
+        {
+            return;
+        }
+
         string content = payload.TryGetProperty("content", out JsonElement c) ? c.GetString() ?? string.Empty : string.Empty;
         string defaultFileName = payload.TryGetProperty("defaultFileName", out JsonElement f) ? f.GetString() ?? "internet_usage.jsonl" : "internet_usage.jsonl";
 
@@ -602,7 +656,7 @@ public sealed partial class SettingsShell : Window
             }
             else
             {
-                var sfd = new Microsoft.Win32.SaveFileDialog
+                Microsoft.Win32.SaveFileDialog sfd = new()
                 {
                     Title = "Export Traffic Database",
                     Filter = "JSON Lines (*.jsonl)|*.jsonl|All files (*.*)|*.*",
@@ -671,8 +725,12 @@ public sealed partial class SettingsShell : Window
             PostJsonActionOverride(json);
             return;
         }
-        var wv = WebView;
-        if (!_webViewReady || wv is null || wv.CoreWebView2 is null) return;
+        WebView2? wv = WebView;
+        if (!_webViewReady || wv is null || wv.CoreWebView2 is null)
+        {
+            return;
+        }
+
         wv.CoreWebView2.PostWebMessageAsJson(json);
     }
 
@@ -684,7 +742,11 @@ public sealed partial class SettingsShell : Window
     /// <summary>Pushes fresh traffic history records and today's usage totals to the frontend.</summary>
     public void RefreshTrafficHistory()
     {
-        if (!_webViewReady) return;
+        if (!_webViewReady)
+        {
+            return;
+        }
+
         SendTrafficToday();
         SendTrafficMonths();
     }
@@ -711,16 +773,16 @@ public sealed partial class SettingsShell : Window
 
     private void SendSettings()
     {
-        var (constrained, availableWidth) = TaskbarSlotStatusProvider?.Invoke() ?? (false, 0);
-        var dto = SettingsDtoMapping.ToDto(_cfg, constrained, availableWidth);
-        var json = JsonSerializer.Serialize(new { type = "settings", payload = dto }, JsonOut);
+        (bool constrained, int availableWidth) = TaskbarSlotStatusProvider?.Invoke() ?? (false, 0);
+        SettingsDto dto = SettingsDtoMapping.ToDto(_cfg, constrained, availableWidth);
+        string json = JsonSerializer.Serialize(new { type = "settings", payload = dto }, JsonOut);
         Log.Debug($"Dispatched configuration to settings UI (overlay visible: {dto.Overlay.Visible}, constrained: {constrained})");
         PostJson(json);
     }
 
     private void SendNics()
     {
-        var nics = GetActiveNics();
+        List<string> nics = GetActiveNics();
         _lastNics = nics;
         var envelope = new { type = "nics", payload = nics };
         PostJson(JsonSerializer.Serialize(envelope, JsonOut));
@@ -733,7 +795,7 @@ public sealed partial class SettingsShell : Window
     /// </summary>
     private static List<string> GetActiveNics()
     {
-        return NetworkInterface.GetAllNetworkInterfaces()
+        return [.. NetworkInterface.GetAllNetworkInterfaces()
             .Where(n => n.OperationalStatus == OperationalStatus.Up
                      && (n.NetworkInterfaceType == NetworkInterfaceType.Ethernet
                       || n.NetworkInterfaceType == (NetworkInterfaceType)62
@@ -742,8 +804,7 @@ public sealed partial class SettingsShell : Window
                       || n.NetworkInterfaceType == (NetworkInterfaceType)117))
             .Select(n => (nic: n, gw: SafeGetGateways(n)))
             .Where(x => x.gw.Count > 0)
-            .Select(x => $"{x.nic.Name} ({x.nic.Description})")
-            .ToList();
+            .Select(x => $"{x.nic.Name} ({x.nic.Description})")];
     }
 
     /// <summary>
@@ -754,12 +815,12 @@ public sealed partial class SettingsShell : Window
     {
         try
         {
-            var gw = nic.GetIPProperties()?.GatewayAddresses;
-            if (gw is null || gw.Count == 0) return [];
-            return gw
-                .Where(g => g.Address is not null && !g.Address.ToString().StartsWith("0."))
-                .Select(g => g.Address)
-                .ToList();
+            GatewayIPAddressInformationCollection? gw = nic.GetIPProperties()?.GatewayAddresses;
+            return gw is null || gw.Count == 0
+                ? []
+                : [.. gw
+                .Where(g => g.Address is not null && !g.Address.ToString().StartsWith("0.", StringComparison.Ordinal))
+                .Select(g => g.Address)];
         }
         catch (Exception ex)
         {
@@ -771,16 +832,23 @@ public sealed partial class SettingsShell : Window
     /// <summary>Debounced handler for <see cref="NetworkChange.NetworkAddressChanged"/>.</summary>
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
     {
-        if (!SkipShowForTesting && (!IsVisible || WindowState == WindowState.Minimized)) return;
+        if (!SkipShowForTesting && (!IsVisible || WindowState == WindowState.Minimized))
+        {
+            return;
+        }
+
         _nicDebounceTimer?.Change(1000, Timeout.Infinite);
     }
 
     /// <summary>Checks if the active NIC list changed and sends an update to the frontend.</summary>
     private void CheckAndSendNics()
     {
-        if (!_webViewReady) return;
+        if (!_webViewReady)
+        {
+            return;
+        }
 
-        var current = GetActiveNics();
+        List<string> current = GetActiveNics();
         if (_lastNics is null || !_lastNics.SequenceEqual(current))
         {
             _lastNics = current;
@@ -793,7 +861,7 @@ public sealed partial class SettingsShell : Window
     // Traffic history
     private void SendAllTrafficHistory()
     {
-        var allRecords = TrafficHistoryStore.GetAll();
+        List<DailyRecord> allRecords = TrafficHistoryStore.GetAll();
         var mapped = allRecords.Select(r => new
         {
             date = $"{r.Day:D2}-{r.Month:D2}-{r.Year:D4}",
@@ -803,8 +871,8 @@ public sealed partial class SettingsShell : Window
             source = r.Source,
         }).ToList();
 
-        var (td, tu) = TrafficHistoryStore.GetToday();
-        var payload = new Dictionary<string, object?>
+        (long td, long tu) = TrafficHistoryStore.GetToday();
+        Dictionary<string, object?> payload = new()
         {
             ["records"] = mapped,
             ["todayDown"] = td,
@@ -818,9 +886,12 @@ public sealed partial class SettingsShell : Window
     /// <summary>Sends a live update of today's network traffic to the frontend. Called every 5 seconds by the timer.</summary>
     private void SendTrafficToday()
     {
-        if (!_webViewReady) return;
+        if (!_webViewReady)
+        {
+            return;
+        }
 
-        var (td, tu) = TrafficHistoryStore.GetToday();
+        (long td, long tu) = TrafficHistoryStore.GetToday();
         var payload = new { downBytes = td, upBytes = tu };
         var envelope = new { type = "trafficToday", payload };
         PostJson(JsonSerializer.Serialize(envelope, JsonOut));
@@ -840,7 +911,7 @@ public sealed partial class SettingsShell : Window
 
     private void SendTrafficMonths()
     {
-        var months = TrafficHistoryStore.GetAvailableMonths();
+        List<string> months = TrafficHistoryStore.GetAvailableMonths();
         months = [.. months.OrderByDescending(m => m)];
         var envelope = new { type = "trafficMonths", payload = months };
         PostJson(JsonSerializer.Serialize(envelope, JsonOut));
@@ -852,10 +923,10 @@ public sealed partial class SettingsShell : Window
     {
         try
         {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
+            using JsonDocument doc = JsonDocument.Parse(json);
+            JsonElement root = doc.RootElement;
             string content = "";
-            if (root.TryGetProperty("payload", out var p) && p.TryGetProperty("content", out var c))
+            if (root.TryGetProperty("payload", out JsonElement p) && p.TryGetProperty("content", out JsonElement c))
             {
                 content = c.GetString() ?? "";
             }
@@ -874,14 +945,7 @@ public sealed partial class SettingsShell : Window
 
             int days;
             string trimmed = content.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
-            if (trimmed.StartsWith('{') || trimmed.StartsWith('['))
-            {
-                days = JsonlTrafficImporter.Import(trimmed);
-            }
-            else
-            {
-                days = DatImporter.Import(trimmed);
-            }
+            days = trimmed.StartsWith('{') || trimmed.StartsWith('[') ? JsonlTrafficImporter.Import(trimmed) : DatImporter.Import(trimmed);
 
             TrafficHistoryStore.Save();
             Log.Info($"User imported network usage database ({days} day{(days == 1 ? "" : "s")} recorded)");
@@ -907,7 +971,9 @@ public sealed partial class SettingsShell : Window
         try
         {
             if (ThrowInImportWindowsUsageForTesting)
+            {
                 throw new InvalidOperationException("Simulated import windows usage error");
+            }
 
             if (!root.TryGetProperty(PayloadProp, out JsonElement payload)
                 || !payload.TryGetProperty("startDate", out JsonElement startEl)
@@ -947,7 +1013,13 @@ public sealed partial class SettingsShell : Window
                 return;
             }
 
-            var result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end);
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240))
+            {
+                PostWindowsImportResult(false, 0, 0, 0, "Windows 10 or later is required for SRUM import.");
+                return;
+            }
+
+            WindowsUsageImportResult result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end);
             PostWindowsImportResult(result.Success, result.DaysImported, result.DownBytes, result.UpBytes, result.Message ?? result.ErrorMessage);
 
             if (result.Success && result.DaysImported > 0)
@@ -985,10 +1057,13 @@ public sealed partial class SettingsShell : Window
         try
         {
             if (ThrowInUpdateCheckForTesting)
+            {
                 throw new InvalidOperationException("Simulated update check error");
+            }
+
             Log.Debug($"Dispatching software update check (Forced: {force})");
-            var result = await _updateChecker.CheckForUpdatesAsync(force).ConfigureAwait(false);
-            var resJson = JsonSerializer.Serialize(new
+            UpdateCheckResult result = await _updateChecker.CheckForUpdatesAsync(force).ConfigureAwait(false);
+            string resJson = JsonSerializer.Serialize(new
             {
                 type = "updateCheckResult",
                 payload = result
@@ -999,13 +1074,13 @@ public sealed partial class SettingsShell : Window
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to dispatch software update check to frontend");
-            var errResult = new UpdateCheckResult
+            UpdateCheckResult errResult = new()
             {
                 IsUpdateAvailable = false,
                 CurrentVersion = UpdateCheckService.GetCurrentVersionString(),
                 ErrorMessage = ex.Message
             };
-            var resJson = JsonSerializer.Serialize(new { type = "updateCheckResult", payload = errResult }, JsonOut);
+            string resJson = JsonSerializer.Serialize(new { type = "updateCheckResult", payload = errResult }, JsonOut);
             await Dispatcher.InvokeAsync(() => PostJson(resJson));
         }
     }
@@ -1014,22 +1089,22 @@ public sealed partial class SettingsShell : Window
     // System info
     private void SendSystemInfo()
     {
-        var (version, buildDate) = GetAppVersionInfo();
+        (string? version, string? buildDate) = GetAppVersionInfo();
         string exeDir = AppContext.BaseDirectory;
         bool standardMode = File.Exists(Path.Combine(exeDir, "app.mode"));
         string deploymentMode = standardMode ? "Standard" : "Portable";
         string targetRuntime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
 
-        var gpuList = BuildGpuList();
-        var nics = SystemInfo.GetNics();
+        List<GpuInfoDto> gpuList = BuildGpuList();
+        (string Name, string Manufacturer)[] nics = SystemInfo.GetNics();
         string systemType = SystemInfo.GetSystemTypeLabel();
 
         long totalRamBytes = SystemInfo.GetTotalRamBytes();
         string? ramGbStr = totalRamBytes > 0
             ? $"{totalRamBytes / (1024.0 * 1024.0 * 1024.0):F1}" : null;
-        var allDisks = SystemInfo.GetAllDisks();
+        List<DiskInfo> allDisks = SystemInfo.GetAllDisks();
 
-        var payload = new Dictionary<string, object?>
+        Dictionary<string, object?> payload = new()
         {
             ["version"] = version,
             ["buildDate"] = buildDate,
@@ -1098,24 +1173,35 @@ public sealed partial class SettingsShell : Window
 
     private static (string version, string buildDate) GetAppVersionInfo()
     {
-        var asm = typeof(SettingsShell).Assembly;
-        var infoVerAttr = asm.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        Assembly asm = typeof(SettingsShell).Assembly;
+        AssemblyInformationalVersionAttribute? infoVerAttr = asm.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
             .FirstOrDefault();
 
         string version = infoVerAttr?.InformationalVersion ?? asm.GetName()?.Version?.ToString() ?? "0.0.0";
-        if (version.Contains('+')) version = version.Split('+')[0];
+        if (version.Contains('+'))
+        {
+            version = version.Split('+')[0];
+        }
 
         string buildDate = string.Empty;
         try
         {
             if (ThrowInBuildDateForTesting)
+            {
                 throw new InvalidOperationException("Simulated build date failure");
+            }
+
             string assemblyPath = Path.Combine(AppContext.BaseDirectory, $"{asm.GetName().Name}.dll");
             if (!File.Exists(assemblyPath))
+            {
                 assemblyPath = Environment.ProcessPath ?? assemblyPath;
+            }
+
             if (File.Exists(assemblyPath))
+            {
                 buildDate = File.GetLastWriteTime(assemblyPath).ToString("dd-MM-yyyy, hh:mm tt", CultureInfo.InvariantCulture);
+            }
         }
         catch (Exception ex) { Log.Error(ex, "Failed to determine application build timestamp"); }
 
@@ -1137,76 +1223,116 @@ public sealed partial class SettingsShell : Window
     private static void AppendBatteryInfo(Dictionary<string, object?> payload)
     {
         string bm = SystemInfo.GetBatteryManufacturer();
-        if (!string.IsNullOrEmpty(bm)) payload["batteryManufacturer"] = bm;
+        if (!string.IsNullOrEmpty(bm))
+        {
+            payload["batteryManufacturer"] = bm;
+        }
+
         string bn = SystemInfo.GetBatteryDeviceName();
-        if (!string.IsNullOrEmpty(bn)) payload["batteryDeviceName"] = bn;
+        if (!string.IsNullOrEmpty(bn))
+        {
+            payload["batteryDeviceName"] = bn;
+        }
+
         string dc = SystemInfo.GetBatteryDesignCapacity();
-        if (!string.IsNullOrEmpty(dc)) payload["batteryDesignCapacity"] = dc;
+        if (!string.IsNullOrEmpty(dc))
+        {
+            payload["batteryDesignCapacity"] = dc;
+        }
+
         string fc = SystemInfo.GetBatteryFullChargedCapacity();
-        if (!string.IsNullOrEmpty(fc)) payload["batteryFullChargedCapacity"] = fc;
+        if (!string.IsNullOrEmpty(fc))
+        {
+            payload["batteryFullChargedCapacity"] = fc;
+        }
 
         double health = SystemInfo.GetBatteryHealthPct();
-        if (health > 0) payload["batteryHealthPct"] = health;
+        if (health > 0)
+        {
+            payload["batteryHealthPct"] = health;
+        }
+
         double wear = SystemInfo.GetBatteryWearLevelPct();
-        if (health > 0) payload["batteryWearLevelPct"] = wear;
+        if (health > 0)
+        {
+            payload["batteryWearLevelPct"] = wear;
+        }
+
         int cycles = SystemInfo.GetBatteryCycleCount();
-        if (cycles > 0) payload["batteryCycleCount"] = cycles;
+        if (cycles > 0)
+        {
+            payload["batteryCycleCount"] = cycles;
+        }
     }
 
     private static void AppendDesktopPsuInfo(Dictionary<string, object?> payload)
     {
         string psuName = SystemInfo.GetPsuName();
-        if (!string.IsNullOrEmpty(psuName)) payload["psu"] = psuName;
+        if (!string.IsNullOrEmpty(psuName))
+        {
+            payload["psu"] = psuName;
+        }
+
         string psuCap = SystemInfo.GetPsuMaxCapacity();
-        if (!string.IsNullOrEmpty(psuCap)) payload["psuCapacity"] = psuCap;
+        if (!string.IsNullOrEmpty(psuCap))
+        {
+            payload["psuCapacity"] = psuCap;
+        }
     }
 
     private sealed record GpuInfoDto(string Name, string Vendor, bool Dedicated, string? VramGb, string? Driver, string? TdpW);
 
     private static List<GpuInfoDto> BuildGpuList()
     {
-        var gpus = SystemInfo.GetGpus();
+        (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)[] gpus = SystemInfo.GetGpus();
         if (gpus.Any(g => g.Vendor == NvidiaVendor) && !NvGpuMonitor.LatestData.HasValue)
         {
-            using var nvml = new NvGpuMonitor();
-            if (nvml.IsAvailable) nvml.Query();
+            using NvGpuMonitor nvml = new();
+            if (nvml.IsAvailable)
+            {
+                nvml.Query();
+            }
         }
 
-        using var amdMon = gpus.Any(g => g.Vendor == "AMD" && g.IsDedicated) ? new AmdGpuMonitor() : null;
+        using AmdGpuMonitor? amdMon = gpus.Any(g => g.Vendor == "AMD" && g.IsDedicated) ? new AmdGpuMonitor() : null;
         float? amdTdpW = amdMon?.IsAvailable == true ? amdMon.GetPowerLimitW() : null;
 
-        return gpus.Select(g =>
+        return [.. gpus.Select(g =>
         {
             string? vramGb = FormatGpuVramGb(g);
             string? driver = g.Vendor == NvidiaVendor ? NvGpuMonitor.LatestDriverVersion : g.DriverVersion;
             string? tdpW = FormatGpuTdpW(g, amdTdpW);
 
             return new GpuInfoDto(g.Name, g.Vendor, g.IsDedicated, vramGb, driver, tdpW);
-        }).ToList();
+        })];
     }
 
     private static string? FormatGpuVramGb((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g)
     {
-        if (g.Vendor == NvidiaVendor && NvGpuMonitor.LatestData.HasValue)
-            return $"{NvGpuMonitor.LatestData.Value.VramTotalMb / 1024f:F1}";
-        if (g.VramBytes.HasValue)
-            return $"{g.VramBytes.Value / (1024.0 * 1024.0 * 1024.0):F1}";
-        return null;
+        return (g.Vendor == NvidiaVendor && NvGpuMonitor.LatestData.HasValue, g.VramBytes) switch
+        {
+            (true, _) => $"{NvGpuMonitor.LatestData!.Value.VramTotalMb / 1024f:F1}",
+            (false, long vram) => $"{vram / (1024.0 * 1024.0 * 1024.0):F1}",
+            _ => null,
+        };
     }
 
     private static string? FormatGpuTdpW((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g, float? amdTdpW)
     {
-        if (g.Vendor == NvidiaVendor && NvGpuMonitor.LatestData.HasValue && NvGpuMonitor.LatestData.Value.TdpW > 0)
-            return $"{NvGpuMonitor.LatestData.Value.TdpW:F0} W";
-        if (g.Vendor == "AMD" && amdTdpW.HasValue && amdTdpW.Value > 0)
-            return $"{amdTdpW.Value:F0} W";
-        return null;
+        return g.Vendor switch
+        {
+            NvidiaVendor when NvGpuMonitor.LatestData.HasValue && NvGpuMonitor.LatestData.Value.TdpW > 0
+                => $"{NvGpuMonitor.LatestData.Value.TdpW:F0} W",
+            "AMD" when amdTdpW.HasValue && amdTdpW.Value > 0
+                => $"{amdTdpW.Value:F0} W",
+            _ => null,
+        };
     }
 
     // Settings application
     private void ApplySettings(JsonElement payload)
     {
-        var dto = JsonSerializer.Deserialize<SettingsDto>(payload.GetRawText(), JsonIn);
+        SettingsDto? dto = JsonSerializer.Deserialize<SettingsDto>(payload.GetRawText(), JsonIn);
         if (dto is null)
         {
             Log.Error("Failed to apply settings due to invalid payload data");
@@ -1222,8 +1348,8 @@ public sealed partial class SettingsShell : Window
 
             if (before != after)
             {
-                var diffs = ComputeSettingsDiff(before, after);
-                foreach (var diff in diffs.Where(d => !string.IsNullOrWhiteSpace(d)))
+                List<string> diffs = ComputeSettingsDiff(before, after);
+                foreach (string? diff in diffs.Where(d => !string.IsNullOrWhiteSpace(d)))
                 {
                     Log.Info(diff);
                 }
@@ -1246,11 +1372,11 @@ public sealed partial class SettingsShell : Window
 
     private static List<string> ComputeSettingsDiff(string beforeJson, string afterJson)
     {
-        var rawChanges = new List<(string Path, string OldVal, string NewVal)>();
+        List<(string Path, string OldVal, string NewVal)> rawChanges = [];
         try
         {
-            using var docBefore = JsonDocument.Parse(beforeJson);
-            using var docAfter = JsonDocument.Parse(afterJson);
+            using JsonDocument docBefore = JsonDocument.Parse(beforeJson);
+            using JsonDocument docAfter = JsonDocument.Parse(afterJson);
             CompareElements(docBefore.RootElement, docAfter.RootElement, "", rawChanges);
         }
         catch (Exception ex)
@@ -1262,15 +1388,15 @@ public sealed partial class SettingsShell : Window
         const string groupColorsPrefix = "overlay.groupcolors.";
         const string metricColorsPrefix = "overlay.metriccolors.";
 
-        var alertChanges = rawChanges.Where(c => c.Path.StartsWith("alerts.", StringComparison.OrdinalIgnoreCase)).ToList();
-        var colorChanges = rawChanges.Where(c => c.Path.StartsWith(groupColorsPrefix, StringComparison.OrdinalIgnoreCase)
-                                              || c.Path.StartsWith(metricColorsPrefix, StringComparison.OrdinalIgnoreCase)).ToList();
-        var layoutChanges = rawChanges.Where(c => c.Path.Equals(OverlayLayoutPresetPath, StringComparison.OrdinalIgnoreCase)
+        List<(string Path, string OldVal, string NewVal)> alertChanges = [.. rawChanges.Where(c => c.Path.StartsWith("alerts.", StringComparison.OrdinalIgnoreCase))];
+        List<(string Path, string OldVal, string NewVal)> colorChanges = [.. rawChanges.Where(c => c.Path.StartsWith(groupColorsPrefix, StringComparison.OrdinalIgnoreCase)
+                                              || c.Path.StartsWith(metricColorsPrefix, StringComparison.OrdinalIgnoreCase))];
+        List<(string Path, string OldVal, string NewVal)> layoutChanges = [.. rawChanges.Where(c => c.Path.Equals(OverlayLayoutPresetPath, StringComparison.OrdinalIgnoreCase)
                                                || c.Path.Equals(OverlayColumnsPath, StringComparison.OrdinalIgnoreCase)
                                                || c.Path.Equals(OverlayRow1Path, StringComparison.OrdinalIgnoreCase)
-                                               || c.Path.Equals(OverlayMetricsPath, StringComparison.OrdinalIgnoreCase)).ToList();
+                                               || c.Path.Equals(OverlayMetricsPath, StringComparison.OrdinalIgnoreCase))];
 
-        var result = rawChanges
+        List<string> result = [.. rawChanges
             .Where(c => !c.Path.StartsWith("alerts.", StringComparison.OrdinalIgnoreCase)
                      && !c.Path.StartsWith(groupColorsPrefix, StringComparison.OrdinalIgnoreCase)
                      && !c.Path.StartsWith(metricColorsPrefix, StringComparison.OrdinalIgnoreCase)
@@ -1279,8 +1405,7 @@ public sealed partial class SettingsShell : Window
                      && !c.Path.Equals(OverlayRow1Path, StringComparison.OrdinalIgnoreCase)
                      && !c.Path.Equals(OverlayMetricsPath, StringComparison.OrdinalIgnoreCase))
             .Select(c => FormatHumanReadableChange(c.Path, c.OldVal, c.NewVal))
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .ToList();
+            .Where(s => !string.IsNullOrWhiteSpace(s))];
 
         if (layoutChanges.Count > 0)
         {
@@ -1322,22 +1447,28 @@ public sealed partial class SettingsShell : Window
         (string OldVal, string NewVal) masterToggle)
     {
         if (masterToggle.NewVal.Equals("false", StringComparison.OrdinalIgnoreCase))
-            return "Alerts disabled";
-
-        var enabledSummaries = new List<string>();
-        foreach (var (toggleKey, threshKey, label, unit, isLow) in AlertMetricPairs)
         {
-            if (!map.TryGetValue(toggleKey, out var toggle) ||
+            return "Alerts disabled";
+        }
+
+        List<string> enabledSummaries = [];
+        foreach ((string? toggleKey, string? threshKey, string? label, string? unit, bool isLow) in AlertMetricPairs)
+        {
+            if (!map.TryGetValue(toggleKey, out (string OldVal, string NewVal) toggle) ||
                 !toggle.NewVal.Equals("true", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
             string prefix = isLow ? "≤ " : "";
-            if (map.TryGetValue(threshKey, out var thresh))
+            if (map.TryGetValue(threshKey, out (string OldVal, string NewVal) thresh))
+            {
                 enabledSummaries.Add($"{label} ({prefix}{thresh.NewVal}{unit})");
+            }
             else
+            {
                 enabledSummaries.Add(label);
+            }
         }
 
         return enabledSummaries.Count > 0
@@ -1350,11 +1481,14 @@ public sealed partial class SettingsShell : Window
         (string ToggleKey, string ThreshKey, string Label, string Unit, bool IsLow) pair,
         HashSet<string> handledKeys)
     {
-        var (toggleKey, threshKey, label, unit, isLow) = pair;
-        bool hasToggle = map.TryGetValue(toggleKey, out var toggle);
-        bool hasThresh = map.TryGetValue(threshKey, out var thresh);
+        (string? toggleKey, string? threshKey, string? label, string? unit, bool isLow) = pair;
+        bool hasToggle = map.TryGetValue(toggleKey, out (string OldVal, string NewVal) toggle);
+        bool hasThresh = map.TryGetValue(threshKey, out (string OldVal, string NewVal) thresh);
 
-        if (!hasToggle && !hasThresh) return null;
+        if (!hasToggle && !hasThresh)
+        {
+            return null;
+        }
 
         string prefix = isLow ? "≤ " : "";
         if (hasToggle && hasThresh)
@@ -1378,31 +1512,40 @@ public sealed partial class SettingsShell : Window
 
     private static string ConsolidateAlertsDiff(List<(string Path, string OldVal, string NewVal)> alertChanges)
     {
-        var map = alertChanges.ToDictionary(
+        Dictionary<string, (string OldVal, string NewVal)> map = alertChanges.ToDictionary(
             c => c.Path.ToLowerInvariant(),
             c => (OldVal: c.OldVal.Trim('"').Trim(), NewVal: c.NewVal.Trim('"').Trim()));
 
-        if (map.TryGetValue("alerts.enabled", out var masterToggle))
+        if (map.TryGetValue("alerts.enabled", out (string OldVal, string NewVal) masterToggle))
+        {
             return FormatMasterAlertToggle(map, masterToggle);
+        }
 
-        var formattedItems = new List<string>();
-        var handledKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<string> formattedItems = [];
+        HashSet<string> handledKeys = [with(StringComparer.OrdinalIgnoreCase)];
 
-        foreach (var pair in AlertMetricPairs)
+        foreach ((string ToggleKey, string ThreshKey, string Label, string Unit, bool IsLow) pair in AlertMetricPairs)
         {
             string? item = FormatMetricPairAlert(map, pair, handledKeys);
             if (item is not null)
+            {
                 formattedItems.Add(item);
+            }
         }
 
-        foreach (var change in alertChanges)
+        foreach ((string Path, string OldVal, string NewVal) change in alertChanges)
         {
             string key = change.Path.ToLowerInvariant();
-            if (handledKeys.Contains(key)) continue;
+            if (handledKeys.Contains(key))
+            {
+                continue;
+            }
 
             string? formatted = FormatAppearanceAlertsOrUpdatesChange(key, change.NewVal.Trim('"').Trim());
             if (!string.IsNullOrWhiteSpace(formatted))
+            {
                 formattedItems.Add(formatted);
+            }
         }
 
         return formattedItems.Count switch
@@ -1435,11 +1578,11 @@ public sealed partial class SettingsShell : Window
 
     private static List<string> ConsolidateColorDiffs(List<(string Path, string OldVal, string NewVal)> colorChanges)
     {
-        var result = new List<string>();
-        var groupMap = new Dictionary<string, (string OldVal, string NewVal)>(StringComparer.OrdinalIgnoreCase);
-        var metricChanges = new List<(string MetricId, string OldVal, string NewVal)>();
+        List<string> result = [];
+        Dictionary<string, (string OldVal, string NewVal)> groupMap = [with(StringComparer.OrdinalIgnoreCase)];
+        List<(string MetricId, string OldVal, string NewVal)> metricChanges = [];
 
-        foreach (var (path, oldVal, newVal) in colorChanges)
+        foreach ((string? path, string? oldVal, string? newVal) in colorChanges)
         {
             string cleanOld = oldVal.Trim('"').Trim();
             string cleanNew = newVal.Trim('"').Trim();
@@ -1455,26 +1598,25 @@ public sealed partial class SettingsShell : Window
             }
         }
 
-        var handledMetrics = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> handledMetrics = [with(StringComparer.OrdinalIgnoreCase)];
 
-        foreach (var (group, (oldVal, newVal)) in groupMap)
+        foreach ((string? group, (string? oldVal, string? newVal)) in groupMap)
         {
             string groupName = CapitalizeGroupName(group);
-            var matchingMetrics = metricChanges
-                .Where(m => (MetricGroupMap.TryGetValue(m.MetricId, out var g) && g.Equals(group, StringComparison.OrdinalIgnoreCase))
+            List<string> matchingMetrics = [.. metricChanges
+                .Where(m => (MetricGroupMap.TryGetValue(m.MetricId, out string? g) && g.Equals(group, StringComparison.OrdinalIgnoreCase))
                          || (group.Equals("disk", StringComparison.OrdinalIgnoreCase) && m.MetricId.StartsWith("disk_", StringComparison.OrdinalIgnoreCase)))
                 .Where(m => string.Equals(m.NewVal, newVal, StringComparison.OrdinalIgnoreCase))
-                .Select(m => GetMetricName(m.MetricId))
-                .ToList();
+                .Select(m => GetMetricName(m.MetricId))];
 
             if (matchingMetrics.Count > 0)
             {
                 result.Add($"{groupName} group color changed to {newVal} (applied to {string.Join(", ", matchingMetrics)})");
-                foreach (var m in metricChanges.Where(m => (MetricGroupMap.TryGetValue(m.MetricId, out var g) && g.Equals(group, StringComparison.OrdinalIgnoreCase))
+                foreach ((string MetricId, _, _) in metricChanges.Where(m => (MetricGroupMap.TryGetValue(m.MetricId, out string? g) && g.Equals(group, StringComparison.OrdinalIgnoreCase))
                          || (group.Equals("disk", StringComparison.OrdinalIgnoreCase) && m.MetricId.StartsWith("disk_", StringComparison.OrdinalIgnoreCase)))
                          .Where(m => string.Equals(m.NewVal, newVal, StringComparison.OrdinalIgnoreCase)))
                 {
-                    handledMetrics.Add(m.MetricId);
+                    handledMetrics.Add(MetricId);
                 }
             }
             else
@@ -1483,25 +1625,32 @@ public sealed partial class SettingsShell : Window
             }
         }
 
-        foreach (var (metricId, oldVal, newVal) in metricChanges)
+        foreach ((string? metricId, string? oldVal, string? newVal) in metricChanges)
         {
-            if (handledMetrics.Contains(metricId)) continue;
+            if (handledMetrics.Contains(metricId))
+            {
+                continue;
+            }
+
             result.Add($"Metric '{GetMetricName(metricId)}' color changed from {oldVal} to {newVal}");
         }
 
         return result;
     }
 
-    private static string CapitalizeGroupName(string group) => group.ToLowerInvariant() switch
+    private static string CapitalizeGroupName(string group)
     {
-        "cpu" => "CPU",
-        "gpu" => "GPU",
-        "ram" => "RAM",
-        "net" => "Network",
-        "disk" => "Disk",
-        "battery" => "Battery",
-        _ => char.ToUpperInvariant(group[0]) + group[1..]
-    };
+        return group.ToLowerInvariant() switch
+        {
+            "cpu" => "CPU",
+            "gpu" => "GPU",
+            "ram" => "RAM",
+            "net" => "Network",
+            "disk" => "Disk",
+            "battery" => "Battery",
+            _ => char.ToUpperInvariant(group[0]) + group[1..]
+        };
+    }
 
     private static void CompareElements(JsonElement e1, JsonElement e2, string path, List<(string Path, string OldVal, string NewVal)> changes)
     {
@@ -1513,10 +1662,10 @@ public sealed partial class SettingsShell : Window
 
         if (e1.ValueKind == JsonValueKind.Object)
         {
-            foreach (var prop in e2.EnumerateObject())
+            foreach (JsonProperty prop in e2.EnumerateObject())
             {
                 string propPath = string.IsNullOrEmpty(path) ? prop.Name : $"{path}.{prop.Name}";
-                if (e1.TryGetProperty(prop.Name, out var v1))
+                if (e1.TryGetProperty(prop.Name, out JsonElement v1))
                 {
                     CompareElements(v1, prop.Value, propPath, changes);
                 }
@@ -1553,168 +1702,192 @@ public sealed partial class SettingsShell : Window
         return categoryMsg ?? $"{path} changed from {oldVal} to {newVal}";
     }
 
-    private static string? FormatGeneralOrLoggingChange(string normPath, string newVal) => normPath switch
+    private static string? FormatGeneralOrLoggingChange(string normPath, string newVal)
     {
-        "showsystemtrayicon" => newVal.Equals("true", StringComparison.OrdinalIgnoreCase)
-            ? "System tray icon shown" : "System tray icon hidden",
-        "runatstartup" => $"Run at startup {ToggleStr(newVal)}",
-        "startminimized" => $"Start minimized {ToggleStr(newVal)}",
-        "minimizetotrayonclose" => $"Minimize to tray on close {ToggleStr(newVal)}",
-        "datadirectory" => $"Data directory set to '{newVal}'",
-        "enablefilelogging" => $"Metrics logging {ToggleStr(newVal)}",
-        "systemloglevel" => $"System log level set to {newVal}",
-        _ => null
-    };
-
-    private static string? FormatMonitoringChange(string normPath, string newVal) => normPath switch
-    {
-        "monitoring.pollintervalms" => $"Polling interval changed to {newVal} ms",
-        "monitoring.enablecpu" => $"CPU tracking {ToggleStr(newVal)}",
-        "monitoring.enablegpu" => $"GPU tracking {ToggleStr(newVal)}",
-        "monitoring.enableram" => $"RAM tracking {ToggleStr(newVal)}",
-        "monitoring.enabledisk" => $"Disk tracking {ToggleStr(newVal)}",
-        "monitoring.enablenet" => $"Network tracking {ToggleStr(newVal)}",
-        "monitoring.enablebattery" => $"Battery tracking {ToggleStr(newVal)}",
-        "monitoring.cpuusagemode" => $"CPU usage source changed to {newVal.ToUpperInvariant()}",
-        "monitoring.usefahrenheit" => $"Temperature unit changed to {(newVal.Equals("true", StringComparison.OrdinalIgnoreCase) ? "Fahrenheit" : "Celsius")}",
-        "monitoring.usenetbits" => $"Network speed unit changed to {(newVal.Equals("true", StringComparison.OrdinalIgnoreCase) ? "Bits/s" : "Bytes/s")}",
-        "monitoring.cpufreqmode" => $"CPU clock mode changed to {newVal.ToUpperInvariant()}",
-        "monitoring.gpuusagesource" => $"GPU usage source changed to {newVal.ToUpperInvariant()}",
-        "monitoring.diskactivitysource" => $"Disk activity source changed to {newVal}",
-        "monitoring.logcpumode" => $"CPU logging level set to {FormatLogMode(newVal)}",
-        "monitoring.loggpumode" => $"GPU logging level set to {FormatLogMode(newVal)}",
-        "monitoring.logrammode" => $"RAM logging level set to {FormatLogMode(newVal)}",
-        "monitoring.lognetmode" => $"Network logging level set to {FormatLogMode(newVal)}",
-        "monitoring.logbatterymode" => $"Battery logging level set to {FormatLogMode(newVal)}",
-        "monitoring.logdiskmode" => $"Disk logging level set to {FormatLogMode(newVal)}",
-        "monitoring.preferrednic" => string.Equals(newVal, "auto", StringComparison.OrdinalIgnoreCase)
-            ? "Preferred network interface set to Auto"
-            : $"Preferred network interface set to '{newVal}'",
-        _ => null
-    };
-
-    private static string FormatLogMode(string modeVal) => modeVal switch
-    {
-        "0" => "Off",
-        "1" => "Errors Only",
-        "2" => "Full (All Metrics)",
-        _ => modeVal
-    };
-
-    private static string? FormatNetworkChange(string normPath, string newVal) => normPath switch
-    {
-        "network.selectedinterface" => string.IsNullOrEmpty(newVal) ? "Network adapter set to All Adapters" : $"Network adapter set to '{newVal}'",
-        "network.unitformat" => $"Network unit format set to {newVal}",
-        "network.speedunit" => $"Network speed unit set to {newVal}",
-        "network.autoresetmonthly" => $"Monthly network auto-reset {ToggleStr(newVal)}",
-        _ => null
-    };
-
-    private static string? FormatOverlayChange(string normPath, string path, string oldVal, string newVal) => normPath switch
-    {
-        "overlay.visible" => newVal.Equals("true", StringComparison.OrdinalIgnoreCase)
-            ? "Taskbar overlay turned on" : "Taskbar overlay turned off",
-        "overlay.placement" => $"Position changed to {newVal}",
-        "overlay.placementoffset" => $"Offset changed to {newVal} px",
-        "overlay.opacity" => $"Opacity changed to {newVal}%",
-        "overlay.scalepct" => $"Scale changed to {newVal}%",
-        "overlay.fontsizepx" => $"Font size changed to {newVal} px",
-        "overlay.fontbold" => $"Bold font {ToggleStr(newVal)}",
-        "overlay.labelcolor" => $"Label color changed to {newVal}",
-        "overlay.valuecolor" => $"Value color changed to {newVal}",
-        "overlay.bgcolor" => $"Background color changed to {newVal}",
-        "overlay.showtoastnotif" => $"Toast notifications {ToggleStr(newVal)}",
-        "overlay.flashoverlay" => $"Flashing alerts {ToggleStr(newVal)}",
-        "overlay.showlabels" => newVal.Equals("true", StringComparison.OrdinalIgnoreCase)
-            ? "Labels shown" : "Labels hidden",
-        "overlay.doubleclickaction" => newVal.ToLowerInvariant() switch
+        return normPath switch
         {
-            "taskmanager" => "Double-click action set to Task Manager",
-            "none" => "Double-click action set to None",
-            _ => "Double-click action set to Open Settings",
-        },
-        "overlay.followwindowstheme" => $"Follow Windows theme {ToggleStr(newVal)}",
-        "overlay.displaymode" => newVal.ToLowerInvariant() switch
+            "showsystemtrayicon" => newVal.Equals("true", StringComparison.OrdinalIgnoreCase)
+                ? "System tray icon shown" : "System tray icon hidden",
+            "runatstartup" => $"Run at startup {ToggleStr(newVal)}",
+            "startminimized" => $"Start minimized {ToggleStr(newVal)}",
+            "minimizetotrayonclose" => $"Minimize to tray on close {ToggleStr(newVal)}",
+            "datadirectory" => $"Data directory set to '{newVal}'",
+            "enablefilelogging" => $"Metrics logging {ToggleStr(newVal)}",
+            "systemloglevel" => $"System log level set to {newVal}",
+            _ => null
+        };
+    }
+
+    private static string? FormatMonitoringChange(string normPath, string newVal)
+    {
+        return normPath switch
         {
-            "primary" => "Overlay display mode set to Primary Display",
-            "secondary" => "Overlay display mode set to Secondary Displays",
-            "all" => "Overlay display mode set to All Displays",
-            "custom" => "Overlay display mode set to Custom Displays",
-            _ => $"Overlay display mode set to {newVal}",
-        },
-        "overlay.enableddisplays" => $"Enabled displays set to {newVal}",
-        "overlay.taskbarspaceconstrained" or "overlay.availableslotwidth" => "",
-        OverlayLayoutPresetPath => $"Layout preset updated to '{GetPresetDisplayName(newVal)}'",
-        OverlayColumnsPath or OverlayRow1Path or OverlayMetricsPath => FormatOverlayLayoutChange(oldVal, newVal),
-        _ when normPath.StartsWith("overlay.metriccolors.", StringComparison.Ordinal) =>
-            $"Metric '{GetMetricName(path[21..])}' color changed from {oldVal} to {newVal}",
-        _ when normPath.StartsWith("overlay.groupcolors.", StringComparison.Ordinal) =>
-            $"{char.ToUpperInvariant(path[20]) + path[21..]} group color changed from {oldVal} to {newVal}",
-        _ when normPath.StartsWith("overlay.usercustomized", StringComparison.Ordinal) =>
-            "", // Internal tracking array; avoid redundant logging
-        _ => null
-    };
+            "monitoring.pollintervalms" => $"Polling interval changed to {newVal} ms",
+            "monitoring.enablecpu" => $"CPU tracking {ToggleStr(newVal)}",
+            "monitoring.enablegpu" => $"GPU tracking {ToggleStr(newVal)}",
+            "monitoring.enableram" => $"RAM tracking {ToggleStr(newVal)}",
+            "monitoring.enabledisk" => $"Disk tracking {ToggleStr(newVal)}",
+            "monitoring.enablenet" => $"Network tracking {ToggleStr(newVal)}",
+            "monitoring.enablebattery" => $"Battery tracking {ToggleStr(newVal)}",
+            "monitoring.cpuusagemode" => $"CPU usage source changed to {newVal.ToUpperInvariant()}",
+            "monitoring.usefahrenheit" => $"Temperature unit changed to {(newVal.Equals("true", StringComparison.OrdinalIgnoreCase) ? "Fahrenheit" : "Celsius")}",
+            "monitoring.usenetbits" => $"Network speed unit changed to {(newVal.Equals("true", StringComparison.OrdinalIgnoreCase) ? "Bits/s" : "Bytes/s")}",
+            "monitoring.cpufreqmode" => $"CPU clock mode changed to {newVal.ToUpperInvariant()}",
+            "monitoring.gpuusagesource" => $"GPU usage source changed to {newVal.ToUpperInvariant()}",
+            "monitoring.diskactivitysource" => $"Disk activity source changed to {newVal}",
+            "monitoring.logcpumode" => $"CPU logging level set to {FormatLogMode(newVal)}",
+            "monitoring.loggpumode" => $"GPU logging level set to {FormatLogMode(newVal)}",
+            "monitoring.logrammode" => $"RAM logging level set to {FormatLogMode(newVal)}",
+            "monitoring.lognetmode" => $"Network logging level set to {FormatLogMode(newVal)}",
+            "monitoring.logbatterymode" => $"Battery logging level set to {FormatLogMode(newVal)}",
+            "monitoring.logdiskmode" => $"Disk logging level set to {FormatLogMode(newVal)}",
+            "monitoring.preferrednic" => string.Equals(newVal, "auto", StringComparison.OrdinalIgnoreCase)
+                ? "Preferred network interface set to Auto"
+                : $"Preferred network interface set to '{newVal}'",
+            _ => null
+        };
+    }
 
-    private static string? FormatAppearanceAlertsOrUpdatesChange(string normPath, string newVal) => normPath switch
+    private static string FormatLogMode(string modeVal)
     {
-        "windowtheme" => $"Window theme changed to {newVal}",
-        "alerts.enabled" => $"Alerts {ToggleStr(newVal)}",
-        "alerts.alertcputemp" => $"CPU temperature alert {ToggleStr(newVal)}",
-        "alerts.alertgputemp" => $"GPU temperature alert {ToggleStr(newVal)}",
-        "alerts.alertcpuusage" => $"CPU usage alert {ToggleStr(newVal)}",
-        "alerts.alertramusage" => $"RAM usage alert {ToggleStr(newVal)}",
-        "alerts.alertgpuusage" => $"GPU usage alert {ToggleStr(newVal)}",
-        "alerts.alertgpuvram" => $"GPU VRAM alert {ToggleStr(newVal)}",
-        "alerts.alertbatterylow" => $"Battery low alert {ToggleStr(newVal)}",
-        "alerts.alertcpufreq" => $"CPU frequency alert {ToggleStr(newVal)}",
-        "alerts.alertcpupower" => $"CPU power alert {ToggleStr(newVal)}",
-        "alerts.alertgpufreq" => $"GPU frequency alert {ToggleStr(newVal)}",
-        "alerts.alertgpupower" => $"GPU power alert {ToggleStr(newVal)}",
-        "alerts.alertnetdaily" => $"Daily network limit alert {ToggleStr(newVal)}",
-        "alerts.alertnetmonthly" => $"Monthly network limit alert {ToggleStr(newVal)}",
-        "alerts.fireoncepersession" => $"Fire alerts only once per session {ToggleStr(newVal)}",
-        "alerts.cputempmaxc" => $"CPU temp threshold set to {newVal}°C",
-        "alerts.gputempmaxc" => $"GPU temp threshold set to {newVal}°C",
-        "alerts.cpuusagemaxpct" => $"CPU usage threshold set to {newVal}%",
-        "alerts.ramusagemaxpct" => $"RAM usage threshold set to {newVal}%",
-        "alerts.gpuusagemaxpct" => $"GPU usage threshold set to {newVal}%",
-        "alerts.gpuvrammaxmb" => $"GPU VRAM threshold set to {newVal} MB",
-        "alerts.batterylowpct" => $"Low battery threshold set to {newVal}%",
-        "alerts.cpufreqminmhz" => $"CPU frequency threshold set to {newVal} MHz",
-        "alerts.cpupowermaxw" => $"CPU power threshold set to {newVal} W",
-        "alerts.gpufreqminmhz" => $"GPU frequency threshold set to {newVal} MHz",
-        "alerts.gpupowermaxw" => $"GPU power threshold set to {newVal} W",
-        "alerts.netdailymaxgb" => $"Daily network limit set to {newVal} GB",
-        "alerts.netmonthlymaxgb" => $"Monthly network limit set to {newVal} GB",
-        "alerts.sustainedsecs" => $"Alert sustained duration set to {newVal}s",
-        "alerts.cooldownsecs" => $"Alert cooldown set to {newVal}s",
-        "alerts.showtoastnotif" => $"Alert toast notifications {ToggleStr(newVal)}",
-        "alerts.flashoverlay" => $"Alert overlay flashing {ToggleStr(newVal)}",
-        "netusage.enabled" => $"Network usage tracking {ToggleStr(newVal)}",
-        "updates.includeprereleases" => $"Include pre-release builds {ToggleStr(newVal)}",
-        "updates.checkfrequency" => newVal.Length > 0 ? $"Update check frequency set to {char.ToUpperInvariant(newVal[0]) + newVal[1..]}" : "Update check frequency changed",
-        "updates.userexplicitlysetincludeprereleases" => "",
-        _ => null
-    };
+        return modeVal switch
+        {
+            "0" => "Off",
+            "1" => "Errors Only",
+            "2" => "Full (All Metrics)",
+            _ => modeVal
+        };
+    }
 
-    private static string ToggleStr(string newVal) => newVal.Equals("true", StringComparison.OrdinalIgnoreCase) ? EnabledStr : DisabledStr;
-
-    private static string GetPresetDisplayName(string presetId) => presetId.Trim('"').Trim().ToLowerInvariant() switch
+    private static string? FormatNetworkChange(string normPath, string newVal)
     {
-        "default" => "Default",
-        "gaming" => "Gaming",
-        "compact" => "Compact",
-        "full" => "Full Telemetry",
-        "custom" => "Custom",
-        _ when presetId.Trim('"').Trim().Length > 0 => char.ToUpperInvariant(presetId.Trim('"').Trim()[0]) + presetId.Trim('"').Trim()[1..],
-        _ => "Custom"
-    };
+        return normPath switch
+        {
+            "network.selectedinterface" => string.IsNullOrEmpty(newVal) ? "Network adapter set to All Adapters" : $"Network adapter set to '{newVal}'",
+            "network.unitformat" => $"Network unit format set to {newVal}",
+            "network.speedunit" => $"Network speed unit set to {newVal}",
+            "network.autoresetmonthly" => $"Monthly network auto-reset {ToggleStr(newVal)}",
+            _ => null
+        };
+    }
+
+    private static string? FormatOverlayChange(string normPath, string path, string oldVal, string newVal)
+    {
+        return normPath switch
+        {
+            "overlay.visible" => newVal.Equals("true", StringComparison.OrdinalIgnoreCase)
+                ? "Taskbar overlay turned on" : "Taskbar overlay turned off",
+            "overlay.placement" => $"Position changed to {newVal}",
+            "overlay.placementoffset" => $"Offset changed to {newVal} px",
+            "overlay.opacity" => $"Opacity changed to {newVal}%",
+            "overlay.scalepct" => $"Scale changed to {newVal}%",
+            "overlay.fontsizepx" => $"Font size changed to {newVal} px",
+            "overlay.fontbold" => $"Bold font {ToggleStr(newVal)}",
+            "overlay.labelcolor" => $"Label color changed to {newVal}",
+            "overlay.valuecolor" => $"Value color changed to {newVal}",
+            "overlay.bgcolor" => $"Background color changed to {newVal}",
+            "overlay.showtoastnotif" => $"Toast notifications {ToggleStr(newVal)}",
+            "overlay.flashoverlay" => $"Flashing alerts {ToggleStr(newVal)}",
+            "overlay.showlabels" => newVal.Equals("true", StringComparison.OrdinalIgnoreCase)
+                ? "Labels shown" : "Labels hidden",
+            "overlay.doubleclickaction" => newVal.ToLowerInvariant() switch
+            {
+                "taskmanager" => "Double-click action set to Task Manager",
+                "none" => "Double-click action set to None",
+                _ => "Double-click action set to Open Settings",
+            },
+            "overlay.followwindowstheme" => $"Follow Windows theme {ToggleStr(newVal)}",
+            "overlay.displaymode" => newVal.ToLowerInvariant() switch
+            {
+                "primary" => "Overlay display mode set to Primary Display",
+                "secondary" => "Overlay display mode set to Secondary Displays",
+                "all" => "Overlay display mode set to All Displays",
+                "custom" => "Overlay display mode set to Custom Displays",
+                _ => $"Overlay display mode set to {newVal}",
+            },
+            "overlay.enableddisplays" => $"Enabled displays set to {newVal}",
+            "overlay.taskbarspaceconstrained" or "overlay.availableslotwidth" => "",
+            OverlayLayoutPresetPath => $"Layout preset updated to '{GetPresetDisplayName(newVal)}'",
+            OverlayColumnsPath or OverlayRow1Path or OverlayMetricsPath => FormatOverlayLayoutChange(oldVal, newVal),
+            _ when normPath.StartsWith("overlay.metriccolors.", StringComparison.Ordinal) =>
+                $"Metric '{GetMetricName(path[21..])}' color changed from {oldVal} to {newVal}",
+            _ when normPath.StartsWith("overlay.groupcolors.", StringComparison.Ordinal) =>
+                $"{char.ToUpperInvariant(path[20]) + path[21..]} group color changed from {oldVal} to {newVal}",
+            _ when normPath.StartsWith("overlay.usercustomized", StringComparison.Ordinal) =>
+                "", // Internal tracking array; avoid redundant logging
+            _ => null
+        };
+    }
+
+    private static string? FormatAppearanceAlertsOrUpdatesChange(string normPath, string newVal)
+    {
+        return normPath switch
+        {
+            "windowtheme" => $"Window theme changed to {newVal}",
+            "alerts.enabled" => $"Alerts {ToggleStr(newVal)}",
+            "alerts.alertcputemp" => $"CPU temperature alert {ToggleStr(newVal)}",
+            "alerts.alertgputemp" => $"GPU temperature alert {ToggleStr(newVal)}",
+            "alerts.alertcpuusage" => $"CPU usage alert {ToggleStr(newVal)}",
+            "alerts.alertramusage" => $"RAM usage alert {ToggleStr(newVal)}",
+            "alerts.alertgpuusage" => $"GPU usage alert {ToggleStr(newVal)}",
+            "alerts.alertgpuvram" => $"GPU VRAM alert {ToggleStr(newVal)}",
+            "alerts.alertbatterylow" => $"Battery low alert {ToggleStr(newVal)}",
+            "alerts.alertcpufreq" => $"CPU frequency alert {ToggleStr(newVal)}",
+            "alerts.alertcpupower" => $"CPU power alert {ToggleStr(newVal)}",
+            "alerts.alertgpufreq" => $"GPU frequency alert {ToggleStr(newVal)}",
+            "alerts.alertgpupower" => $"GPU power alert {ToggleStr(newVal)}",
+            "alerts.alertnetdaily" => $"Daily network limit alert {ToggleStr(newVal)}",
+            "alerts.alertnetmonthly" => $"Monthly network limit alert {ToggleStr(newVal)}",
+            "alerts.fireoncepersession" => $"Fire alerts only once per session {ToggleStr(newVal)}",
+            "alerts.cputempmaxc" => $"CPU temp threshold set to {newVal}°C",
+            "alerts.gputempmaxc" => $"GPU temp threshold set to {newVal}°C",
+            "alerts.cpuusagemaxpct" => $"CPU usage threshold set to {newVal}%",
+            "alerts.ramusagemaxpct" => $"RAM usage threshold set to {newVal}%",
+            "alerts.gpuusagemaxpct" => $"GPU usage threshold set to {newVal}%",
+            "alerts.gpuvrammaxmb" => $"GPU VRAM threshold set to {newVal} MB",
+            "alerts.batterylowpct" => $"Low battery threshold set to {newVal}%",
+            "alerts.cpufreqminmhz" => $"CPU frequency threshold set to {newVal} MHz",
+            "alerts.cpupowermaxw" => $"CPU power threshold set to {newVal} W",
+            "alerts.gpufreqminmhz" => $"GPU frequency threshold set to {newVal} MHz",
+            "alerts.gpupowermaxw" => $"GPU power threshold set to {newVal} W",
+            "alerts.netdailymaxgb" => $"Daily network limit set to {newVal} GB",
+            "alerts.netmonthlymaxgb" => $"Monthly network limit set to {newVal} GB",
+            "alerts.sustainedsecs" => $"Alert sustained duration set to {newVal}s",
+            "alerts.cooldownsecs" => $"Alert cooldown set to {newVal}s",
+            "alerts.showtoastnotif" => $"Alert toast notifications {ToggleStr(newVal)}",
+            "alerts.flashoverlay" => $"Alert overlay flashing {ToggleStr(newVal)}",
+            "netusage.enabled" => $"Network usage tracking {ToggleStr(newVal)}",
+            "updates.includeprereleases" => $"Include pre-release builds {ToggleStr(newVal)}",
+            "updates.checkfrequency" => newVal.Length > 0 ? $"Update check frequency set to {char.ToUpperInvariant(newVal[0]) + newVal[1..]}" : "Update check frequency changed",
+            "updates.userexplicitlysetincludeprereleases" => "",
+            _ => null
+        };
+    }
+
+    private static string ToggleStr(string newVal)
+    {
+        return newVal.Equals("true", StringComparison.OrdinalIgnoreCase) ? EnabledStr : DisabledStr;
+    }
+
+    private static string GetPresetDisplayName(string presetId)
+    {
+        return presetId.Trim('"').Trim().ToLowerInvariant() switch
+        {
+            "default" => "Default",
+            "gaming" => "Gaming",
+            "compact" => "Compact",
+            "full" => "Full Telemetry",
+            "custom" => "Custom",
+            _ when presetId.Trim('"').Trim().Length > 0 => char.ToUpperInvariant(presetId.Trim('"').Trim()[0]) + presetId.Trim('"').Trim()[1..],
+            _ => "Custom"
+        };
+    }
 
     private static List<string> ConsolidateLayoutDiff(List<(string Path, string OldVal, string NewVal)> layoutChanges)
     {
-        var result = new List<string>();
-        var presetChange = layoutChanges.FirstOrDefault(c => c.Path.Equals(OverlayLayoutPresetPath, StringComparison.OrdinalIgnoreCase));
-        var rowChange = layoutChanges.FirstOrDefault(c => c.Path.Equals(OverlayColumnsPath, StringComparison.OrdinalIgnoreCase)
+        List<string> result = [];
+        (string Path, string OldVal, string NewVal) presetChange = layoutChanges.FirstOrDefault(c => c.Path.Equals(OverlayLayoutPresetPath, StringComparison.OrdinalIgnoreCase));
+        (string Path, string OldVal, string NewVal) rowChange = layoutChanges.FirstOrDefault(c => c.Path.Equals(OverlayColumnsPath, StringComparison.OrdinalIgnoreCase)
                                                        || c.Path.Equals(OverlayRow1Path, StringComparison.OrdinalIgnoreCase)
                                                        || c.Path.Equals(OverlayMetricsPath, StringComparison.OrdinalIgnoreCase));
 
@@ -1759,29 +1932,24 @@ public sealed partial class SettingsShell : Window
 
     private static string FormatCustomLayoutDetails(string oldVal, string newVal)
     {
-        var newIds = ParseMetricIds(newVal);
-        var oldIds = ParseMetricIds(oldVal);
+        List<string> newIds = ParseMetricIds(newVal);
+        List<string> oldIds = ParseMetricIds(oldVal);
 
-        if (newIds.Count == 0) return "cleared";
+        if (newIds.Count == 0)
+        {
+            return "cleared";
+        }
 
-        var added = newIds.Except(oldIds).Select(GetMetricName).ToList();
-        var removed = oldIds.Except(newIds).Select(GetMetricName).ToList();
+        List<string> added = [.. newIds.Except(oldIds).Select(GetMetricName)];
+        List<string> removed = [.. oldIds.Except(newIds).Select(GetMetricName)];
 
-        if (added.Count > 0)
+        return (added.Count, removed.Count) switch
         {
-            if (removed.Count == 0)
-                return $"Added {string.Join(", ", added)}";
-            return $"Added {string.Join(", ", added)}, Removed {string.Join(", ", removed)}";
-        }
-        if (removed.Count > 0)
-        {
-            return $"Removed {string.Join(", ", removed)}";
-        }
-        if (!oldIds.SequenceEqual(newIds))
-        {
-            return "Metrics layout reordered";
-        }
-        return string.Empty;
+            ( > 0, 0) => $"Added {string.Join(", ", added)}",
+            ( > 0, > 0) => $"Added {string.Join(", ", added)}, Removed {string.Join(", ", removed)}",
+            (0, > 0) => $"Removed {string.Join(", ", removed)}",
+            _ => !oldIds.SequenceEqual(newIds) ? "Metrics layout reordered" : string.Empty,
+        };
     }
 
     private static string GetMetricName(string metricId)
@@ -1805,7 +1973,7 @@ public sealed partial class SettingsShell : Window
             "battery_pct" => "Battery %",
             "battery_rate" => "Battery Rate",
             _ when metricId.StartsWith("disk_", StringComparison.OrdinalIgnoreCase) => GetDiskMetricName(metricId),
-            _ when Metrics.AllMetricsById.TryGetValue(metricId, out var desc) && !string.IsNullOrWhiteSpace(desc.FullLabel) => desc.FullLabel,
+            _ when Metrics.AllMetricsById.TryGetValue(metricId, out MetricDescriptor? desc) && !string.IsNullOrWhiteSpace(desc.FullLabel) => desc.FullLabel,
             _ => metricId
         };
     }
@@ -1813,31 +1981,32 @@ public sealed partial class SettingsShell : Window
     private static string GetDiskMetricName(string metricId)
     {
         int last = metricId.LastIndexOf('_');
-        if (last <= 5) return metricId;
+        if (last <= 5)
+        {
+            return metricId;
+        }
+
         string diskPart = metricId[5..last];
         string aspectRaw = metricId[(last + 1)..];
         string aspect = char.ToUpperInvariant(aspectRaw[0]) + aspectRaw[1..].ToLowerInvariant();
 
         if (diskPart.StartsWith("disk", StringComparison.OrdinalIgnoreCase) && int.TryParse(diskPart[4..], out int idx))
         {
-            var disks = SystemInfo.GetAllDisks();
+            List<DiskInfo>? disks = SystemInfo.GetAllDisks();
             if (disks is not null && disks.Count > 0)
             {
-                var archPairs = disks.Select(d => ((string?)d.DisplayType, (string?)d.BusType)).ToList();
-                var labels = HardwareMonitor.ComputeDiskArchitectureLabels(archPairs);
+                List<(string?, string?)> archPairs = [.. disks.Select(d => ((string?)d.DisplayType, (string?)d.BusType))];
+                List<string> labels = HardwareMonitor.ComputeDiskArchitectureLabels(archPairs);
                 if (idx >= 0 && idx < labels.Count)
                 {
                     return $"{labels[idx]} {aspect}";
                 }
             }
 
-            if (Metrics.AllMetricsById.TryGetValue(metricId, out var desc) && !string.IsNullOrWhiteSpace(desc.FullLabel)
-                && !desc.FullLabel.StartsWith("DISK", StringComparison.OrdinalIgnoreCase))
-            {
-                return desc.FullLabel;
-            }
-
-            return $"Disk {idx + 1} {aspect}";
+            return Metrics.AllMetricsById.TryGetValue(metricId, out MetricDescriptor? desc) && !string.IsNullOrWhiteSpace(desc.FullLabel)
+                && !desc.FullLabel.StartsWith("DISK", StringComparison.OrdinalIgnoreCase)
+                ? desc.FullLabel
+                : $"Disk {idx + 1} {aspect}";
         }
 
         return FormatFallbackDiskMetricName(metricId);
@@ -1845,30 +2014,34 @@ public sealed partial class SettingsShell : Window
 
     private static string FormatFallbackDiskMetricName(string metricId)
     {
-        var parts = metricId.Split('_', StringSplitOptions.RemoveEmptyEntries);
+        string[] parts = metricId.Split('_', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 3)
         {
             string diskPart = parts[1];
             string aspect = char.ToUpperInvariant(parts[2][0]) + parts[2][1..].ToLowerInvariant();
-            if (diskPart.StartsWith("disk", StringComparison.OrdinalIgnoreCase) && int.TryParse(diskPart[4..], out int idx))
-            {
-                return $"Disk {idx + 1} {aspect}";
-            }
-            return $"{diskPart.ToUpperInvariant()} {aspect}";
+            return diskPart.StartsWith("disk", StringComparison.OrdinalIgnoreCase) && int.TryParse(diskPart[4..], out int idx)
+                ? $"Disk {idx + 1} {aspect}"
+                : $"{diskPart.ToUpperInvariant()} {aspect}";
         }
         return $"Disk {metricId[5..]}";
     }
 
     private static List<string> ParseMetricIds(string val)
     {
-        var metricIds = new List<string>();
-        if (string.IsNullOrWhiteSpace(val)) return metricIds;
+        List<string> metricIds = [];
+        if (string.IsNullOrWhiteSpace(val))
+        {
+            return metricIds;
+        }
+
         string trimmed = val.Trim();
 
         if (trimmed.StartsWith('[') && trimmed.EndsWith(']'))
         {
             if (TryParseJsonMetricIds(trimmed, metricIds))
+            {
                 return metricIds;
+            }
 
             trimmed = trimmed.Trim('[', ']');
         }
@@ -1881,10 +2054,13 @@ public sealed partial class SettingsShell : Window
     {
         try
         {
-            using var doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array) return false;
+            using JsonDocument doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
 
-            foreach (var elem in doc.RootElement.EnumerateArray())
+            foreach (JsonElement elem in doc.RootElement.EnumerateArray())
             {
                 ExtractMetricIdsFromElement(elem, metricIds);
             }
@@ -1901,7 +2077,7 @@ public sealed partial class SettingsShell : Window
     {
         if (elem.ValueKind == JsonValueKind.Array)
         {
-            foreach (var inner in elem.EnumerateArray())
+            foreach (JsonElement inner in elem.EnumerateArray())
             {
                 AddMetricIdIfValid(inner.GetString(), metricIds);
             }
@@ -1921,28 +2097,30 @@ public sealed partial class SettingsShell : Window
 
     private static void AddDelimitedMetricIds(string text, List<string> metricIds)
     {
-        var parts = text.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        string[] parts = text.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         metricIds.AddRange(parts.Select(p => p.Trim('"', '\'')).Where(p => !string.IsNullOrWhiteSpace(p)));
     }
 
     private static string FormatOverlayLayoutChange(string oldVal, string newVal)
     {
-        var newIds = ParseMetricIds(newVal);
-        var oldIds = ParseMetricIds(oldVal);
+        List<string> newIds = ParseMetricIds(newVal);
+        List<string> oldIds = ParseMetricIds(oldVal);
 
         if (newIds.Count == 0)
+        {
             return "Metrics layout cleared (0 metrics)";
+        }
 
         // If oldVal was empty or unparseable, format as configured/updated count
         if (oldIds.Count == 0)
         {
-            var names = newIds.Select(GetMetricName);
+            IEnumerable<string> names = newIds.Select(GetMetricName);
             string metricPlural = newIds.Count == 1 ? "metric" : "metrics";
             return $"Metrics layout updated ({newIds.Count} {metricPlural} - {string.Join(", ", names)})";
         }
 
-        var added = newIds.Except(oldIds).Select(GetMetricName).ToList();
-        var removed = oldIds.Except(newIds).Select(GetMetricName).ToList();
+        List<string> added = [.. newIds.Except(oldIds).Select(GetMetricName)];
+        List<string> removed = [.. oldIds.Except(newIds).Select(GetMetricName)];
 
         if (added.Count > 0 && removed.Count == 0)
         {
@@ -1950,23 +2128,13 @@ public sealed partial class SettingsShell : Window
             return $"Added {metricPlural} to overlay ({string.Join(", ", added)})";
         }
 
-        if (removed.Count > 0 && added.Count == 0)
+        string removedPlural = removed.Count == 1 ? "metric" : "metrics";
+        return (added.Count, removed.Count) switch
         {
-            string metricPlural = removed.Count == 1 ? "metric" : "metrics";
-            return $"Removed {metricPlural} from overlay ({string.Join(", ", removed)})";
-        }
-
-        if (added.Count > 0)
-        {
-            return $"Metrics layout updated (Added {string.Join(", ", added)}, Removed {string.Join(", ", removed)})";
-        }
-
-        if (!oldIds.SequenceEqual(newIds))
-        {
-            return "Metrics layout reordered";
-        }
-
-        return string.Empty;
+            (0, > 0) => $"Removed {removedPlural} from overlay ({string.Join(", ", removed)})",
+            ( > 0, _) => $"Metrics layout updated (Added {string.Join(", ", added)}, Removed {string.Join(", ", removed)})",
+            _ => !oldIds.SequenceEqual(newIds) ? "Metrics layout reordered" : string.Empty,
+        };
     }
 
     // Title-bar & caption buttons
@@ -1978,7 +2146,11 @@ public sealed partial class SettingsShell : Window
                 ? WindowState.Normal : WindowState.Maximized;
             return;
         }
-        if (SkipDragMoveForTesting) return;
+        if (SkipDragMoveForTesting)
+        {
+            return;
+        }
+
         if (e.ButtonState == MouseButtonState.Pressed)
         {
             try
@@ -2044,9 +2216,14 @@ public sealed partial class SettingsShell : Window
             base.OnClosed(e);
         }
     }
+
+    public void Dispose()
+    {
+        _nicDebounceTimer?.Dispose();
+        _trafficTodayTimer?.Dispose();
+        if (_webViewReady)
+        {
+            WebView?.Dispose();
+        }
+    }
 }
-
-
-
-
-

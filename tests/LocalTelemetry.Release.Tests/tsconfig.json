@@ -1,0 +1,16 @@
+{
+    "extends": "../../.github/release/tsconfig.json",
+    "compilerOptions": {
+        "typeRoots": [
+            "../../.github/release/node_modules/@types"
+        ],
+        "types": [
+            "node"
+        ],
+        "noEmit": true
+    },
+    "include": [
+        "./**/*.ts",
+        "../../.github/release/semantic-release.d.ts"
+    ]
+}

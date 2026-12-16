@@ -27,13 +27,21 @@ public sealed class IntelPowerGadget : IDisposable
         _native = native ?? IntelPowerGadgetNativePInvoke.Instance;
 
         if (!_native.TryLoadLibrary())
+        {
             return;
+        }
 
         int ret = _native.Initialize();
-        if (ret != 0) return;
+        if (ret != 0)
+        {
+            return;
+        }
 
         ret = _native.GetNumNodes(out _numNodes);
-        if (ret != 0 || _numNodes <= 0) return;
+        if (ret != 0 || _numNodes <= 0)
+        {
+            return;
+        }
 
         _initialized = true;
         IsAvailable = true;
@@ -42,7 +50,11 @@ public sealed class IntelPowerGadget : IDisposable
     /// <summary>Current IA frequency in MHz or NaN.</summary>
     public double GetFrequency()
     {
-        if (!_initialized || _numNodes <= 0) return double.NaN;
+        if (!_initialized || _numNodes <= 0)
+        {
+            return double.NaN;
+        }
+
         int ret = _native.GetIAFrequency(0, out double freq);
         return ret == 0 ? freq : double.NaN;
     }
@@ -50,10 +62,16 @@ public sealed class IntelPowerGadget : IDisposable
     /// <summary>Releases the Intel Power Gadget library by calling <c>IntelEnergyLib_Shutdown</c>.</summary>
     public void Dispose()
     {
-        if (_disposed) return;
+        if (_disposed)
+        {
+            return;
+        }
+
         _disposed = true;
         if (_initialized)
+        {
             _native.Shutdown();
+        }
     }
 }
 
@@ -89,8 +107,11 @@ internal sealed class IntelPowerGadgetNativePInvoke : IIntelPowerGadgetNative
 
     private static bool DefaultTryLoad()
     {
-        if (!NativeLibrary.TryLoad("EnergyLib64.dll", out var lib))
+        if (!NativeLibrary.TryLoad("EnergyLib64.dll", out nint lib))
+        {
             return false;
+        }
+
         NativeLibrary.Free(lib);
         return true;
     }

@@ -178,72 +178,100 @@ public static class BrandColorDefaults
 
     private static Dictionary<string, string> BuildCategoryDict(string category)
     {
-        var keys = _category[category];
-        var d = new Dictionary<string, string>(keys.Length, StringComparer.OrdinalIgnoreCase);
-        foreach (var key in keys)
-            d[key] = _brand.TryGetValue(key, out var color) ? color : _brand[_alias[key]];
+        string[] keys = _category[category];
+        Dictionary<string, string> d = new(keys.Length, StringComparer.OrdinalIgnoreCase);
+        foreach (string key in keys)
+        {
+            d[key] = _brand.TryGetValue(key, out string? color) ? color : _brand[_alias[key]];
+        }
+
         return d;
     }
 
     // Detection helpers (delegated to SystemInfo)
     /// <summary>Detects the CPU brand color from the installed processor.</summary>
     [SupportedOSPlatform("windows")]
-    public static string DetectCpuColor() => SystemInfo.GetCpuColor();
+    public static string DetectCpuColor()
+    {
+        return SystemInfo.GetCpuColor();
+    }
 
     /// <summary>Detects the GPU brand color from the installed graphics adapter.</summary>
     [SupportedOSPlatform("windows")]
-    public static string DetectGpuColor() => SystemInfo.GetGpuColor();
+    public static string DetectGpuColor()
+    {
+        return SystemInfo.GetGpuColor();
+    }
 
     /// <summary>Detects the RAM brand color from installed memory modules.</summary>
     [SupportedOSPlatform("windows")]
-    public static string DetectRamColor() => SystemInfo.GetRamColor();
+    public static string DetectRamColor()
+    {
+        return SystemInfo.GetRamColor();
+    }
 
     /// <summary>Detects the primary disk brand color.</summary>
     [SupportedOSPlatform("windows")]
-    public static string DetectDiskColor() => SystemInfo.GetDiskColor();
+    public static string DetectDiskColor()
+    {
+        return SystemInfo.GetDiskColor();
+    }
 
     /// <summary>Resolves a brand color for a disk from its vendor/model strings (empty if unknown).</summary>
     public static string ResolveDiskColor(string vendor, string model)
     {
         if (!string.IsNullOrEmpty(vendor))
         {
-            var match = DiskColors.FirstOrDefault(kvp => vendor.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
+            KeyValuePair<string, string> match = DiskColors.FirstOrDefault(kvp => vendor.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrEmpty(match.Value))
+            {
                 return match.Value;
+            }
         }
         if (!string.IsNullOrEmpty(model))
         {
-            var match = DiskColors.FirstOrDefault(kvp => model.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
+            KeyValuePair<string, string> match = DiskColors.FirstOrDefault(kvp => model.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
             if (!string.IsNullOrEmpty(match.Value))
+            {
                 return match.Value;
+            }
         }
         return string.Empty;
     }
 
     /// <summary>Detects the active NIC brand color.</summary>
     [SupportedOSPlatform("windows")]
-    public static string DetectNicColor() => SystemInfo.GetNicColor();
+    public static string DetectNicColor()
+    {
+        return SystemInfo.GetNicColor();
+    }
 
     /// <summary>Detects the system OEM brand color.</summary>
     [SupportedOSPlatform("windows")]
-    public static string DetectSystemOemColor() => SystemInfo.GetSystemOemColor();
+    public static string DetectSystemOemColor()
+    {
+        return SystemInfo.GetSystemOemColor();
+    }
 
     /// <summary>Detects the battery brand color from the physical battery manufacturer.</summary>
     [SupportedOSPlatform("windows")]
     public static string DetectBatteryColor()
     {
-        var mfr = SystemInfo.GetBatteryManufacturer();
-        if (string.IsNullOrEmpty(mfr)) return string.Empty;
-        var match = BatteryColors.FirstOrDefault(kvp => mfr.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
-        if (!string.IsNullOrEmpty(match.Value)) return match.Value;
+        string mfr = SystemInfo.GetBatteryManufacturer();
+        if (string.IsNullOrEmpty(mfr))
+        {
+            return string.Empty;
+        }
 
-        if (_alias.TryGetValue(mfr, out var canonical) && BatteryColors.TryGetValue(canonical, out var aliasColor))
-            return aliasColor;
-
-        if (SystemOemColors.TryGetValue(mfr, out var oemColor))
-            return oemColor;
-
-        return string.Empty;
+        KeyValuePair<string, string> match = BatteryColors.FirstOrDefault(kvp => mfr.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase));
+        return mfr switch
+        {
+            _ when !string.IsNullOrEmpty(match.Value) => match.Value,
+            _ when _alias.TryGetValue(mfr, out string? canonical)
+                && BatteryColors.TryGetValue(canonical, out string? aliasColor) => aliasColor,
+            _ when SystemOemColors.TryGetValue(mfr, out string? oemColor) => oemColor,
+            _ => string.Empty,
+        };
     }
 
     private static string LogAndResolveColor(string hardwareName, string vendor, string detectedColor, string fallbackColor)
@@ -261,12 +289,12 @@ public static class BrandColorDefaults
 
     private static void PopulateDiskMetrics(Dictionary<string, string> result)
     {
-        var disks = SystemInfo.GetAllDisks();
+        List<DiskInfo> disks = SystemInfo.GetAllDisks();
         string oemColor = SystemInfo.GetSystemOemColor();
         bool multiDisk = disks.Count > 1;
         for (int i = 0; i < disks.Count; i++)
         {
-            var disk = disks[i];
+            DiskInfo disk = disks[i];
             string perDiskColor = ResolveDiskColor(disk.Vendor, disk.Model);
             if (string.IsNullOrEmpty(perDiskColor))
             {
@@ -286,17 +314,17 @@ public static class BrandColorDefaults
     [SupportedOSPlatform("windows")]
     public static Dictionary<string, string> BuildDefaultMetricColors()
     {
-        var cpuEffective = LogAndResolveColor("CPU", SystemInfo.GetCpuVendor(), DetectCpuColor(), CyanDefaultColor);
-        var gpuEffective = LogAndResolveColor("GPU", SystemInfo.GetGpuVendor(), DetectGpuColor(), LightBlueDefaultColor);
-        var ramEffective = LogAndResolveColor("RAM", SystemInfo.GetRamManufacturer(), DetectRamColor(), "#A78BFA");
+        string cpuEffective = LogAndResolveColor("CPU", SystemInfo.GetCpuVendor(), DetectCpuColor(), CyanDefaultColor);
+        string gpuEffective = LogAndResolveColor("GPU", SystemInfo.GetGpuVendor(), DetectGpuColor(), LightBlueDefaultColor);
+        string ramEffective = LogAndResolveColor("RAM", SystemInfo.GetRamManufacturer(), DetectRamColor(), "#A78BFA");
 
-        var nics = SystemInfo.GetNics();
-        var nicMfr = nics.Length > 0 ? nics[0].Manufacturer : "?";
-        var nicEffective = LogAndResolveColor("NIC", nicMfr, DetectNicColor(), "#38BDF8");
+        (string Name, string Manufacturer)[] nics = SystemInfo.GetNics();
+        string nicMfr = nics.Length > 0 ? nics[0].Manufacturer : "?";
+        string nicEffective = LogAndResolveColor("NIC", nicMfr, DetectNicColor(), "#38BDF8");
 
-        var batEffective = LogAndResolveColor("Battery", SystemInfo.GetBatteryManufacturer(), DetectBatteryColor(), "#80E080");
+        string batEffective = LogAndResolveColor("Battery", SystemInfo.GetBatteryManufacturer(), DetectBatteryColor(), "#80E080");
 
-        var result = new Dictionary<string, string>
+        Dictionary<string, string> result = new()
         {
             [Metrics.CpuPct] = cpuEffective,
             [Metrics.CpuTemp] = cpuEffective,
@@ -327,7 +355,9 @@ public static class BrandColorDefaults
     /// </summary>
     [SupportedOSPlatform("windows")]
     public static Dictionary<string, string> BuildDefaultGroupColors()
-        => BuildDefaultGroupColors(BuildDefaultMetricColors());
+    {
+        return BuildDefaultGroupColors(BuildDefaultMetricColors());
+    }
 
     /// <summary>
     /// Builds the default group color map from an existing metric default color dictionary
@@ -336,7 +366,7 @@ public static class BrandColorDefaults
     [SupportedOSPlatform("windows")]
     public static Dictionary<string, string> BuildDefaultGroupColors(Dictionary<string, string> metricDefaults)
     {
-        var diskColor = metricDefaults.FirstOrDefault(kvp => kvp.Key.StartsWith("disk_", StringComparison.Ordinal)).Value;
+        string diskColor = metricDefaults.FirstOrDefault(kvp => kvp.Key.StartsWith("disk_", StringComparison.Ordinal)).Value;
         return new Dictionary<string, string>
         {
             ["cpu"] = metricDefaults[Metrics.CpuPct],

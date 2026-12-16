@@ -369,7 +369,7 @@ public static class Log
     public static void EnableMetrics(bool enabled);
     public static void Shutdown();
 
-    public static void SessionStart(string version, bool isAdmin, string configPath, string mode, string? osName = null);
+    public static void SessionStart(string version, bool isAdmin, string mode);
     public static void SessionEnd(string reason, TimeSpan uptime);
 
     public static void Info(string message, [CallerFilePath] string? callerPath = null);
