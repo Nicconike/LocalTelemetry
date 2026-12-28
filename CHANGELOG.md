@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres to [Semantic Versioning](https://semver.org) & [Conventional Commits](https://conventionalcommits.org).
 
+## [1.4.0-beta.2](https://github.com/Nicconike/LocalTelemetry/compare/v1.4.0-beta.1...v1.4.0-beta.2) (28-12-2026)
+
+### Features
+
+* **gaming-osd:** add custom font loading, fix osd dpi/sidebar version, and eliminate real process spawns in tests ([5b08f4f](https://github.com/Nicconike/LocalTelemetry/commit/5b08f4f6f668b7f29e156e3dde31a48119b4669b))
+
+### Continuous Integration
+
+* **workflows:** fix commitlint history, nuget environment, issues api header, and test runner ([f19e64a](https://github.com/Nicconike/LocalTelemetry/commit/f19e64aec3525e3cf5a2ec40689b27c5799c6349))
+
 ## [1.4.0-beta.1](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0...v1.4.0-beta.1) (28-12-2026)
 
 ### Features
