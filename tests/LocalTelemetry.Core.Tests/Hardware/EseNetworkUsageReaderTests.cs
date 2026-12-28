@@ -61,8 +61,20 @@ public class EseNetworkUsageReaderTests
         MethodInfo? method = typeof(EseNetworkUsageReader).GetMethod("RunRepair", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
-        bool ok = (bool)method.Invoke(null, ["invalid_esentutl.exe", "invalid_db.dat"])!;
-        ok.Should().BeFalse();
+        lock (SyncLock)
+        {
+            Func<ProcessStartInfo, int?>? priorRunner = EseNetworkUsageReader.ProcessRunner;
+            try
+            {
+                EseNetworkUsageReader.ProcessRunner = _ => throw new System.ComponentModel.Win32Exception("Mocked missing executable");
+                bool ok = (bool)method.Invoke(null, ["invalid_esentutl.exe", "invalid_db.dat"])!;
+                ok.Should().BeFalse();
+            }
+            finally
+            {
+                EseNetworkUsageReader.ProcessRunner = priorRunner;
+            }
+        }
     }
 
     [Fact]
@@ -477,19 +489,20 @@ public class EseNetworkUsageReaderTests
         string dummyRaw = Path.Combine(tempDir, $"test_{Guid.NewGuid():N}.INTEG.RAW");
         await File.WriteAllTextAsync(dummyRaw, "dummy raw content", TestContext.Current.CancellationToken);
 
+        string destPath = Path.Combine(tempDir, "dest.edb");
+        await File.WriteAllBytesAsync(destPath, [1, 2, 3], TestContext.Current.CancellationToken);
+
         MethodInfo copyMethod = typeof(EseNetworkUsageReader).GetMethod("RunEsentutlCopy", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Func<ProcessStartInfo, int?>? priorRunner = EseNetworkUsageReader.ProcessRunner;
         try
         {
-            bool res = await (Task<bool>)copyMethod.Invoke(null, ["cmd.exe", "/c exit 0", "dest.edb", tempDir, CancellationToken.None])!;
+            EseNetworkUsageReader.ProcessRunner = _ => 0;
+            bool res = await (Task<bool>)copyMethod.Invoke(null, ["cmd.exe", "/c exit 0", destPath, null, CancellationToken.None])!;
             res.Should().BeTrue();
-        }
-        catch (Exception ex)
-        {
-            // Allowed on platforms where cmd execution is restricted
-            System.Diagnostics.Trace.WriteLine(ex.Message);
         }
         finally
         {
+            EseNetworkUsageReader.ProcessRunner = priorRunner;
             try { if (File.Exists(dummyRaw)) { File.Delete(dummyRaw); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
             try { if (Directory.Exists(tempDir)) { Directory.Delete(tempDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }

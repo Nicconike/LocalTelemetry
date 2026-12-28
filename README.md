@@ -9,7 +9,7 @@
                 <img src="https://img.shields.io/github/v/release/nicconike/LocalTelemetry?include_prereleases&sort=semver&logo=github&logoColor=white&label=Release&color=0DBCBF&labelColor=101318" alt="GitHub Release" />
             </a>
             <a href="https://www.nuget.org/packages/LocalTelemetry.Core">
-                <img src="https://img.shields.io/nuget/v/LocalTelemetry.Core?logo=nuget&logoColor=white&color=0DBCBF&labelColor=101318&label=NuGet" alt="NuGet" />
+                <img src="https://img.shields.io/nuget/vpre/LocalTelemetry.Core?logo=nuget&logoColor=white&color=0DBCBF&labelColor=101318&label=NuGet" alt="NuGet" />
             </a>
             <a href="https://github.com/Nicconike/LocalTelemetry/releases">
                 <img src="https://img.shields.io/github/downloads/nicconike/LocalTelemetry/total?logo=github&logoColor=white&color=0DBCBF&labelColor=101318&label=Downloads" alt="GitHub Downloads" />
@@ -26,11 +26,11 @@
         </summary>
         <br />
         <p align="center">
-            <a href="https://github.com/Nicconike/LocalTelemetry/actions/workflows/ci.yml">
-                <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/ci.yml?logo=githubactions&logoColor=white&labelColor=101318&label=CI" alt="CI" />
-            </a>
             <a href="https://github.com/Nicconike/LocalTelemetry/actions/workflows/release.yml">
                 <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/release.yml?logo=githubactions&logoColor=white&labelColor=101318&label=Release" alt="Release" />
+            </a>
+            <a href="https://github.com/Nicconike/LocalTelemetry/actions/workflows/ci.yml">
+                <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/ci.yml?logo=githubactions&logoColor=white&labelColor=101318&label=CI" alt="CI" />
             </a>
             <a href="https://github.com/Nicconike/LocalTelemetry/actions/workflows/docs.yml">
                 <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/docs.yml?logo=githubactions&logoColor=white&labelColor=101318&label=Deploy%20Docs" alt="Deploy Docs" />
@@ -90,12 +90,12 @@ LocalTelemetry provides hardware monitoring in the taskbar: lightweight, native,
 ### Feature Comparison
 
 | Capability | LocalTelemetry | Typical Hardware Monitors |
-| :--- | :---: | :---: |
+| :--- | :--- | :--- |
 | **Windows 11 Taskbar Docking** | Native taskbar overlay (no Explorer patches) | Floating widgets or tray icons only |
 | **Taskbar + Gaming OSD + Dashboard** | All 3 built into one lightweight app | Separate apps or no taskbar support |
 | **Background RAM Usage** | **~15–30 MB** (~40–60 MB with Settings open) | 300–800+ MB across background services |
 | **In-Game FPS & Frame Pacing** | Live FPS, 1% / 0.1% lows & frame-time graph | Basic FPS counter or heavy overlay suite |
-| **Network Traffic History** | Daily calendar + OS history backfill | Session counter only or none |
+| **Network Traffic History** | Daily calendar + Windows SRUM history backfill | Session counter only or none |
 | **Privacy & Telemetry** | 100% offline, zero accounts, zero tracking | Cloud logins, ads, or usage telemetry |
 | **Game-Safe Alerts** | Non-focus-stealing toasts & taskbar highlights | Popups that can steal window focus |
 
@@ -103,15 +103,17 @@ LocalTelemetry provides hardware monitoring in the taskbar: lightweight, native,
 
 ## Key Features
 
-- **Native Taskbar Telemetry - No Explorer Hacks**: Embeds live CPU, GPU, RAM, disk, network, and battery stats directly next to your clock across multiple monitors, supporting centered/left-aligned Windows 11 taskbars and a one-click **Free Taskbar Space** helper.
-- **Built-In Gaming OSD & Frame-Time Graphs**: Tracks real-time FPS, 1% / 0.1% lows, present mode, and frame-time graphs with 7 built-in presets (plus custom), global hotkeys, borderless rendering, RTSS support, and an optional exclusive fullscreen hook.
-- **Live Hardware Dashboard**: Inspect real-time sparklines, per-drive SMART health & TBW, laptop fan speeds, and active GPU-consuming processes in one clean view.
-- **Instant Layout Presets & Drag-and-Drop Builder**: Switch between 11 curated taskbar presets or customize columns with live preview, column swapping, and drag-and-drop ordering.
-- **Low-Level Hardware Sensors**: Reads true CPU clocks, package wattage, and temperatures from hardware registers, alongside GPU load, VRAM, clocks, power, and fans.
-- **Gapless Daily Network History**: Logs daily upload and download totals locally, visualizes them on a monthly heatmap, and backfills past usage straight from Windows history.
-- **18 Themes + Adaptive Hardware Colors**: Automatically applies matching manufacturer colors for your hardware alongside 18 dark and light themes.
-- **Alerts That Never Interrupt Games**: Uses sustained breach filtering, hysteresis, taskbar warning highlights, and non-activating desktop toasts.
-- **100% Offline, Private & Diagnostic-Ready**: Zero cloud calls, zero trackers, one-click sanitized diagnostic reports for troubleshooting, and `--demo` mode for hardware-free previews.
+| Feature | Highlights |
+| :--- | :--- |
+| **Native Taskbar Telemetry** | Live CPU, GPU, RAM, disk, network, and battery stats beside your clock across all monitors, with centered/left-aligned Windows 11 support and a one-click **Free Taskbar Space** helper. |
+| **Built-In Gaming OSD** | Real-time FPS, 1% / 0.1% lows, present mode, and frame-time graphs with 7 built-in presets (plus custom), global hotkeys, borderless mode, RTSS support, and an optional exclusive fullscreen hook. |
+| **Live Hardware Dashboard** | Real-time sparklines, per-drive SMART health & TBW, laptop fan speeds, and active GPU-consuming processes in one view. |
+| **11 Presets & Drag-and-Drop** | Switch between 11 curated taskbar presets or customize columns with live preview, column swapping, and drag-and-drop ordering. |
+| **Low-Level Hardware Sensors** | Reads CPU clocks, package wattage, and temperatures from hardware registers, alongside GPU load, VRAM, clocks, power, and fans. |
+| **Gapless Network History** | Logs daily upload and download totals locally on a monthly heatmap and backfills past usage from Windows SRUM history. |
+| **18 Themes + Brand Colors** | Automatically applies matching hardware vendor colors alongside 18 dark and light window themes. |
+| **Game-Safe Alerts** | Uses sustained breach filtering, hysteresis, taskbar warning highlights, and non-activating desktop toasts. |
+| **100% Offline & Diagnostic-Ready** | Zero cloud calls, zero trackers, one-click sanitized diagnostic reports, and `--demo` mode for hardware-free previews. |
 
 ---
 
@@ -172,7 +174,7 @@ Use LocalTelemetry's offline hardware sensing engine in your own .NET 11 Windows
 dotnet add package LocalTelemetry.Core
 ```
 
-See [src/LocalTelemetry.Core/README.md](src/LocalTelemetry.Core/README.md) for usage examples and requirements.
+See the [LocalTelemetry.Core Package Guide](src/LocalTelemetry.Core/README.md) for usage examples and requirements.
 
 ---
 

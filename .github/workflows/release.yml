@@ -142,7 +142,12 @@ jobs:
               env:
                   NUGET_API_KEY: ${{ steps.nuget_login.outputs.NUGET_API_KEY }}
               run: |
-                  dotnet nuget push "./nupkg/*.nupkg" --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+                  $pkgDir = if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP "nupkg" } else { "./nupkg" }
+                  $packages = Get-ChildItem -Path $pkgDir -Filter "*.nupkg" -ErrorAction Stop
+                  if (-not $packages) { throw "No .nupkg files found in $pkgDir" }
+                  foreach ($pkg in $packages) {
+                      dotnet nuget push $pkg.FullName --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json --skip-duplicate
+                  }
 
             - name: Submit to WinGet Community Repo
               if: env.RELEASE_TAG != '' && github.ref == 'refs/heads/master'

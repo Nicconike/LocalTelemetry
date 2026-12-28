@@ -11,7 +11,7 @@ Ensure the following tools are installed before contributing:
 - **Operating System**: Windows 10 or Windows 11 (64-bit x64).
 - **Runtime & SDK**: [.NET 11 SDK](https://dotnet.microsoft.com/download) (latest release).
 - **Frontend Runtime**: [Bun](https://bun.sh/) (exclusive package manager for Svelte assets).
-- **IDE**: Visual Studio 2022+ (with desktop workload) or VS Code (with C# Dev Kit).
+- **IDE**: Visual Studio 2026+ (with desktop workload) or VS Code (with C# Dev Kit).
 
 ### Initial Environment Setup
 
@@ -26,7 +26,7 @@ cd ../../../..
 dotnet build --configuration Debug
 
 # 3. Verify tests pass
-dotnet test --configuration Debug
+dotnet test --solution LocalTelemetry.slnx --configuration Debug
 ```
 
 ---
@@ -112,7 +112,7 @@ If your hardware uses a generic fallback color, you can contribute official vend
     - Add the canonical vendor name and 6-character hex code to `_brand`.
     - Add the vendor key into the appropriate hardware category array (`cpu`, `gpu`, `ram`, `disk`, `nic`, `oem`, or `battery`).
     - If Windows WMI returns abbreviations (e.g. `WD` for `Western Digital`), map the alias in `_alias`.
-4. **Verification**: Run `dotnet test tests/LocalTelemetry.Core.Tests` to verify that `BrandColorDefaultsTests` passes.
+4. **Verification**: Run `dotnet test --project tests/LocalTelemetry.Core.Tests/LocalTelemetry.Core.Tests.csproj` to verify that `BrandColorDefaultsTests` passes.
 
 ---
 

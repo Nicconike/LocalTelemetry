@@ -10,7 +10,7 @@ Open **Settings -> Gaming OSD** to configure the overlay across four tabs:
 *Configure the Gaming OSD presets, live preview, layout, metrics, and game rules.*
 
 1. **General & Presets**: Enable the OSD, choose a preset, set the refresh rate (`1s`, `2s`, or `5s`), and pick a target process or preview on desktop.
-2. **Appearance & Layout**: Set the screen corner (`Top Left` to `Bottom Right`), offsets, layout (`Vertical`, `Horizontal`, or `Compact 2-Column Grid`), scale, font, colors, and opacity.
+2. **Appearance & Layout**: Set the screen corner (`Top Left` to `Bottom Right`), offsets, layout (`Vertical`, `Horizontal`, or `Compact 2-Column Grid`), scale, system or custom `.ttf`/`.otf` fonts, colors, and opacity.
 3. **Metrics**: Toggle FPS, 1% / 0.1% lows, min/max/avg FPS, present mode, frame-time graph, GPU/CPU/RAM/Network/Battery sensors, and FPS threshold colors.
 4. **Games & Hotkeys**: Bind global hotkeys, scan installed game libraries, add custom game folders, and manage included or excluded process lists.
 

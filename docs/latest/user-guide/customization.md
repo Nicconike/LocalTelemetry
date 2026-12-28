@@ -41,7 +41,7 @@ Select from 11 curated layout presets or build a custom arrangement:
 - **Pairing Sensors**: Columns with an empty bottom row show a `+ Pair Metric` dropdown to add a paired sensor.
 - **Shifting**: Use `◀` and `▶` buttons to move columns left or right.
 - **Drag-and-Drop**: Drag metrics vertically to reorder the sequence on the overlay.
-- **Reset to Defaults**: Restores the standard 5-column default layout with one click.
+- **Reset Layout to Defaults**: Restores the standard 5-column default layout with one click.
 
 ---
 
@@ -84,7 +84,7 @@ LocalTelemetry includes 18 curated themes across 9 Dark and Light pairs:
 ### Metric Colors
 
 - Customize colors for individual metrics or whole hardware groups.
-- Enable **Follow Windows Theme** to adjust contrast automatically when Windows switches between light and dark modes.
+- Enable **Follow Windows taskbar theme (auto background/text)** to adjust contrast automatically when Windows switches between light and dark modes.
 - Click **Reset All to Defaults** to restore detected hardware manufacturer brand colors.
 
 ---
@@ -120,7 +120,7 @@ The **General** and **About** tabs manage application lifecycle, updates, and di
 - **Polling Interval**: Switch sensor refresh rates between `1 s` and `5 s`.
 - **Temperature Scale**: Switch between Celsius (`°C`) and Fahrenheit (`°F`).
 - **Software Updates**: Check for new releases on GitHub on demand or configure automatic weekly/monthly checks.
-- **Directory Shortcuts**: Direct "→" buttons open the Installation, Settings Data, and Logs folders in Windows File Explorer.
+- **Directory Shortcuts**: Direct "→" buttons open the **Installation Folder** (or **Portable Application Folder**), **Settings & Data Folder**, and **Logs Folder** in Windows File Explorer.
 
 ---
 

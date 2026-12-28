@@ -330,7 +330,7 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
 | `layout` | `string` | `"vertical"`, `"horizontal"`, `"compact-grid"` | `"vertical"` | OSD metric arrangement style. |
 | `scale` | `float` | `0.75` to `1.75` | `1.0` | OSD scale multiplier. |
 | `paddingPx` / `cornerRadiusPx` | `integer` | Pixels | `0` / `8` | Inner padding and rounded corner radius in pixels. |
-| `fontFamily` / `fontSizePt` | `string` / `float` | Font name / pt | `"Segoe UI"` / `11.0` | Typography family and point size. |
+| `fontFamily` / `customFontPath` / `fontSizePt` | `string` / `float` | Font name / path / pt | `"Segoe UI"` / `""` / `11.0` | Typography family, optional imported `.ttf`/`.otf` font path, and point size. |
 | `fontBold` / `textShadow` | `boolean` | `true`, `false` | `true` / `true` | Bold text and drop shadow toggles. |
 | `backgroundColor` / `backgroundOpacity` / `borderOpacity` | `string` / `float` | Hex / `0.0` to `1.0` | `"#0E1117"` / `0.0` / `0.0` | Background color, fill opacity, and border opacity. |
 | `labelColor` / `valueColor` / `groupColors` | `string` / `object` | Hex color / mapping | `"#FFFFFF"` / `"#E2E8F0"` / `{}` | Label, value, and per-group (`cpu`, `gpu`, `ram`, `network`, `battery`, `fps`, `frametime`) colors. |

@@ -283,7 +283,7 @@ function getVerifyEmbed() {
                     }
                 ],
                 footer: {
-                    text: `Guide: https://github.com/${GITHUB_REPO}#verifying-your-download`
+                    text: `Guide: https://github.com/${GITHUB_REPO}#verifying-downloads--checksums`
                 }
             }
         ]

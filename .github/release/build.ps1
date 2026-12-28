@@ -51,13 +51,14 @@ dotnet publish src/LocalTelemetry.App/LocalTelemetry.App.csproj `
 Get-ChildItem -Path ./publish -Include *.pdb, *.xml -Recurse -File | Remove-Item -Force
 
 Write-Host "Packing LocalTelemetry.Core NuGet package..."
+$nupkgDir = if ($env:RUNNER_TEMP) { Join-Path $env:RUNNER_TEMP "nupkg" } else { "./nupkg" }
 dotnet pack src/LocalTelemetry.Core/LocalTelemetry.Core.csproj `
     -c Release `
     -p:Version=$Version `
     -p:MinVerVersionOverride=$Version `
     -p:ContinuousIntegrationBuild=true `
     -p:PackageReleaseNotes="https://github.com/$repo/releases/tag/$actualTag" `
-    -o ./nupkg
+    -o $nupkgDir
 
 # 3. Download PawnIO Kernel Driver Setup
 Write-Host "Downloading PawnIO driver setup..."

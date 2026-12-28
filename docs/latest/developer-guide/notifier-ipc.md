@@ -54,7 +54,7 @@ sequenceDiagram
     Note over App, Toast: Phase 3: Lifecycle Teardown & Fail-Safe Cleanup
     alt Normal Application Shutdown
         App->>+Pipe: JSON: { Action: 'Shutdown' }
-        Pipe->>-Notifier: Application.Exit()
+        Pipe->>-Notifier: Cancel shutdownCts -> hiddenForm.Close()
     else Unexpected Host Crash
         Notifier->>Notifier: Watchdog detects parentPid exited -> ExitProcess(0)
     end
@@ -68,7 +68,7 @@ sequenceDiagram
 `LocalTelemetry.Notifier.exe` runs only when threshold alerts and toast notifications are active:
 
 - **`EnsureNotifierLaunched()`**: Starts the notifier process with the parent PID when alerts and toasts are enabled in Settings.
-- **`EnsureNotifierStopped()`**: Dispatches a `Shutdown` message over the named pipe and waits up to 2 seconds for clean exit before killing the process.
+- **`EnsureNotifierStopped()`**: Dispatches a `Shutdown` message over the named pipe and waits up to 800 ms for clean exit before killing the process.
 - **Parent PID Watchdog**: If the main host crashes or terminates unexpectedly, the notifier's background watchdog detects parent termination and exits immediately.
 
 ---

@@ -39,7 +39,7 @@ Tailor LocalTelemetry to your preferences in Settings:
 ### :proportions: Position & Display
 - In **Overlay**, choose overlay positioning (`Left Side` or `Right Side` on centered taskbars; `Next to Apps` or `Before System Tray` on left-aligned taskbars).
 - Adjust **Scale** and **Opacity** to match your desktop style.
-- Set **Double-Click Action** to open Task Manager or Settings.
+- Set **Double-click action** to `None`, `Open Task Manager`, or `Open Settings`.
 
 ### :paintbrush: Themes & Colors
 - In **Appearance**, select a dark or light window theme.

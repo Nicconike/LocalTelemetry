@@ -69,9 +69,9 @@ bun run test
 cd ../../../..
 
 # Run release changelog & domain tests
-cd tests/LocalTelemetry.Release.Tests
+cd .github/release
 bun install
-bun test
+bun run test
 cd ../..
 
 # Run backend C# unit tests

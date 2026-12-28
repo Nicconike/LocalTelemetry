@@ -230,11 +230,23 @@ Re-evaluates available taskbar space and broadcasts updated `settings` and `task
 
 - **Payload:** None.
 
+### 23. `getInstalledFonts`
+Lists installed system font family names for the Gaming OSD typography selector.
+
+- **Payload:** None.
+- **Response:** Dispatches outbound `installedFonts` message.
+
+### 24. `browseOsdFont`
+Opens a native file picker for `.ttf` / `.otf` fonts, copies the selected font into `AppSettings.FontsDir` (`fonts/`), and emits the imported font metadata.
+
+- **Payload:** None.
+- **Response:** Dispatches outbound `osdFontImported` message.
+
 ---
 
 ## :log-out: Outbound WebMessage Catalog (C# Host -> Frontend)
 
-The C# controller emits 19 outbound event types.
+The C# controller emits 21 outbound event types.
 
 ### 1. `settings`
 
@@ -620,6 +632,18 @@ Confirms clipboard copy success or error for `copyDiagnosticReport`.
 Returns current Windows taskbar shell states (`widgets`, `taskView`, `searchMode`, `combineButtons`, `availableSlotWidth`, `taskbarSpaceConstrained`) for the Free Taskbar Space modal.
 
 - **Type:** `"taskbarItems"`
+
+### 20. `installedFonts`
+
+Returns sorted system font family names for Gaming OSD font selection.
+
+- **Type:** `"installedFonts"`
+
+### 21. `osdFontImported`
+
+Returns `{ fontFamily, customFontPath, fontDataBase64 }` after importing a custom `.ttf` or `.otf` font file.
+
+- **Type:** `"osdFontImported"`
 
 ---
 

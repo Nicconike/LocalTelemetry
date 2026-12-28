@@ -55,7 +55,7 @@ flowchart TD
 
 - **`EtwFpsCaptureProvider` & `FrameTimeAggregator`**: Capture DXGI present events via ETW and compute average FPS, 1% low, 0.1% low, min/max FPS, frame time (ms), and present mode (`FrameTimeSnapshot`).
 - **`GameDetector` & `GameDiscovery`**: Detect installed Steam, Epic, Xbox, GOG, and custom folder games, plus foreground 3D processes.
-- **`GamingOsdManager`**: Coordinates `GamingOsdWindow`, `GlobalHotkeyManager`, `OsdHookInjector`, `HookFpsReader`, refresh timers, and foreground Z-order recovery.
+- **`GamingOsdManager`**: Coordinates `GamingOsdWindow` (including `PrivateFontCollection` custom `.ttf`/`.otf` font loading, 96 DPI pixel-baseline rendering to prevent double-scaling, and monitor bounds clamping), `GlobalHotkeyManager`, `OsdHookInjector`, `HookFpsReader`, refresh timers, and foreground Z-order recovery.
 - **`OsdSharedMemoryPublisher`**: Publishes rendered `Format32bppPArgb` bitmaps to `Local\LocalTelemetry_OsdSharedMem` (24-byte header + pixel buffer).
 - **`RtssSharedMemoryWriter`**: Publishes formatted OSD text into `RTSSSharedMemoryV2` when RivaTuner Statistics Server is active.
 - **`OsdHookInjector`**: Injects `LocalTelemetry.OsdHook.dll` (`TryEnsureInjected`) and manages the Vulkan implicit layer (`SyncVulkanImplicitLayer`).
