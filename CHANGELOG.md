@@ -4,6 +4,39 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres to [Semantic Versioning](https://semver.org) & [Conventional Commits](https://conventionalcommits.org).
 
+## [1.4.0-beta.1](https://github.com/Nicconike/LocalTelemetry/compare/v1.3.0...v1.4.0-beta.1) (28-12-2026)
+
+### Features
+
+* add Gaming OSD, live Dashboard, taskbar space manager, and hardware telemetry diagnostics ([e2b0436](https://github.com/Nicconike/LocalTelemetry/commit/e2b043631009ebc4729682cf7dce64531b3bafbd)), closes [#41](https://github.com/Nicconike/LocalTelemetry/issues/41), references [#39](https://github.com/Nicconike/LocalTelemetry/issues/39)
+
+### Code Refactoring
+
+* **build,core,app:** migrate to LocalTelemetry.slnx and resolve all compiler and analyzer diagnostics ([a13a27c](https://github.com/Nicconike/LocalTelemetry/commit/a13a27cdedd53b6609c7903bfd34d58b7fedb308))
+
+### Build System
+
+* **winget:** update manifest schema to 1.28.0 ([aacf858](https://github.com/Nicconike/LocalTelemetry/commit/aacf858b458a30400c06e7112926cb11e846594b))
+
+### Continuous Integration
+
+* **sync,deps:** use GITHUB_TOKEN for PR edits, handle UNKNOWN merge states, and pin DependencyInjection 11.0.0 in tests ([85a7399](https://github.com/Nicconike/LocalTelemetry/commit/85a73998984fc684b1be7a31ed829ad0844bed63))
+* **sync:** replace Dependabot rebase comment with update-branch API call ([1f20367](https://github.com/Nicconike/LocalTelemetry/commit/1f20367db421fe1c8537c50acd4eab3853a1d30f))
+* **sync:** match GraphQL dependabot login and merge approved PRs on push ([86b8185](https://github.com/Nicconike/LocalTelemetry/commit/86b818545a1aeafd948f0d8a914b5fa46bc5477e))
+* **sync:** handle all PR approval merge states and sanitize Dependabot descriptions ([adfaebf](https://github.com/Nicconike/LocalTelemetry/commit/adfaebfe3160c859287d06b6c4a7ac770e70b646))
+* **sync:** enable auto-merge on code owner approval, guard release PRs, and deduplicate PR helpers ([d9d6b7f](https://github.com/Nicconike/LocalTelemetry/commit/d9d6b7f0379aec79fceed53c28440884592213eb))
+* **codeql:** add tests path filter ([ff1e157](https://github.com/Nicconike/LocalTelemetry/commit/ff1e1576bfe128d595e67a3b32dd36c28e757afb))
+
+### Tests
+
+* **ci:** normalize frontend test whitespace assertions and enforce repository line endings ([ab242c1](https://github.com/Nicconike/LocalTelemetry/commit/ab242c1dd44d2ebd3d829a7e9258c6a621b1f494))
+
+### Documentation
+
+* add dynamic legacy version redirects, bot filtering and 404 deduplication ([2b0c5ca](https://github.com/Nicconike/LocalTelemetry/commit/2b0c5ca45e2485ee918d3c8fe38a4d220c620a82))
+
+* **style:** remove extra style severity rules from .editorconfig ([c5b054c](https://github.com/Nicconike/LocalTelemetry/commit/c5b054c85ad5ffb1a424f0316b49ad471da362e3))
+
 ## [1.3.0](https://github.com/Nicconike/LocalTelemetry/compare/v1.2.0...v1.3.0) (02-12-2026)
 
 ### Features
