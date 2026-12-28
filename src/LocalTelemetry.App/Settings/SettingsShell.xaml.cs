@@ -458,6 +458,8 @@ public sealed partial class SettingsShell : Window, IDisposable
                 case "getRunningProcesses": SendRunningProcesses(); break;
                 case "browseOsdExe": HandleBrowseOsdExe(root); break;
                 case "browseOsdGameFolder": HandleBrowseOsdGameFolder(); break;
+                case "getInstalledFonts": SendInstalledFonts(); break;
+                case "browseOsdFont": HandleBrowseOsdFont(); break;
                 case "copyDiagnosticReport": HandleCopyDiagnosticReport(); break;
                 case "getTelemetrySnapshot": SendTelemetrySnapshot(); break;
                 case "openUrl": HandleOpenUrl(root); break;
@@ -579,30 +581,36 @@ public sealed partial class SettingsShell : Window, IDisposable
         });
     }
 
-    private static string FormatTaskbarItemLabel(string item) => item switch
+    private static string FormatTaskbarItemLabel(string item)
     {
-        "widgets" => "Widgets",
-        "taskView" => "Task view",
-        "searchMode" => "Search",
-        "combineButtons" => "button combining",
-        _ => item,
-    };
-
-    private static string FormatTaskbarItemAction(string item, int value) => item switch
-    {
-        "widgets" => value != 0 ? "Widgets shown" : "Widgets hidden",
-        "taskView" => value != 0 ? "Task view shown" : "Task view hidden",
-        "searchMode" => value switch
+        return item switch
         {
-            0 => "Search set to Hidden",
-            1 => "Search set to Icon only",
-            2 => "Search set to Search box",
-            3 => "Search set to Icon and label",
-            _ => "Search updated",
-        },
-        "combineButtons" => value != 0 ? "buttons set to Always combine" : "buttons set to Never combine",
-        _ => "setting updated",
-    };
+            "widgets" => "Widgets",
+            "taskView" => "Task view",
+            "searchMode" => "Search",
+            "combineButtons" => "button combining",
+            _ => item,
+        };
+    }
+
+    private static string FormatTaskbarItemAction(string item, int value)
+    {
+        return item switch
+        {
+            "widgets" => value != 0 ? "Widgets shown" : "Widgets hidden",
+            "taskView" => value != 0 ? "Task view shown" : "Task view hidden",
+            "searchMode" => value switch
+            {
+                0 => "Search set to Hidden",
+                1 => "Search set to Icon only",
+                2 => "Search set to Search box",
+                3 => "Search set to Icon and label",
+                _ => "Search updated",
+            },
+            "combineButtons" => value != 0 ? "buttons set to Always combine" : "buttons set to Never combine",
+            _ => "setting updated",
+        };
+    }
 
     private static void HandleFrontendLog(JsonElement root)
     {
@@ -901,6 +909,7 @@ public sealed partial class SettingsShell : Window, IDisposable
         string json = JsonSerializer.Serialize(new { type = "settings", payload = dto }, JsonOut);
         Log.Debug($"Dispatched configuration to settings UI (overlay visible: {dto.Overlay.Visible}, constrained: {constrained})");
         PostJson(json);
+        SendCustomFontDataIfPresent();
     }
 
     private void SendNics()
@@ -1306,6 +1315,103 @@ public sealed partial class SettingsShell : Window, IDisposable
         if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
         {
             PostJson(JsonSerializer.Serialize(new { type = "browsedOsdGameFolder", payload = new { folderPath = dlg.FolderName } }, JsonOut));
+        }
+    }
+
+    private void SendInstalledFonts()
+    {
+        try
+        {
+            using System.Drawing.Text.InstalledFontCollection fonts = new();
+            List<string> names = [.. fonts.Families
+                .Select(static f => f.Name)
+                .Where(static n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(static n => n, StringComparer.OrdinalIgnoreCase)];
+            PostJson(JsonSerializer.Serialize(new { type = "installedFonts", payload = names }, JsonOut));
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to enumerate installed Windows fonts");
+            PostJson(JsonSerializer.Serialize(new { type = "installedFonts", payload = Array.Empty<string>() }, JsonOut));
+        }
+    }
+
+    private void HandleBrowseOsdFont()
+    {
+        Microsoft.Win32.OpenFileDialog dlg = new()
+        {
+            Title = "Select Custom OSD Font (.ttf / .otf)",
+            Filter = "Font files (*.ttf;*.otf)|*.ttf;*.otf",
+            CheckFileExists = true,
+        };
+
+        if (dlg.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dlg.FileName))
+        {
+            return;
+        }
+
+        try
+        {
+            using System.Drawing.Text.PrivateFontCollection pfc = new();
+            pfc.AddFontFile(dlg.FileName);
+            if (pfc.Families.Length == 0)
+            {
+                Log.Warn($"Selected file '{dlg.FileName}' did not contain a valid font family");
+                return;
+            }
+
+            string familyName = pfc.Families[0].Name;
+            Directory.CreateDirectory(AppSettings.FontsDir);
+            string destPath = Path.Combine(AppSettings.FontsDir, Path.GetFileName(dlg.FileName));
+            if (!string.Equals(Path.GetFullPath(dlg.FileName), Path.GetFullPath(destPath), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(dlg.FileName, destPath, overwrite: true);
+            }
+
+            byte[] bytes = File.ReadAllBytes(destPath);
+            string base64 = bytes.Length <= 8 * 1024 * 1024 ? Convert.ToBase64String(bytes) : string.Empty;
+            PostJson(JsonSerializer.Serialize(new
+            {
+                type = "osdFontImported",
+                payload = new { fontFamily = familyName, customFontPath = destPath, fontDataBase64 = base64 },
+            }, JsonOut));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"Failed to import custom OSD font '{dlg.FileName}': {ex.Message}");
+        }
+    }
+
+    private void SendCustomFontDataIfPresent()
+    {
+        string path = _cfg.GamingOsd.CustomFontPath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        {
+            return;
+        }
+
+        try
+        {
+            byte[] bytes = File.ReadAllBytes(path);
+            if (bytes.Length > 8 * 1024 * 1024)
+            {
+                return;
+            }
+            PostJson(JsonSerializer.Serialize(new
+            {
+                type = "osdCustomFontData",
+                payload = new
+                {
+                    fontFamily = _cfg.GamingOsd.FontFamily,
+                    customFontPath = path,
+                    fontDataBase64 = Convert.ToBase64String(bytes),
+                },
+            }, JsonOut));
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, $"Failed to read custom OSD font '{path}' for preview");
         }
     }
 
@@ -1740,7 +1846,10 @@ public sealed partial class SettingsShell : Window, IDisposable
         return BuildGpuListWithIpc(ipcGpuTdp, ipcGpuMaxTdp);
     }
 
-    internal static List<GpuInfoDto> BuildGpuList() => BuildGpuListWithIpc(null, null);
+    internal static List<GpuInfoDto> BuildGpuList()
+    {
+        return BuildGpuListWithIpc(null, null);
+    }
 
     private static List<GpuInfoDto> BuildGpuListWithIpc(float? ipcGpuTdp, float? ipcGpuMaxTdp)
     {
@@ -1781,7 +1890,9 @@ public sealed partial class SettingsShell : Window, IDisposable
     }
 
     internal static string? FormatGpuTdpW((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g, float? amdTdpW)
-        => FormatGpuTdpWWithIpc(g, 0f, amdTdpW ?? 0f, 0f, 0f, null, null);
+    {
+        return FormatGpuTdpWWithIpc(g, 0f, amdTdpW ?? 0f, 0f, 0f, null, null);
+    }
 
     private static string? FormatGpuTdpWWithIpc(
         (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g,
@@ -2310,6 +2421,9 @@ public sealed partial class SettingsShell : Window, IDisposable
             "gamingosd.paddingpx" => $"OSD padding set to {newVal} px",
             "gamingosd.cornerradiuspx" => $"OSD corner radius set to {newVal} px",
             "gamingosd.fontfamily" => $"OSD font family set to '{newVal}'",
+            "gamingosd.customfontpath" => string.IsNullOrWhiteSpace(newVal)
+                ? "OSD custom font file cleared"
+                : $"OSD custom font file set to '{Path.GetFileName(newVal)}'",
             "gamingosd.fontsizept" => $"OSD font size set to {newVal} pt",
             "gamingosd.fontbold" => $"OSD bold text {ToggleStr(newVal)}",
             "gamingosd.textshadow" => $"OSD text outline/shadow {ToggleStr(newVal)}",
@@ -2429,9 +2543,9 @@ public sealed partial class SettingsShell : Window, IDisposable
                 return $"Enabled displays set to {string.Join(", ", labels)}";
             }
         }
-        catch (JsonException)
+        catch (JsonException ex)
         {
-            // Fall back to raw value if not a JSON array
+            Log.Debug(ex, "Enabled displays value is not a JSON array; falling back to raw value");
         }
 
         return $"Enabled displays set to {rawValue}";

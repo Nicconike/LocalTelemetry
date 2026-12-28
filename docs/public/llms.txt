@@ -1,0 +1,41 @@
+# LocalTelemetry
+
+> Lightweight, offline-first Windows 10/11 taskbar hardware monitor, live telemetry dashboard, in-game Gaming OSD, and `.NET 11` hardware telemetry library (`LocalTelemetry.Core`).
+
+- Website: https://nicconike.github.io/LocalTelemetry/
+- Repository: https://github.com/Nicconike/LocalTelemetry
+- NuGet (`LocalTelemetry.Core`): https://www.nuget.org/packages/LocalTelemetry.Core
+
+## User Guide
+
+- [Overview & Introduction](https://nicconike.github.io/LocalTelemetry/latest/user-guide/)
+- [Installation](https://nicconike.github.io/LocalTelemetry/latest/user-guide/installation)
+- [Quickstart](https://nicconike.github.io/LocalTelemetry/latest/user-guide/quickstart)
+- [Dashboard](https://nicconike.github.io/LocalTelemetry/latest/user-guide/dashboard)
+- [Metrics & Sensors](https://nicconike.github.io/LocalTelemetry/latest/user-guide/metrics-and-sensors)
+- [Tray & Taskbar Overlay](https://nicconike.github.io/LocalTelemetry/latest/user-guide/tray-and-overlay)
+- [Gaming OSD](https://nicconike.github.io/LocalTelemetry/latest/user-guide/gaming-osd)
+- [Network History](https://nicconike.github.io/LocalTelemetry/latest/user-guide/network-history)
+- [Alerts & Notifications](https://nicconike.github.io/LocalTelemetry/latest/user-guide/alerts-and-notifications)
+- [Customization & Themes](https://nicconike.github.io/LocalTelemetry/latest/user-guide/customization)
+- [Troubleshooting](https://nicconike.github.io/LocalTelemetry/latest/user-guide/troubleshooting)
+
+## Developer Guide
+
+- [Developer Overview](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/)
+- [Development Setup](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/setup)
+- [Repository Structure](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/repository-structure)
+- [Backend Architecture](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/backend-architecture)
+- [Hardware Drivers (PawnIO, NVML, ADL, IGCL, WDDM)](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/hardware-drivers)
+- [Taskbar Overlay Interop](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/taskbar-overlay-interop)
+- [Gaming OSD Hook (D3D/DXGI/OpenGL/Vulkan)](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/gaming-osd-hook)
+- [Notifier IPC (Named Pipes)](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/notifier-ipc)
+- [Frontend WebView2 & Svelte 5](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/frontend-webview)
+- [Building & Packaging](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/building-and-packaging)
+- [CI/CD & Releases](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/ci-cd)
+- [Contributing](https://nicconike.github.io/LocalTelemetry/latest/developer-guide/contributing)
+
+## About & Support
+
+- [About LocalTelemetry](https://nicconike.github.io/LocalTelemetry/latest/about/)
+- [Support & FAQ](https://nicconike.github.io/LocalTelemetry/latest/about/support)

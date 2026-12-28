@@ -58,8 +58,10 @@ public sealed class TaskbarOverlayManager : IDisposable
     public int AvailableSlotWidth => PrimaryOverlay?.AvailableSlotWidth ?? 0;
 
     /// <summary>Probes taskbar space constraint on the primary overlay without requiring it to be shown.</summary>
-    public (bool Constrained, int AvailableWidth) ProbeSpaceConstraint() =>
-        PrimaryOverlay?.ProbeSpaceConstraint() ?? (false, 0);
+    public (bool Constrained, int AvailableWidth) ProbeSpaceConstraint()
+    {
+        return PrimaryOverlay?.ProbeSpaceConstraint() ?? (false, 0);
+    }
 
     public event Action<bool, int>? TaskbarSpaceConstraintChanged;
 

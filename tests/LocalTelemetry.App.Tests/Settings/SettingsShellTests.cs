@@ -2658,7 +2658,7 @@ public class SettingsShellTests
             "gamingosd.usethresholdcolors", "gamingosd.showinlinebars", "gamingosd.autodetectinstalledgames",
             "gamingosd.detectfullscreen3dapps", "gamingosd.offsetx", "gamingosd.offsety",
             "gamingosd.scale", "gamingosd.paddingpx", "gamingosd.cornerradiuspx",
-            "gamingosd.fontfamily", "gamingosd.fontsizept", "gamingosd.fontbold",
+            "gamingosd.fontfamily", "gamingosd.customfontpath", "gamingosd.fontsizept", "gamingosd.fontbold",
             "gamingosd.textshadow", "gamingosd.backgroundcolor", "gamingosd.backgroundopacity",
             "gamingosd.borderopacity", "gamingosd.labelcolor", "gamingosd.valuecolor",
             "gamingosd.showfps", "gamingosd.showonepercentlow", "gamingosd.showzeropointonepercentlow",

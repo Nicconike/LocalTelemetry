@@ -24,15 +24,65 @@ if (umamiWebsiteId && umamiWebsiteId !== 'UMAMI_WEBSITE_ID') {
         [
             'script',
             {},
-            `window.umamiBeforeSend = function(type, payload) {
-                if (typeof navigator !== 'undefined' && (navigator.webdriver || /HeadlessChrome|PhantomJS|Playwright|Puppeteer|bot|crawl|spider|slurp/i.test(navigator.userAgent))) {
-                    return false;
-                }
+            `window.__ltIsBot = function() {
+                if (typeof navigator === 'undefined' || typeof window === 'undefined') return true;
+                if (navigator.webdriver) return true;
+                if (window.outerWidth === 0 && window.outerHeight === 0) return true;
+                if (!navigator.languages || navigator.languages.length === 0) return true;
+                if (/HeadlessChrome|PhantomJS|Playwright|Puppeteer|Selenium|WebDriver|bot|crawl|spider|slurp|lighthouse|pagespeed/i.test(navigator.userAgent)) return true;
+                return false;
+            };
+            window.umamiBeforeSend = function(type, payload) {
+                if (window.__ltIsBot()) return false;
                 if (type === 'event' && payload && !payload.name && typeof document !== 'undefined' && (document.title.includes('404') || document.title.toLowerCase().includes('page not found'))) {
                     return false;
                 }
                 return payload;
-            };`
+            };
+            (function() {
+                if (typeof window === 'undefined' || typeof document === 'undefined' || window.__ltIsBot()) return;
+                var verified = false;
+                var lastTracked = '';
+                var trackCurrent = function() {
+                    if (!verified || !window.umami || typeof window.umami.track !== 'function') return;
+                    var key = location.pathname + location.search;
+                    if (key === lastTracked) return;
+                    lastTracked = key;
+                    window.umami.track();
+                };
+                window.__ltTrackOnUmamiLoad = trackCurrent;
+                var verify = function() {
+                    if (verified) return;
+                    verified = true;
+                    ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(function(evt) {
+                        window.removeEventListener(evt, verify, true);
+                    });
+                    trackCurrent();
+                };
+                ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(function(evt) {
+                    window.addEventListener(evt, verify, { capture: true, once: true, passive: true });
+                });
+                var scheduleDwell = function() {
+                    if (document.visibilityState === 'visible') {
+                        setTimeout(function() {
+                            if (document.visibilityState === 'visible') verify();
+                        }, 1500);
+                    }
+                };
+                if (document.visibilityState === 'visible') {
+                    scheduleDwell();
+                } else {
+                    document.addEventListener('visibilitychange', scheduleDwell, { once: true });
+                }
+                var origPushState = history.pushState;
+                history.pushState = function() {
+                    origPushState.apply(this, arguments);
+                    setTimeout(trackCurrent, 50);
+                };
+                window.addEventListener('popstate', function() {
+                    setTimeout(trackCurrent, 50);
+                });
+            })();`
         ],
         [
             'script',
@@ -40,7 +90,9 @@ if (umamiWebsiteId && umamiWebsiteId !== 'UMAMI_WEBSITE_ID') {
                 defer: '',
                 src: 'https://cloud.umami.is/script.js',
                 'data-website-id': umamiWebsiteId,
-                'data-before-send': 'umamiBeforeSend'
+                'data-auto-track': 'false',
+                'data-before-send': 'umamiBeforeSend',
+                onload: 'window.__ltTrackOnUmamiLoad && window.__ltTrackOnUmamiLoad()'
             }
         ]
     );

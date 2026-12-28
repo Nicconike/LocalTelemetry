@@ -19,7 +19,10 @@ public interface ITaskbarItemsStore
     int? ReadDword(string subKeyPath, string valueName);
 
     /// <summary>Reads a DWORD value from the specified HKLM subkey.</summary>
-    int? ReadLocalMachineDword(string subKeyPath, string valueName) => null;
+    int? ReadLocalMachineDword(string subKeyPath, string valueName)
+    {
+        return null;
+    }
 
     /// <summary>Writes a DWORD value to the specified HKCU subkey.</summary>
     bool WriteDword(string subKeyPath, string valueName, int value);

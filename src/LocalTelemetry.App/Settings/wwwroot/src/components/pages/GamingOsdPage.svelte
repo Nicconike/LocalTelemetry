@@ -11,6 +11,8 @@
         requestRunningProcesses,
         browseOsdExe,
         browseOsdGameFolder,
+        requestInstalledFonts,
+        browseOsdFont,
         onMessage,
     } from "../../lib/bridge.ts";
     import Toggle from "../ui/Toggle.svelte";
@@ -36,7 +38,9 @@
     ];
 
     let availablePresetOptions = $derived(
-        isDesktop ? presetOptions.filter((p) => p.value !== "laptop") : presetOptions,
+        isDesktop
+            ? presetOptions.filter((p) => p.value !== "laptop")
+            : presetOptions,
     );
 
     const refreshOptions = [
@@ -66,12 +70,51 @@
         { value: "compact-grid", label: "Compact 2-Column Grid" },
     ];
 
-    const fontOptions = [
-        { value: "Segoe UI", label: "Segoe UI" },
-        { value: "Consolas", label: "Consolas (Monospace)" },
-        { value: "Calibri", label: "Calibri" },
-        { value: "Arial", label: "Arial" },
+    const defaultFontFamilies = [
+        "Segoe UI",
+        "Consolas",
+        "Cascadia Mono",
+        "Bahnschrift",
+        "Tahoma",
+        "Verdana",
+        "Calibri",
+        "Arial",
     ];
+    let installedFonts = $state<string[]>([]);
+    let fontOptions = $derived.by(() => {
+        const list =
+            installedFonts.length > 0 ? installedFonts : defaultFontFamilies;
+        const cur = $settings?.gamingOsd?.fontFamily;
+        const merged = cur && !list.includes(cur) ? [cur, ...list] : list;
+        return merged.map((name) => ({
+            value: name,
+            label: name === "Consolas" ? "Consolas (Monospace)" : name,
+        }));
+    });
+
+    function registerCustomFontFace(fontFamily: string, base64: string) {
+        if (
+            typeof FontFace === "undefined" ||
+            !document?.fonts ||
+            !fontFamily ||
+            !base64
+        ) {
+            return;
+        }
+        try {
+            const binary = atob(base64);
+            const bytes = new Uint8Array(binary.length);
+            for (let i = 0; i < binary.length; i++) {
+                bytes[i] = binary.charCodeAt(i);
+            }
+            const face = new FontFace(fontFamily, bytes);
+            void face.load().then((loaded) => {
+                document.fonts.add(loaded);
+            });
+        } catch (err) {
+            console.debug("Skipping custom font preview registration:", fontFamily, err);
+        }
+    }
 
     let showAllTargetProcesses = $state(false);
 
@@ -90,16 +133,24 @@
             gameNames.add(inc.replace(/\.exe$/i, "").toLowerCase());
         }
         for (const p of $runningProcesses ?? []) {
-            const procName = typeof p === "string" ? p : (p as { processName?: string })?.processName;
+            const procName =
+                typeof p === "string"
+                    ? p
+                    : (p as { processName?: string })?.processName;
             if (!procName) continue;
             const key = procName.toLowerCase();
             if (!showAllTargetProcesses && !gameNames.has(key)) continue;
             if (!seen.has(key)) {
                 seen.add(key);
-                const title = typeof p === "string" ? "" : (p as { title?: string })?.title;
+                const title =
+                    typeof p === "string"
+                        ? ""
+                        : (p as { title?: string })?.title;
                 opts.push({
                     value: procName,
-                    label: title ? `${procName}.exe - ${title}` : `${procName}.exe`,
+                    label: title
+                        ? `${procName}.exe - ${title}`
+                        : `${procName}.exe`,
                 });
             }
         }
@@ -444,9 +495,55 @@
                 addCustomFolder(p.folderPath);
             }
         });
+        const unsubFonts = onMessage("installedFonts", (payload) => {
+            if (Array.isArray(payload)) {
+                installedFonts = payload.filter(
+                    (f): f is string => typeof f === "string" && f.length > 0,
+                );
+            }
+        });
+        const unsubImportedFont = onMessage("osdFontImported", (payload) => {
+            const p = payload as {
+                fontFamily?: string;
+                customFontPath?: string;
+                fontDataBase64?: string;
+            } | null;
+            if (p?.fontFamily && p?.customFontPath) {
+                if (p.fontDataBase64) {
+                    registerCustomFontFace(p.fontFamily, p.fontDataBase64);
+                }
+                settings.update((s) => {
+                    if (!s?.gamingOsd) return s;
+                    return {
+                        ...s,
+                        gamingOsd: {
+                            ...s.gamingOsd,
+                            fontFamily: p.fontFamily!,
+                            customFontPath: p.customFontPath!,
+                        },
+                    };
+                });
+            }
+        });
+        const unsubCustomFontData = onMessage(
+            "osdCustomFontData",
+            (payload) => {
+                const p = payload as {
+                    fontFamily?: string;
+                    fontDataBase64?: string;
+                } | null;
+                if (p?.fontFamily && p?.fontDataBase64) {
+                    registerCustomFontFace(p.fontFamily, p.fontDataBase64);
+                }
+            },
+        );
+        requestInstalledFonts();
         return () => {
             unsubExe();
             unsubFolder();
+            unsubFonts();
+            unsubImportedFont();
+            unsubCustomFontData();
         };
     });
 
@@ -927,14 +1024,16 @@
                                         y="0"
                                         width="120"
                                         height="28"
-                                        fill={$settings.gamingOsd.graphBackgroundColor ?? "#000000"}
+                                        fill={$settings.gamingOsd
+                                            .graphBackgroundColor ?? "#000000"}
                                         fill-opacity="0.35"
                                         rx="2"
                                     />
                                 {/if}
                                 <polyline
                                     fill="none"
-                                    stroke={$settings.gamingOsd.graphColor ?? "#4ADE80"}
+                                    stroke={$settings.gamingOsd.graphColor ??
+                                        "#4ADE80"}
                                     stroke-width="1.6"
                                     points="2,18 12,16 22,19 32,15 42,17 52,11 62,17 72,16 82,18 92,15 102,16 118,15"
                                 />
@@ -997,7 +1096,10 @@
                             label="HUD Preset"
                             options={availablePresetOptions}
                             onchange={(e: Event) =>
-                                applyPreset((e.currentTarget as HTMLSelectElement).value)}
+                                applyPreset(
+                                    (e.currentTarget as HTMLSelectElement)
+                                        .value,
+                                )}
                         />
                         <Select
                             bind:value={$settings.gamingOsd.refreshIntervalMs}
@@ -1046,7 +1148,8 @@
                         />
                         <Toggle
                             bind:checked={
-                                $settings.gamingOsd.enableExclusiveFullscreenHook
+                                $settings.gamingOsd
+                                    .enableExclusiveFullscreenHook
                             }
                             label="Exclusive Fullscreen Hook"
                             description="Renders the OSD inside legacy Exclusive Fullscreen games (DX9, DX11, DX12, OpenGL, and Vulkan). Only attaches when true Exclusive Fullscreen is active."
@@ -1054,10 +1157,11 @@
                     </div>
                     {#if $settings.gamingOsd.enableExclusiveFullscreenHook}
                         <div class="hook-warning-note">
-                            <strong>Warning:</strong> Injects an unsigned DLL into the
-                            game process. Anti-cheat systems (VAC, Vanguard, EAC, BattlEye)
-                            may block it or flag your account - use Fullscreen Windowed
-                            / Borderless mode for online games instead.
+                            <strong>Warning:</strong> Injects an unsigned DLL into
+                            the game process. Anti-cheat systems (VAC, Vanguard,
+                            EAC, BattlEye) may block it or flag your account - use
+                            Fullscreen Windowed / Borderless mode for online games
+                            instead.
                         </div>
                     {/if}
                 </SectionCard>
@@ -1148,11 +1252,58 @@
                 </SectionCard>
 
                 <SectionCard title="Typography &amp; Colors">
-                    <Select
-                        bind:value={$settings.gamingOsd.fontFamily}
-                        label="Font Family"
-                        options={fontOptions}
-                    />
+                    <div class="font-picker-row">
+                        <div class="font-picker-select">
+                            <Select
+                                value={$settings.gamingOsd.fontFamily ||
+                                    "Segoe UI"}
+                                onchange={(e: Event) => {
+                                    const val = (
+                                        e.currentTarget as HTMLSelectElement
+                                    ).value;
+                                    if ($settings.gamingOsd) {
+                                        $settings.gamingOsd.fontFamily = val;
+                                        $settings.gamingOsd.customFontPath = "";
+                                    }
+                                }}
+                                label="Font Family"
+                                options={fontOptions}
+                            />
+                        </div>
+                        <button
+                            type="button"
+                            class="action-btn font-browse-btn"
+                            onclick={() => browseOsdFont()}
+                            title="Import a custom .ttf or .otf font file"
+                        >
+                            Import .ttf / .otf
+                        </button>
+                    </div>
+                    {#if $settings.gamingOsd.customFontPath}
+                        <div class="custom-font-active">
+                            <span
+                                class="custom-font-badge"
+                                title={$settings.gamingOsd.customFontPath}
+                            >
+                                Custom font: {$settings.gamingOsd.customFontPath
+                                    .split(/[\\/]/)
+                                    .pop()}
+                            </span>
+                            <button
+                                type="button"
+                                class="action-btn subtle"
+                                onclick={() => {
+                                    if ($settings.gamingOsd) {
+                                        $settings.gamingOsd.customFontPath = "";
+                                        $settings.gamingOsd.fontFamily =
+                                            "Segoe UI";
+                                    }
+                                }}
+                            >
+                                Clear
+                            </button>
+                        </div>
+                    {/if}
                     <Slider
                         bind:value={$settings.gamingOsd.fontSizePt}
                         label="Font Size"
@@ -1180,7 +1331,8 @@
                         <div class="threshold-custom-box">
                             <div class="threshold-fps-row">
                                 <Slider
-                                    value={$settings.gamingOsd.fpsWarningThreshold ?? 40}
+                                    value={$settings.gamingOsd
+                                        .fpsWarningThreshold ?? 40}
                                     label="Low FPS Warning"
                                     min={30}
                                     max={60}
@@ -1188,17 +1340,30 @@
                                     unit=" FPS"
                                     defaultValue={40}
                                     oninput={(e: Event) => {
-                                        const v = Number((e.currentTarget as HTMLInputElement).value);
+                                        const v = Number(
+                                            (
+                                                e.currentTarget as HTMLInputElement
+                                            ).value,
+                                        );
                                         if (!isNaN(v)) {
                                             settings.update((s) => {
                                                 if (!s?.gamingOsd) return s;
-                                                const crit = s.gamingOsd.fpsCriticalThreshold ?? 30;
+                                                const crit =
+                                                    s.gamingOsd
+                                                        .fpsCriticalThreshold ??
+                                                    30;
                                                 return {
                                                     ...s,
                                                     gamingOsd: {
                                                         ...s.gamingOsd,
                                                         fpsWarningThreshold: v,
-                                                        fpsCriticalThreshold: crit >= v ? Math.max(15, v - 5) : crit,
+                                                        fpsCriticalThreshold:
+                                                            crit >= v
+                                                                ? Math.max(
+                                                                      15,
+                                                                      v - 5,
+                                                                  )
+                                                                : crit,
                                                     },
                                                 };
                                             });
@@ -1206,7 +1371,8 @@
                                     }}
                                 />
                                 <Slider
-                                    value={$settings.gamingOsd.fpsCriticalThreshold ?? 30}
+                                    value={$settings.gamingOsd
+                                        .fpsCriticalThreshold ?? 30}
                                     label="Critical FPS"
                                     min={15}
                                     max={45}
@@ -1214,16 +1380,27 @@
                                     unit=" FPS"
                                     defaultValue={30}
                                     oninput={(e: Event) => {
-                                        const v = Number((e.currentTarget as HTMLInputElement).value);
+                                        const v = Number(
+                                            (
+                                                e.currentTarget as HTMLInputElement
+                                            ).value,
+                                        );
                                         if (!isNaN(v)) {
                                             settings.update((s) => {
                                                 if (!s?.gamingOsd) return s;
-                                                const warn = s.gamingOsd.fpsWarningThreshold ?? 40;
+                                                const warn =
+                                                    s.gamingOsd
+                                                        .fpsWarningThreshold ??
+                                                    40;
                                                 return {
                                                     ...s,
                                                     gamingOsd: {
                                                         ...s.gamingOsd,
-                                                        fpsCriticalThreshold: Math.min(v, warn - 5),
+                                                        fpsCriticalThreshold:
+                                                            Math.min(
+                                                                v,
+                                                                warn - 5,
+                                                            ),
                                                     },
                                                 };
                                             });
@@ -1236,21 +1413,30 @@
                                     <span>Healthy FPS</span>
                                     <input
                                         type="color"
-                                        bind:value={$settings.gamingOsd.thresholdGoodColor}
+                                        bind:value={
+                                            $settings.gamingOsd
+                                                .thresholdGoodColor
+                                        }
                                     />
                                 </label>
                                 <label class="threshold-color-item">
                                     <span>Warning</span>
                                     <input
                                         type="color"
-                                        bind:value={$settings.gamingOsd.thresholdWarningColor}
+                                        bind:value={
+                                            $settings.gamingOsd
+                                                .thresholdWarningColor
+                                        }
                                     />
                                 </label>
                                 <label class="threshold-color-item">
                                     <span>Critical / Hot</span>
                                     <input
                                         type="color"
-                                        bind:value={$settings.gamingOsd.thresholdCriticalColor}
+                                        bind:value={
+                                            $settings.gamingOsd
+                                                .thresholdCriticalColor
+                                        }
                                     />
                                 </label>
                                 <button
@@ -1260,9 +1446,12 @@
                                         if ($settings.gamingOsd) {
                                             $settings.gamingOsd.fpsWarningThreshold = 40;
                                             $settings.gamingOsd.fpsCriticalThreshold = 30;
-                                            $settings.gamingOsd.thresholdGoodColor = "#4ADE80";
-                                            $settings.gamingOsd.thresholdWarningColor = "#FACC15";
-                                            $settings.gamingOsd.thresholdCriticalColor = "#F87171";
+                                            $settings.gamingOsd.thresholdGoodColor =
+                                                "#4ADE80";
+                                            $settings.gamingOsd.thresholdWarningColor =
+                                                "#FACC15";
+                                            $settings.gamingOsd.thresholdCriticalColor =
+                                                "#F87171";
                                         }
                                     }}
                                 >
@@ -1361,23 +1550,22 @@
                 </SectionCard>
                 <SectionCard title="Metric Colors">
                     <div class="metric-colors-grid">
-                        {#each [
-                            { key: "cpu", label: "CPU", fallback: "#0068B5" },
-                            { key: "gpu", label: "GPU", fallback: "#76B900" },
-                            { key: "ram", label: "RAM", fallback: "#FBBF24" },
-                            { key: "network", label: "Network", fallback: "#38BDF8" },
-                            { key: "battery", label: "Battery", fallback: "#34D399" },
-                            { key: "fps", label: "FPS", fallback: "#4ADE80" },
-                            { key: "frametime", label: "Frame Pacing", fallback: $settings.gamingOsd.valueColor || "#E2E8F0" },
-                        ] as item (item.key)}
-                            {@const hex = getBrandColor(item.key, item.fallback)}
+                        {#each [{ key: "cpu", label: "CPU", fallback: "#0068B5" }, { key: "gpu", label: "GPU", fallback: "#76B900" }, { key: "ram", label: "RAM", fallback: "#FBBF24" }, { key: "network", label: "Network", fallback: "#38BDF8" }, { key: "battery", label: "Battery", fallback: "#34D399" }, { key: "fps", label: "FPS", fallback: "#4ADE80" }, { key: "frametime", label: "Frame Pacing", fallback: $settings.gamingOsd.valueColor || "#E2E8F0" }] as item (item.key)}
+                            {@const hex = getBrandColor(
+                                item.key,
+                                item.fallback,
+                            )}
                             <label
                                 class="metric-color-card"
                                 style="border-left: 3px solid {hex}"
                             >
                                 <div class="metric-color-text">
-                                    <span class="metric-color-name">{item.label}</span>
-                                    <span class="metric-color-hex">{hex.toUpperCase()}</span>
+                                    <span class="metric-color-name">
+                                        {item.label}
+                                    </span>
+                                    <span class="metric-color-hex">
+                                        {hex.toUpperCase()}
+                                    </span>
                                 </div>
                                 <input
                                     type="color"
@@ -1386,7 +1574,9 @@
                                     oninput={(e: Event) =>
                                         setOsdGroupColor(
                                             item.key,
-                                            (e.currentTarget as HTMLInputElement).value,
+                                            (
+                                                e.currentTarget as HTMLInputElement
+                                            ).value,
                                         )}
                                 />
                             </label>
@@ -1426,7 +1616,9 @@
                     </div>
                     {#if $settings.gamingOsd.showCpuFan}
                         <div class="metric-section-note">
-                            <strong>CPU Fan Speed:</strong> Uses OEM firmware on supported laptops (such as Lenovo WMI); hidden automatically if no CPU fan sensor is exposed.
+                            <strong>CPU Fan Speed:</strong> Uses OEM firmware on
+                            supported laptops (such as Lenovo WMI); hidden automatically
+                            if no CPU fan sensor is exposed.
                         </div>
                     {/if}
                 </SectionCard>
@@ -1446,10 +1638,13 @@
                             label="GPU Core Clock (MHz)"
                         />
                         <Toggle
-                            checked={$settings.gamingOsd.showGpuMemClock ?? false}
+                            checked={$settings.gamingOsd.showGpuMemClock ??
+                                false}
                             onchange={(e: Event) => {
                                 if ($settings.gamingOsd) {
-                                    $settings.gamingOsd.showGpuMemClock = (e.currentTarget as HTMLInputElement).checked;
+                                    $settings.gamingOsd.showGpuMemClock = (
+                                        e.currentTarget as HTMLInputElement
+                                    ).checked;
                                 }
                             }}
                             label="GPU Memory Clock (MHz)"
@@ -1472,10 +1667,13 @@
                         />
                         {#if !isLaptop}
                             <Toggle
-                                checked={$settings.gamingOsd.showGpuFanPct ?? false}
+                                checked={$settings.gamingOsd.showGpuFanPct ??
+                                    false}
                                 onchange={(e: Event) => {
                                     if ($settings.gamingOsd) {
-                                        $settings.gamingOsd.showGpuFanPct = (e.currentTarget as HTMLInputElement).checked;
+                                        $settings.gamingOsd.showGpuFanPct = (
+                                            e.currentTarget as HTMLInputElement
+                                        ).checked;
                                     }
                                 }}
                                 label="GPU Fan Speed (%)"
@@ -1484,7 +1682,9 @@
                     </div>
                     {#if $settings.gamingOsd.showGpuFan}
                         <div class="metric-section-note">
-                            <strong>GPU Fan Speed:</strong> Uses driver telemetry on desktop GPUs or OEM firmware on supported laptops; hidden automatically if no fan sensor is exposed.
+                            <strong>GPU Fan Speed:</strong> Uses driver telemetry
+                            on desktop GPUs or OEM firmware on supported laptops;
+                            hidden automatically if no fan sensor is exposed.
                         </div>
                     {/if}
                 </SectionCard>
@@ -1500,10 +1700,13 @@
                             label="RAM Usage (%)"
                         />
                         <Toggle
-                            checked={$settings.gamingOsd.showCommitUsed ?? false}
+                            checked={$settings.gamingOsd.showCommitUsed ??
+                                false}
                             onchange={(e: Event) => {
                                 if ($settings.gamingOsd) {
-                                    $settings.gamingOsd.showCommitUsed = (e.currentTarget as HTMLInputElement).checked;
+                                    $settings.gamingOsd.showCommitUsed = (
+                                        e.currentTarget as HTMLInputElement
+                                    ).checked;
                                 }
                             }}
                             label="Commit Charge (GB)"
@@ -1512,7 +1715,9 @@
                             checked={$settings.gamingOsd.showDiskIo ?? false}
                             onchange={(e: Event) => {
                                 if ($settings.gamingOsd) {
-                                    $settings.gamingOsd.showDiskIo = (e.currentTarget as HTMLInputElement).checked;
+                                    $settings.gamingOsd.showDiskIo = (
+                                        e.currentTarget as HTMLInputElement
+                                    ).checked;
                                 }
                             }}
                             label="Disk Read / Write (MB/s)"
@@ -1521,7 +1726,9 @@
                             checked={$settings.gamingOsd.showDiskTemp ?? false}
                             onchange={(e: Event) => {
                                 if ($settings.gamingOsd) {
-                                    $settings.gamingOsd.showDiskTemp = (e.currentTarget as HTMLInputElement).checked;
+                                    $settings.gamingOsd.showDiskTemp = (
+                                        e.currentTarget as HTMLInputElement
+                                    ).checked;
                                 }
                             }}
                             label="Disk Temperature"
@@ -1536,11 +1743,15 @@
                         />
                         {#if !isDesktop}
                             <Toggle
-                                bind:checked={$settings.gamingOsd.showBatteryPct}
+                                bind:checked={
+                                    $settings.gamingOsd.showBatteryPct
+                                }
                                 label="Battery Level (%)"
                             />
                             <Toggle
-                                bind:checked={$settings.gamingOsd.showBatteryPower}
+                                bind:checked={
+                                    $settings.gamingOsd.showBatteryPower
+                                }
                                 label="Battery Power (W)"
                             />
                         {/if}
@@ -1562,7 +1773,8 @@
                     {#if $settings.gamingOsd.showLimitIndicators}
                         <div class="limit-legend">
                             <div class="limit-intro">
-                                Shows red hardware limit flags next to CPU/GPU metrics when a cap is reached:
+                                Shows red hardware limit flags next to CPU/GPU
+                                metrics when a cap is reached:
                             </div>
                             <div class="limit-item">
                                 <span class="limit-badge">THRM</span>
@@ -1596,7 +1808,9 @@
                     {/if}
                     {#if $settings.gamingOsd.showBatteryPower}
                         <div class="metric-section-note">
-                            <strong>Battery Power (W):</strong> Shown only on laptops while actively charging or discharging (hidden at 0 W on AC or on desktops).
+                            <strong>Battery Power (W):</strong> Shown only on laptops
+                            while actively charging or discharging (hidden at 0 W
+                            on AC or on desktops).
                         </div>
                     {/if}
                 </SectionCard>
@@ -1656,10 +1870,14 @@
                                 defaultValue={32}
                             />
                             <Toggle
-                                checked={$settings.gamingOsd.showGraphBackground ?? true}
+                                checked={$settings.gamingOsd
+                                    .showGraphBackground ?? true}
                                 onchange={(e: Event) => {
                                     if ($settings.gamingOsd) {
-                                        $settings.gamingOsd.showGraphBackground = (e.currentTarget as HTMLInputElement).checked;
+                                        $settings.gamingOsd.showGraphBackground =
+                                            (
+                                                e.currentTarget as HTMLInputElement
+                                            ).checked;
                                     }
                                 }}
                                 label="Sparkline Background"
@@ -1670,10 +1888,14 @@
                                     <span>Sparkline Color</span>
                                     <input
                                         type="color"
-                                        value={$settings.gamingOsd.graphColor ?? "#4ADE80"}
+                                        value={$settings.gamingOsd.graphColor ??
+                                            "#4ADE80"}
                                         oninput={(e: Event) => {
                                             if ($settings.gamingOsd) {
-                                                $settings.gamingOsd.graphColor = (e.currentTarget as HTMLInputElement).value;
+                                                $settings.gamingOsd.graphColor =
+                                                    (
+                                                        e.currentTarget as HTMLInputElement
+                                                    ).value;
                                             }
                                         }}
                                     />
@@ -1683,10 +1905,15 @@
                                         <span>Background Color</span>
                                         <input
                                             type="color"
-                                            value={$settings.gamingOsd.graphBackgroundColor ?? "#000000"}
+                                            value={$settings.gamingOsd
+                                                .graphBackgroundColor ??
+                                                "#000000"}
                                             oninput={(e: Event) => {
                                                 if ($settings.gamingOsd) {
-                                                    $settings.gamingOsd.graphBackgroundColor = (e.currentTarget as HTMLInputElement).value;
+                                                    $settings.gamingOsd.graphBackgroundColor =
+                                                        (
+                                                            e.currentTarget as HTMLInputElement
+                                                        ).value;
                                                 }
                                             }}
                                         />
@@ -1697,7 +1924,9 @@
                     {/if}
                     {#if $settings.gamingOsd.showFps}
                         <div class="metric-section-note">
-                            Measured from active 3D rendering (DXGI, DxgKrnl, or D3D9); shows <code>--</code> when no 3D frames are being presented.
+                            Measured from active 3D rendering (DXGI, DxgKrnl, or
+                            D3D9); shows <code>--</code> when no 3D frames are being
+                            presented.
                         </div>
                     {/if}
                 </SectionCard>
@@ -2273,10 +2502,16 @@
         gap: 10px;
         padding: 8px 12px;
         border-radius: var(--radius-sm);
-        background: color-mix(in srgb, var(--color-surface-elevated) 75%, transparent);
+        background: color-mix(
+            in srgb,
+            var(--color-surface-elevated) 75%,
+            transparent
+        );
         border: 1px solid var(--color-border);
         cursor: pointer;
-        transition: border-color 0.15s ease, background 0.15s ease;
+        transition:
+            border-color 0.15s ease,
+            background 0.15s ease;
     }
     .metric-color-card:hover {
         border-color: var(--color-accent);
@@ -2339,7 +2574,11 @@
         gap: 10px;
         padding: 10px 12px;
         border-radius: var(--radius-sm);
-        background: color-mix(in srgb, var(--color-surface-elevated) 60%, transparent);
+        background: color-mix(
+            in srgb,
+            var(--color-surface-elevated) 60%,
+            transparent
+        );
         border: 1px solid var(--color-border);
     }
     .threshold-fps-row {
@@ -2378,7 +2617,8 @@
         padding: 8px 10px;
         border-radius: var(--radius-sm);
         background: color-mix(in srgb, var(--color-error) 10%, transparent);
-        border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
+        border: 1px solid
+            color-mix(in srgb, var(--color-error) 35%, transparent);
         color: var(--color-text);
         font-size: 11px;
         line-height: 1.4;
@@ -2434,7 +2674,8 @@
         padding: 1px 5px;
         border-radius: 4px;
         background: color-mix(in srgb, var(--color-error) 14%, transparent);
-        border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
+        border: 1px solid
+            color-mix(in srgb, var(--color-error) 35%, transparent);
         color: var(--color-error);
         font-family: var(--font-mono, monospace);
         font-size: 10px;
@@ -2559,5 +2800,36 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+    }
+    .font-picker-row {
+        display: flex;
+        align-items: flex-end;
+        gap: var(--space-2);
+    }
+    .font-picker-select {
+        flex: 1;
+        min-width: 0;
+    }
+    .font-browse-btn {
+        flex-shrink: 0;
+        height: 32px;
+    }
+    .custom-font-active {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+        padding: 4px 0;
+    }
+    .custom-font-badge {
+        font-size: var(--text-xs);
+        padding: 3px 8px;
+        border-radius: var(--radius-sm);
+        background: var(--color-surface-elevated, rgba(255, 255, 255, 0.08));
+        border: 1px solid var(--color-border);
+        color: var(--color-text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 </style>

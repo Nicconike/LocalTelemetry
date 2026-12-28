@@ -524,4 +524,42 @@ describe('GamingOsdPage.svelte', () => {
         expect(get(settings)?.gamingOsd?.cyclePresetHotkey).toBe('Ctrl+Shift+P');
         expect(get(settings)?.gamingOsd?.resetStatsHotkey).toBe('Ctrl+Shift+R');
     });
+
+    it('populates installed fonts and handles custom font import and clear', async () => {
+        const messageHandlers: ((e: MessageEvent) => void)[] = [];
+        (globalThis as any).window.chrome.webview.addEventListener = vi.fn((type: string, fn: any) => {
+            if (type === 'message') messageHandlers.push(fn);
+        });
+        const emitMessage = (msg: any) => messageHandlers.forEach((fn) => fn({ data: msg } as MessageEvent));
+
+        component = mount(GamingOsdPage, { target: document.body });
+        await tick();
+
+        const appearanceTab = Array.from(document.querySelectorAll('[role="tab"]')).find((b) => b.textContent?.includes('Appearance')) as HTMLButtonElement;
+        appearanceTab.click();
+        await tick();
+
+        emitMessage({ type: 'installedFonts', payload: ['Arial', 'JetBrains Mono', 'Segoe UI'] });
+        await tick();
+
+        const selects = Array.from(document.querySelectorAll('select')) as HTMLSelectElement[];
+        const fontSelect = selects.find((s) => Array.from(s.options).some((o) => o.value === 'JetBrains Mono'));
+        expect(fontSelect).toBeTruthy();
+
+        emitMessage({
+            type: 'osdFontImported',
+            payload: { fontFamily: 'CustomGamer', customFontPath: 'C:\\fonts\\CustomGamer.ttf', fontDataBase64: '' },
+        });
+        await tick();
+
+        expect(get(settings)?.gamingOsd?.fontFamily).toBe('CustomGamer');
+        expect(get(settings)?.gamingOsd?.customFontPath).toBe('C:\\fonts\\CustomGamer.ttf');
+        expect(document.body.textContent).toContain('CustomGamer.ttf');
+
+        const clearBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Clear') as HTMLButtonElement;
+        clearBtn.click();
+        await tick();
+        expect(get(settings)?.gamingOsd?.customFontPath).toBe('');
+        expect(get(settings)?.gamingOsd?.fontFamily).toBe('Segoe UI');
+    });
 });

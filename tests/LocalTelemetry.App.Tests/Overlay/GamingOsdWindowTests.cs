@@ -256,4 +256,18 @@ public sealed class GamingOsdWindowTests
         _ = ((Color)parseHex.Invoke(null, ["#FF00AA", Color.White])!).Should().Be(Color.FromArgb(255, 255, 0, 170));
         _ = ((Color)parseHex.Invoke(null, ["invalid", Color.White])!).Should().Be(Color.White);
     }
+
+    [Fact]
+    public void GamingOsdWindow_ComputeScreenPosition_ClampsOversizedOrOffsetBounds()
+    {
+        Rectangle bounds = new(100, 50, 800, 600);
+        LocalTelemetry.App.Win32.NativeMethods.Point topRight = GamingOsdWindow.ComputeScreenPosition(bounds, "top-right", 500, 500, 300, 200);
+        _ = topRight.X.Should().BeGreaterThanOrEqualTo(bounds.Left);
+        _ = topRight.Y.Should().BeGreaterThanOrEqualTo(bounds.Top);
+        _ = topRight.Y.Should().BeLessThanOrEqualTo(bounds.Bottom - 200);
+
+        LocalTelemetry.App.Win32.NativeMethods.Point oversized = GamingOsdWindow.ComputeScreenPosition(bounds, "bottom-right", 100, 100, 1200, 900);
+        _ = oversized.X.Should().Be(bounds.Left);
+        _ = oversized.Y.Should().Be(bounds.Top);
+    }
 }

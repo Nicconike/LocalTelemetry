@@ -41,8 +41,36 @@ public sealed partial class App : WpfApplication, IDisposable
     private AlertService? _alerts;
     private SettingsShell? _settingsShell;
     private AppSettings _cfg = new();
+    internal class ProcessHandle(Process? process) : IDisposable
+    {
+        public virtual bool HasExited => process?.HasExited ?? true;
+        public virtual bool WaitForExit(int milliseconds)
+        {
+            return process?.WaitForExit(milliseconds) ?? true;
+        }
+
+        public virtual void Kill(bool entireProcessTree = false)
+        {
+            process?.Kill(entireProcessTree);
+        }
+
+        protected virtual void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                process?.Dispose();
+            }
+        }
+
+        public void Dispose()
+        {
+            Dispose(true);
+            GC.SuppressFinalize(this);
+        }
+    }
+
     private NotificationClient? _notifClient;
-    private Process? _notifierProcess;
+    private ProcessHandle? _notifierProcess;
     private bool _notifierLaunched;
     private DateTime _startupUtc;
     private Mutex? _singleInstanceMutex;
@@ -71,7 +99,7 @@ public sealed partial class App : WpfApplication, IDisposable
     private RegisteredWaitHandle? _settingsTrafficUpdatedWaitHandle;
     private EventWaitHandle? _daemonTrafficUpdatedEvent;
     private RegisteredWaitHandle? _daemonTrafficUpdatedWaitHandle;
-    private Process? _settingsProcess;
+    private ProcessHandle? _settingsProcess;
 
     internal static string SettingsMutexName { get; set; } = @"Local\LocalTelemetry_Settings_SingleInstance";
     internal static string SettingsShowEventName { get; set; } = @"Local\LocalTelemetry_Settings_ShowEvent";
@@ -1462,7 +1490,8 @@ public sealed partial class App : WpfApplication, IDisposable
             }
             else
             {
-                _settingsProcess = ProcessStarter is not null ? ProcessStarter(psi) : Process.Start(psi);
+                Process? started = ProcessStarter is not null ? ProcessStarter(psi) : Process.Start(psi);
+                _settingsProcess = started is not null ? new ProcessHandle(started) : null;
             }
 
             Log.Info("Launched Settings process");
@@ -1769,7 +1798,8 @@ public sealed partial class App : WpfApplication, IDisposable
                 WindowStyle = ProcessWindowStyle.Hidden,
             };
 
-            _notifierProcess = Process.Start(psi);
+            Process? started = Process.Start(psi);
+            _notifierProcess = started is not null ? new ProcessHandle(started) : null;
             _notifierLaunched = true;
             Log.Debug("Notification helper process launched");
         }

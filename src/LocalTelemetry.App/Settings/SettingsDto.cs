@@ -395,6 +395,9 @@ public sealed class GamingOsdDto
     /// <summary>OSD font family name.</summary>
     public string FontFamily { get; set; } = "Segoe UI";
 
+    /// <summary>Optional path to an imported custom .ttf or .otf font file.</summary>
+    public string CustomFontPath { get; set; } = string.Empty;
+
     /// <summary>Base font size in points.</summary>
     public float FontSizePt { get; set; } = 11.0f;
 
@@ -728,6 +731,7 @@ public static class SettingsDtoMapping
                 PaddingPx = src.GamingOsd.PaddingPx,
                 CornerRadiusPx = src.GamingOsd.CornerRadiusPx,
                 FontFamily = src.GamingOsd.FontFamily,
+                CustomFontPath = src.GamingOsd.CustomFontPath,
                 FontSizePt = src.GamingOsd.FontSizePt,
                 FontBold = src.GamingOsd.FontBold,
                 TextShadow = src.GamingOsd.TextShadow,
@@ -980,6 +984,7 @@ public static class SettingsDtoMapping
         cfg.PaddingPx = Math.Clamp(dto.PaddingPx, 0, 24);
         cfg.CornerRadiusPx = Math.Clamp(dto.CornerRadiusPx, 0, 20);
         cfg.FontFamily = string.IsNullOrWhiteSpace(dto.FontFamily) ? "Segoe UI" : dto.FontFamily.Trim();
+        cfg.CustomFontPath = dto.CustomFontPath?.Trim() ?? string.Empty;
         cfg.FontSizePt = Math.Clamp(dto.FontSizePt, 8.0f, 18.0f);
         cfg.FontBold = dto.FontBold;
         cfg.TextShadow = dto.TextShadow;

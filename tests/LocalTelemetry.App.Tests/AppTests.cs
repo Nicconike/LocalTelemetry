@@ -490,7 +490,7 @@ public class AppTests
         MethodInfo? stopMethod = typeof(App).GetMethod("EnsureNotifierStopped", BindingFlags.NonPublic | BindingFlags.Instance);
         FieldInfo procField = typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!;
         typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
-        procField.SetValue(app, Process.GetCurrentProcess());
+        procField.SetValue(app, new FakeProcessHandle(hasExited: false, waitForExitResult: true));
 
         // Call stopMethod - should handle existing process safely
         Func<object?> actStop = () => stopMethod!.Invoke(app, null);
@@ -504,7 +504,7 @@ public class AppTests
     public void App_EnsureNotifierStopped_WhenProcessNotNullAndExited_DisposesProcessSafely()
     {
         App app = GetOrCreateApp();
-        Process proc = new();
+        using App.ProcessHandle proc = new(new Process());
         typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, proc);
         typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
 
@@ -1215,16 +1215,18 @@ public class AppTests
         app.EnsureNotifierStopped();
 
         // 2. Terminate running process (lines 604-622)
-        using Process? dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 > nul")
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false
-        });
-        _ = dummyProc.Should().NotBeNull();
-
+        using FakeProcessHandle dummyProc = new(hasExited: false, waitForExitResult: true);
+        typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, dummyProc);
         typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
         app.EnsureNotifierStopped();
         _ = typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(app).Should().BeNull();
+    }
+
+    private sealed class FakeProcessHandle(bool hasExited = false, bool waitForExitResult = true) : App.ProcessHandle(null)
+    {
+        public override bool HasExited { get; } = hasExited;
+        public override bool WaitForExit(int milliseconds) => waitForExitResult;
+        public override void Kill(bool entireProcessTree = false) { }
     }
 
     [Fact]
@@ -1683,17 +1685,10 @@ public class AppTests
             _ = ensureStopped.Invoke(app, null);
 
             // Test line 654: Kill notifier process that does not exit within timeout
-            using Process? sleepingProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 5 127.0.0.1 >nul")
-            {
-                CreateNoWindow = true,
-                UseShellExecute = false
-            });
-            if (sleepingProc is not null)
-            {
-                typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, sleepingProc);
-                typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
-                _ = ensureStopped.Invoke(app, null);
-            }
+            using FakeProcessHandle sleepingProc = new(hasExited: false, waitForExitResult: false);
+            typeof(App).GetField("_notifierProcess", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, sleepingProc);
+            typeof(App).GetField("_notifierLaunched", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(app, true);
+            _ = ensureStopped.Invoke(app, null);
 
             // 3. HandleSettingsApplied with null settings shell
             MethodInfo handleApplied = typeof(App).GetMethod("HandleSettingsApplied", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -2349,8 +2344,7 @@ public class AppTests
     {
         App app = GetOrCreateApp();
 
-        using Process dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!;
-        _ = dummyProc.WaitForExit(2000);
+        using FakeProcessHandle dummyProc = new(hasExited: true);
 
         typeof(App).GetField("_notifierProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, dummyProc);
         typeof(App).GetField("_notifierLaunched", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, true);
@@ -2365,15 +2359,14 @@ public class AppTests
         App app = GetOrCreateApp();
 
         // 1. CloseExternalSettingsProcess with exited and running processes
-        using (Process exitedProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!)
+        using (FakeProcessHandle exitedProc = new(hasExited: true))
         {
-            _ = exitedProc.WaitForExit(2000);
             typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, exitedProc);
             MethodInfo closeMethod = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
             _ = closeMethod.Invoke(app, null);
         }
 
-        using (Process runningProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 > nul") { CreateNoWindow = true, UseShellExecute = false })!)
+        using (FakeProcessHandle runningProc = new(hasExited: false, waitForExitResult: false))
         {
             typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, runningProc);
             MethodInfo closeMethod = typeof(App).GetMethod("CloseExternalSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -2604,13 +2597,7 @@ public class AppTests
             }
 
             // 4. LaunchSettingsProcess with exited _settingsProcess
-            ProcessStartInfo psi = new("cmd.exe", "/c exit 0")
-            {
-                CreateNoWindow = true,
-                UseShellExecute = false,
-            };
-            Process proc = Process.Start(psi)!;
-            await proc.WaitForExitAsync();
+            using FakeProcessHandle proc = new(hasExited: true);
             typeof(App).GetField("_settingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(app, proc);
 
             MethodInfo launchSettings = typeof(App).GetMethod("LaunchSettingsProcess", BindingFlags.Instance | BindingFlags.NonPublic)!;

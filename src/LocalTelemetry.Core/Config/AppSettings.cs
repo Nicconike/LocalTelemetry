@@ -22,6 +22,8 @@ public sealed class AppSettings
     [JsonIgnore] public static string NetUsagePath { get; private set; } = string.Empty;
     /// <summary>Full path to the dedicated logs directory (<c>logs/</c>).</summary>
     [JsonIgnore] public static string LogsDir { get; private set; } = string.Empty;
+    /// <summary>Full path to the imported custom fonts directory (<c>fonts/</c>).</summary>
+    [JsonIgnore] public static string FontsDir { get; private set; } = string.Empty;
     /// <summary>Full path to the metrics log file (<c>lt_DD-MM-YYYY.log</c>).</summary>
     [JsonIgnore] public static string MetricsLogPath { get; private set; } = string.Empty;
     /// <summary>Full path to the system log file (<c>lt_system.log</c>).</summary>
@@ -69,6 +71,7 @@ public sealed class AppSettings
         MetricsLogPath = Path.Combine(logsDir, $"lt_{DateTime.Now:dd-MM-yyyy}.log");
         SystemLogPath = Path.Combine(logsDir, "lt_system.log");
         HardwareStatePath = Path.Combine(dataDir, "hardware_state.json");
+        FontsDir = Path.Combine(dataDir, "fonts");
     }
 
     /// <summary>Loads settings from <see cref="ConfigPath"/>, creating defaults if missing or corrupt.</summary>
@@ -543,6 +546,9 @@ public sealed class GamingOsdConfig
 
     /// <summary>OSD font family name.</summary>
     public string FontFamily { get; set; } = "Segoe UI";
+
+    /// <summary>Optional path to an imported custom .ttf or .otf font file.</summary>
+    public string CustomFontPath { get; set; } = string.Empty;
 
     /// <summary>Base font size in points (8 to 18).</summary>
     public float FontSizePt { get; set; } = 11.0f;

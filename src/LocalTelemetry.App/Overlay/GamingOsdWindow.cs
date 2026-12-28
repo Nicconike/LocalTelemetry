@@ -27,6 +27,9 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
     private Graphics? _measureGraphics;
     private Font? _cachedLabelFont;
     private Font? _cachedValueFont;
+    private PrivateFontCollection? _privateFonts;
+    private IntPtr _privateFontMem;
+    private string _cachedCustomFontPath = string.Empty;
     private bool? _lastDisplayAffinityExcluded;
     private string _cachedFontKey = string.Empty;
     private bool _disposed;
@@ -181,19 +184,23 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         float basePt = Math.Clamp(osd.FontSizePt, 8.0f, 18.0f) * scale;
         FontStyle fontStyle = osd.FontBold ? FontStyle.Bold : FontStyle.Regular;
         string fontFamily = string.IsNullOrWhiteSpace(osd.FontFamily) ? "Segoe UI" : osd.FontFamily;
-        (Font labelFont, Font valueFont) = GetOrCreateFonts(fontFamily, basePt, fontStyle);
+        (Font labelFont, Font valueFont) = GetOrCreateFonts(fontFamily, osd.CustomFontPath, basePt, fontStyle);
 
         int bgAlpha = (int)Math.Round(Math.Clamp(osd.BackgroundOpacity, 0f, 1f) * 255f);
         int borderAlpha = (int)Math.Round(Math.Clamp(osd.BorderOpacity, 0f, 1f) * 255f);
         int padX = (int)(Math.Clamp(osd.PaddingPx, 0, 24) * scale);
         int padY = (int)(Math.Clamp(osd.PaddingPx * 0.75f, 0, 20) * scale);
-        int rowHeight = (int)(basePt * 1.65f);
+        float measuredLineH = valueFont.GetHeight(96f);
+        int rowHeight = Math.Max((int)(basePt * 1.65f), (int)Math.Ceiling(measuredLineH) + (int)(4 * scale));
         int graphHeight = drawGraph ? (int)(Math.Clamp(osd.GraphHeightPx, 20, 64) * scale) : 0;
         int graphWidth = (int)(130 * scale);
 
-        (int width, int height) = MeasureLayout(items, horizontal, grid, drawGraph, padX, padY, rowHeight, graphHeight, graphWidth, scale, labelFont, valueFont);
+        (int rawWidth, int rawHeight) = MeasureLayout(items, horizontal, grid, drawGraph, padX, padY, rowHeight, graphHeight, graphWidth, scale, labelFont, valueFont);
+        int width = Math.Clamp(rawWidth, 1, 4096);
+        int height = Math.Clamp(rawHeight, 1, 4096);
 
         using Bitmap bmp = new(width, height, PixelFormat.Format32bppPArgb);
+        bmp.SetResolution(96f, 96f);
         using (Graphics g = Graphics.FromImage(bmp))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -256,7 +263,11 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         Font labelFont,
         Font valueFont)
     {
-        _measureBmp ??= new Bitmap(1, 1, PixelFormat.Format32bppPArgb);
+        if (_measureBmp is null)
+        {
+            _measureBmp = new Bitmap(1, 1, PixelFormat.Format32bppPArgb);
+            _measureBmp.SetResolution(96f, 96f);
+        }
         _measureGraphics ??= Graphics.FromImage(_measureBmp);
         Graphics g = _measureGraphics;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -267,8 +278,8 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
             foreach (OsdItem item in items)
             {
                 SizeF lSz = g.MeasureString(item.Label, labelFont);
-                SizeF vSz = g.MeasureString(item.Value, valueFont);
-                totalW += (int)Math.Ceiling(lSz.Width + vSz.Width + 16 * scale);
+                float valW = MeasureItemPartsWidth(g, item, valueFont, scale);
+                totalW += (int)Math.Ceiling(lSz.Width + valW + 18 * scale);
             }
 
             if (drawGraph)
@@ -285,8 +296,8 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
             foreach (OsdItem item in items)
             {
                 SizeF lSz = g.MeasureString(item.Label, labelFont);
-                SizeF vSz = g.MeasureString(item.Value, valueFont);
-                int w = (int)Math.Ceiling(lSz.Width + vSz.Width + 18 * scale);
+                float valW = MeasureItemPartsWidth(g, item, valueFont, scale);
+                int w = (int)Math.Ceiling(lSz.Width + valW + 18 * scale);
                 if (w > maxColW)
                 {
                     maxColW = w;
@@ -988,7 +999,7 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         int ox = Math.Clamp(offsetX, 0, 500);
         int oy = Math.Clamp(offsetY, 0, 500);
 
-        return corner switch
+        NativeMethods.Point pt = corner switch
         {
             "top-center" => new NativeMethods.Point { X = bounds.Left + (bounds.Width - width) / 2, Y = bounds.Top + oy },
             "top-right" => new NativeMethods.Point { X = bounds.Right - width - ox, Y = bounds.Top + oy },
@@ -996,6 +1007,14 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
             "bottom-center" => new NativeMethods.Point { X = bounds.Left + (bounds.Width - width) / 2, Y = bounds.Bottom - height - oy },
             "bottom-right" => new NativeMethods.Point { X = bounds.Right - width - ox, Y = bounds.Bottom - height - oy },
             _ => new NativeMethods.Point { X = bounds.Left + ox, Y = bounds.Top + oy },
+        };
+
+        int maxX = Math.Max(bounds.Left, bounds.Right - width);
+        int maxY = Math.Max(bounds.Top, bounds.Bottom - height);
+        return new NativeMethods.Point
+        {
+            X = Math.Clamp(pt.X, bounds.Left, maxX),
+            Y = Math.Clamp(pt.Y, bounds.Top, maxY),
         };
     }
 
@@ -1081,15 +1100,38 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         return path;
     }
 
-    private static Font CreateSafeFont(string family, float sizePt, FontStyle style)
+    private static Font CreateSafeFont(string family, float sizePt, FontStyle style, FontFamily? privateFamily = null)
     {
+        // Convert points to pixels (96 DPI baseline) so GDI+ does not double-scale
+        // with Windows display DPI on top of displayScale.
+        float sizePx = sizePt * (96f / 72f);
+        if (privateFamily is not null)
+        {
+            FontStyle safeStyle = privateFamily.IsStyleAvailable(style) ? style : FontStyle.Regular;
+            try
+            {
+                return new Font(privateFamily, sizePx, safeStyle, GraphicsUnit.Pixel);
+            }
+            catch (Exception)
+            {
+                return new Font("Segoe UI", sizePx, style, GraphicsUnit.Pixel);
+            }
+        }
+
         try
         {
-            return new Font(family, sizePt, style, GraphicsUnit.Point);
+            return new Font(family, sizePx, style, GraphicsUnit.Pixel);
         }
         catch (Exception)
         {
-            return new Font("Segoe UI", sizePt, style, GraphicsUnit.Point);
+            try
+            {
+                return new Font(family, sizePx, FontStyle.Regular, GraphicsUnit.Pixel);
+            }
+            catch (Exception)
+            {
+                return new Font("Segoe UI", sizePx, style, GraphicsUnit.Pixel);
+            }
         }
     }
 
@@ -1116,18 +1158,51 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         return fallback;
     }
 
-    private (Font LabelFont, Font ValueFont) GetOrCreateFonts(string family, float basePt, FontStyle style)
+    private (Font LabelFont, Font ValueFont) GetOrCreateFonts(string family, string? customFontPath, float basePt, FontStyle style)
     {
-        string key = $"{family}|{basePt:F2}|{(int)style}";
+        string normalizedPath = customFontPath?.Trim() ?? string.Empty;
+        string key = $"{family}|{normalizedPath}|{basePt:F2}|{(int)style}";
         if (_cachedLabelFont is not null && _cachedValueFont is not null && _cachedFontKey == key)
         {
             return (_cachedLabelFont, _cachedValueFont);
         }
 
+        if (!string.Equals(_cachedCustomFontPath, normalizedPath, StringComparison.OrdinalIgnoreCase))
+        {
+            DisposePrivateFonts();
+            _cachedCustomFontPath = normalizedPath;
+            if (!string.IsNullOrEmpty(normalizedPath) && System.IO.File.Exists(normalizedPath))
+            {
+                try
+                {
+                    byte[] fontBytes = System.IO.File.ReadAllBytes(normalizedPath);
+                    IntPtr mem = System.Runtime.InteropServices.Marshal.AllocCoTaskMem(fontBytes.Length);
+                    System.Runtime.InteropServices.Marshal.Copy(fontBytes, 0, mem, fontBytes.Length);
+                    PrivateFontCollection pfc = new();
+                    pfc.AddMemoryFont(mem, fontBytes.Length);
+                    if (pfc.Families.Length > 0)
+                    {
+                        _privateFonts = pfc;
+                        _privateFontMem = mem;
+                    }
+                    else
+                    {
+                        pfc.Dispose();
+                        System.Runtime.InteropServices.Marshal.FreeCoTaskMem(mem);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug(ex, $"Failed to load custom OSD font file '{normalizedPath}'");
+                }
+            }
+        }
+
+        FontFamily? privateFamily = _privateFonts is { Families.Length: > 0 } ? _privateFonts.Families[0] : null;
         _cachedLabelFont?.Dispose();
         _cachedValueFont?.Dispose();
-        _cachedLabelFont = CreateSafeFont(family, basePt * 0.9f, style);
-        _cachedValueFont = CreateSafeFont("Consolas", basePt, style);
+        _cachedLabelFont = CreateSafeFont(family, basePt * 0.9f, style, privateFamily);
+        _cachedValueFont = CreateSafeFont(family, basePt, style, privateFamily);
         _cachedFontKey = key;
         return (_cachedLabelFont, _cachedValueFont);
     }
@@ -1167,6 +1242,9 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         _cachedLabelFont = null;
         _cachedValueFont?.Dispose();
         _cachedValueFont = null;
+        DisposePrivateFonts();
+        _cachedCustomFontPath = string.Empty;
+        _cachedFontKey = string.Empty;
         _measureGraphics?.Dispose();
         _measureGraphics = null;
         _measureBmp?.Dispose();
@@ -1174,6 +1252,17 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         if (Handle != IntPtr.Zero)
         {
             DestroyHandle();
+        }
+    }
+
+    private void DisposePrivateFonts()
+    {
+        _privateFonts?.Dispose();
+        _privateFonts = null;
+        if (_privateFontMem != IntPtr.Zero)
+        {
+            System.Runtime.InteropServices.Marshal.FreeCoTaskMem(_privateFontMem);
+            _privateFontMem = IntPtr.Zero;
         }
     }
 

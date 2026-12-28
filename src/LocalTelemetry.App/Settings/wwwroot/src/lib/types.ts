@@ -33,6 +33,7 @@ export interface GamingOsdDto {
     paddingPx: number;
     cornerRadiusPx: number;
     fontFamily: string;
+    customFontPath?: string;
     fontSizePt: number;
     fontBold: boolean;
     textShadow: boolean;
@@ -420,6 +421,8 @@ export type BridgeMessageType =
     | "getRunningProcesses"
     | "browseOsdExe"
     | "browseOsdGameFolder"
+    | "getInstalledFonts"
+    | "browseOsdFont"
     | "getTrafficHistoryAll"
     | "getHistoryData"
     | "getHistoryMonths"
@@ -445,6 +448,9 @@ export type BridgeEventType =
     | "runningProcesses"
     | "browsedOsdExe"
     | "browsedOsdGameFolder"
+    | "installedFonts"
+    | "osdFontImported"
+    | "osdCustomFontData"
     | "trafficHistoryAll"
     | "trafficHistory"
     | "trafficMonths"

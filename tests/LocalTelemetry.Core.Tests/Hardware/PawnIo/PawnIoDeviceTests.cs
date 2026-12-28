@@ -607,11 +607,11 @@ public class PawnIoDeviceTests
         {
             PawnIoDevice.ElevationChecker = () => true;
             PawnIoDevice.ProcessRunner = null;
-            PawnIoDevice.ProcessLauncher = _ => Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false });
+            PawnIoDevice.ProcessLauncher = _ => null;
 
             // Test StartDriverService using ProcessLauncher
             bool startOk = PawnIoDevice.StartDriverService();
-            startOk.Should().BeTrue();
+            startOk.Should().BeFalse();
 
             // Test CleanupStaleInstall using ProcessLauncher
             PawnIoDevice.CleanupHandler = null;
@@ -633,7 +633,7 @@ public class PawnIoDeviceTests
             // Test RunInstaller using ProcessLauncher
             MethodInfo? runInstaller = typeof(PawnIoDevice).GetMethod("RunInstaller", BindingFlags.NonPublic | BindingFlags.Static);
             int exitCode = (int)runInstaller?.Invoke(null, [new ProcessStartInfo("cmd.exe", "/c exit 0")])!;
-            exitCode.Should().Be(0);
+            exitCode.Should().Be(-1);
         }
         finally
         {

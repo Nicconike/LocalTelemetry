@@ -85,6 +85,10 @@ export function browseOsdExe(target: 'include' | 'exclude'): void { post('browse
 
 export function browseOsdGameFolder(): void { post('browseOsdGameFolder'); }
 
+export function requestInstalledFonts(): void { post('getInstalledFonts'); }
+
+export function browseOsdFont(): void { post('browseOsdFont'); }
+
 export function requestTrafficHistoryAll(): void { post('getTrafficHistoryAll'); }
 
 export function requestHistoryData(year: number, month: number): void { post('getHistoryData', { year, month }); }

@@ -82,7 +82,9 @@ describe('Sidebar.svelte', () => {
         expect(activeItems).toHaveLength(0);
     });
 
-    it('renders CTA footer with Star, Discord, and stable version when prereleases disabled', async () => {
+    it('renders CTA footer with Star, Discord, and installed version', async () => {
+        const { systemInfo } = await import('../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store.ts');
+        systemInfo.set({ version: '1.4.0-beta.1' } as any);
         const openUrlSpy = vi.spyOn(bridge, 'openUrl').mockImplementation(() => { });
         let dispatched = '';
         component = mount(Sidebar, {
@@ -101,8 +103,7 @@ describe('Sidebar.svelte', () => {
 
         expect(starBtn).not.toBeNull();
         expect(discordBtn).not.toBeNull();
-        // Since includePrereleases is false, stable version is shown (v1.2.0)
-        expect(verBtn?.textContent?.trim()).toBe('v1.2.0');
+        expect(verBtn?.textContent?.trim()).toBe('v1.4.0-beta.1');
 
         starBtn?.click();
         expect(openUrlSpy).toHaveBeenCalledWith('https://github.com/Nicconike/LocalTelemetry');
@@ -115,34 +116,38 @@ describe('Sidebar.svelte', () => {
         expect(dispatched).toBe('about');
     });
 
-    it('shows latest beta version when includePrereleases is true in settings', async () => {
+    it('keeps installed version and sets has-update class when updateCheckResult reports an update', async () => {
+        const { systemInfo } = await import('../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store.ts');
+        systemInfo.set({ version: '1.4.0-beta.1' } as any);
         settings.set({ updates: { includePrereleases: true, checkFrequency: 'weekly' } } as any);
         component = mount(Sidebar, { target: document.body });
         await tick();
 
         const verBtn = document.querySelector<HTMLButtonElement>('.version-btn');
-        expect(verBtn?.textContent?.trim()).toBe('v1.3.0-beta.2');
+        expect(verBtn?.textContent?.trim()).toBe('v1.4.0-beta.1');
 
-        // Simulate update check returning a newer beta
+        // Simulate update check returning a newer release
         const msgEvent = new MessageEvent('message', {
             data: {
                 type: 'updateCheckResult',
                 payload: {
                     isUpdateAvailable: true,
                     isPrerelease: true,
-                    latestVersion: '1.3.0-beta.3',
-                    currentVersion: '1.3.0-beta.2'
+                    latestVersion: '1.4.0-beta.2',
+                    currentVersion: '1.4.0-beta.1'
                 }
             }
         });
         wv.dispatchEvent(msgEvent);
         await tick();
 
-        expect(verBtn?.textContent?.trim()).toBe('v1.3.0-beta.3');
+        expect(verBtn?.textContent?.trim()).toBe('v1.4.0-beta.1');
         expect(verBtn?.classList.contains('has-update')).toBe(true);
     });
 
-    it('shows latest stable version when updateCheckResult returns stable release with prerelease disabled', async () => {
+    it('keeps installed version when updateCheckResult returns no update', async () => {
+        const { systemInfo } = await import('../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store.ts');
+        systemInfo.set({ version: '1.4.0-beta.1' } as any);
         settings.set({ updates: { includePrereleases: false, checkFrequency: 'weekly' } } as any);
         component = mount(Sidebar, { target: document.body });
         await tick();
@@ -153,8 +158,8 @@ describe('Sidebar.svelte', () => {
                 payload: {
                     isUpdateAvailable: false,
                     isPrerelease: false,
-                    latestVersion: '1.2.0',
-                    currentVersion: '1.3.0-beta.2'
+                    latestVersion: '1.3.0',
+                    currentVersion: '1.4.0-beta.1'
                 }
             }
         });
@@ -162,7 +167,8 @@ describe('Sidebar.svelte', () => {
         await tick();
 
         const verBtn = document.querySelector<HTMLButtonElement>('.version-btn');
-        expect(verBtn?.textContent?.trim()).toBe('v1.2.0');
+        expect(verBtn?.textContent?.trim()).toBe('v1.4.0-beta.1');
+        expect(verBtn?.classList.contains('has-update')).toBe(false);
     });
 
     it('navigates to about page on version button click', async () => {
@@ -185,23 +191,23 @@ describe('Sidebar.svelte', () => {
         expect(dispatched).toBe('about');
     });
 
-    it('renders systemInfo version fallbacks and rechecks updates when includePrereleases toggles', async () => {
+    it('preserves installed systemInfo version and rechecks updates when includePrereleases toggles', async () => {
         const { systemInfo } = await import('../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store.ts');
-        systemInfo.set({ version: '1.3.0-beta.5' } as any);
+        const checkSpy = vi.spyOn(bridge, 'checkForUpdates').mockImplementation(() => { });
+        systemInfo.set({ version: 'v1.4.0-beta.1' } as any);
         settings.set({ updates: { includePrereleases: true, checkFrequency: 'weekly' } } as any);
 
         component = mount(Sidebar, { target: document.body });
         await tick();
-        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.3.0-beta.5');
+        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.4.0-beta.1');
 
-        // Toggle includePrereleases -> false triggers $effect and maps 1.3.0-* to v1.2.0
         settings.set({ updates: { includePrereleases: false, checkFrequency: 'weekly' } } as any);
         await tick();
-        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.2.0');
+        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.4.0-beta.1');
+        expect(checkSpy).toHaveBeenCalledWith(true);
 
-        // Non-1.3.0 version strips prerelease suffix
-        systemInfo.set({ version: '1.2.5' } as any);
+        systemInfo.set({ version: '1.3.0' } as any);
         await tick();
-        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.2.5');
+        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.3.0');
     });
 });

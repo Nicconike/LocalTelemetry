@@ -543,15 +543,8 @@ public class ProgramTests
         MethodInfo? method = typeof(Program).GetMethod("SetupParentMonitoring", BindingFlags.NonPublic | BindingFlags.Static);
         method.Should().NotBeNull();
 
-        using Process? dummyProc = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0")
-        {
-            CreateNoWindow = true,
-            UseShellExecute = false
-        });
-        dummyProc.Should().NotBeNull();
-
         using CancellationTokenSource cts = new();
-        method.Invoke(null, [dummyProc.Id, cts]);
+        method.Invoke(null, [int.MaxValue, cts]);
 
         using CancellationTokenSource waitToken = new(3000);
         while (!cts.IsCancellationRequested && !waitToken.IsCancellationRequested)

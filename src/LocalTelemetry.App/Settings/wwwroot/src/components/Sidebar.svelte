@@ -40,39 +40,12 @@
     let updateResult = $state<UpdateCheckResultDto | null>(null);
     let prevIncludePrereleases = $state<boolean | undefined>(undefined);
 
-    let isBetaEnabled = $derived(
-        $settings?.updates?.includePrereleases ?? false,
-    );
-
     let displayedVersion = $derived.by(() => {
         const current = $systemInfo?.version ?? "";
-        if (isBetaEnabled) {
-            // Beta builds enabled: show latest version (beta or stable)
-            if (updateResult?.latestVersion) {
-                return updateResult.latestVersion.startsWith("v")
-                    ? updateResult.latestVersion
-                    : `v${updateResult.latestVersion}`;
-            }
-            if (current) {
-                return current.startsWith("v") ? current : `v${current}`;
-            }
-            return "v1.3.0-beta.2";
-        } else {
-            // Beta builds disabled: show latest stable version
-            if (updateResult?.latestVersion && !updateResult.isPrerelease) {
-                return updateResult.latestVersion.startsWith("v")
-                    ? updateResult.latestVersion
-                    : `v${updateResult.latestVersion}`;
-            }
-            if (current) {
-                const base = current.split("-")[0];
-                if (current.includes("-") && base === "1.3.0") {
-                    return "v1.2.0";
-                }
-                return base.startsWith("v") ? base : `v${base}`;
-            }
-            return "v1.2.0";
+        if (!current) {
+            return "";
         }
+        return current.startsWith("v") ? current : `v${current}`;
     });
 
     onMount(() => {
@@ -291,9 +264,17 @@
     }
 
     .cta-btn:hover {
-        background: color-mix(in srgb, var(--color-brand, var(--color-primary)) 12%, transparent);
+        background: color-mix(
+            in srgb,
+            var(--color-brand, var(--color-primary)) 12%,
+            transparent
+        );
         color: var(--color-text);
-        border-color: color-mix(in srgb, var(--color-brand, var(--color-primary)) 45%, transparent);
+        border-color: color-mix(
+            in srgb,
+            var(--color-brand, var(--color-primary)) 45%,
+            transparent
+        );
         transform: translateY(-1px);
     }
 
@@ -301,7 +282,9 @@
         flex-shrink: 0;
         color: var(--color-brand, var(--color-primary));
         opacity: 0.78;
-        transition: opacity var(--transition), transform 0.15s ease;
+        transition:
+            opacity var(--transition),
+            transform 0.15s ease;
     }
 
     .cta-btn:hover :global(.cta-icon) {

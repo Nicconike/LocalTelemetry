@@ -251,7 +251,7 @@ function getStatusEmbed(latestRelease: GitHubRelease | null) {
                 color: 0x52d5d6,
                 fields: [
                     { name: releaseLabel, value: `\`${tag}\``, inline: true },
-                    { name: 'Framework', value: '.NET 10.0 + Svelte 5', inline: true },
+                    { name: 'Framework', value: '.NET 11.0 + Svelte 5', inline: true },
                     { name: 'Platform', value: 'Windows 10 / 11 (x64)', inline: true },
                     { name: 'Kernel Driver', value: 'Signed PawnIo Driver (MSR & SMU)', inline: true },
                     { name: 'Privacy', value: '100% Local (Zero Network Calls)', inline: true },
@@ -329,6 +329,80 @@ function getRequirementsEmbed() {
     };
 }
 
+function getChangelogEmbed(latestRelease: GitHubRelease | null) {
+    const tag = latestRelease?.tag_name || 'Latest';
+    const url = latestRelease?.html_url || `https://github.com/${GITHUB_REPO}/releases`;
+    return {
+        embeds: [
+            {
+                title: `📜 LocalTelemetry Changelog (${tag})`,
+                description: `View release notes, fixes, and new features for **${tag}**.`,
+                color: 0x52d5d6,
+                fields: [
+                    { name: 'Latest Release Notes', value: `[View ${tag} on GitHub](${url})`, inline: true },
+                    { name: 'Full History', value: `[CHANGELOG.md](https://github.com/${GITHUB_REPO}/blob/master/CHANGELOG.md)`, inline: true }
+                ],
+                footer: {
+                    text: 'LocalTelemetry • Release History'
+                }
+            }
+        ]
+    };
+}
+
+function getTroubleshootEmbed() {
+    return {
+        embeds: [
+            {
+                title: '🛠️ Troubleshooting & Driver Diagnostics',
+                description: 'Quick fixes for common LocalTelemetry setup and sensor issues:',
+                color: 0xf39c12,
+                fields: [
+                    {
+                        name: '⚡ Missing CPU Temps / Power (PawnIO)',
+                        value: 'Ensure **LocalTelemetry** runs with Administrator (UAC) rights so it can query the signed PawnIO kernel driver.',
+                        inline: false
+                    },
+                    {
+                        name: '🖥️ Taskbar Embedding on Windows 11',
+                        value: 'If the overlay misaligns after a Windows update or DPI change, restart LocalTelemetry from the system tray icon.',
+                        inline: false
+                    },
+                    {
+                        name: '🛡️ Still Need Help?',
+                        value: 'Open a post in <#1540140232182333460> with your CPU, GPU, and Windows build.',
+                        inline: false
+                    }
+                ]
+            }
+        ]
+    };
+}
+
+function getBugEmbed() {
+    return {
+        embeds: [
+            {
+                title: '🐛 Report a Bug or Issue',
+                description: 'Found a bug or sensor mismatch? Report it using one of the channels below:',
+                color: 0xe74c3c,
+                fields: [
+                    {
+                        name: '💬 Discord Troubleshooting Forum',
+                        value: 'Post logs and screenshots in <#1540140232182333460> for community and maintainer help.',
+                        inline: false
+                    },
+                    {
+                        name: '🐙 GitHub Issue Tracker',
+                        value: `[Open a Bug Report on GitHub](https://github.com/${GITHUB_REPO}/issues/new/choose)`,
+                        inline: false
+                    }
+                ]
+            }
+        ]
+    };
+}
+
 function getHelpEmbed() {
     return {
         embeds: [
@@ -342,7 +416,10 @@ function getHelpEmbed() {
                     { name: '`/status`', value: 'View latest release tag, runtime framework, and driver state.', inline: true },
                     { name: '`/verify`', value: 'Instructions to verify binary authenticity via SLSA provenance.', inline: true },
                     { name: '`/requirements`', value: 'Supported CPU/GPU hardware and Windows OS compatibility matrix.', inline: true },
-                    { name: '`/docs`', value: 'Links to official documentation guides and GitHub repository.', inline: true }
+                    { name: '`/docs`', value: 'Links to official documentation guides and GitHub repository.', inline: true },
+                    { name: '`/changelog`', value: 'View latest release notes and full changelog history.', inline: true },
+                    { name: '`/troubleshoot`', value: 'Quick fixes for PawnIO driver, UAC, and taskbar alignment.', inline: true },
+                    { name: '`/bug`', value: 'Links to report a bug in Discord or on GitHub.', inline: true }
                 ],
                 footer: {
                     text: 'LocalTelemetry Community Server • Type / for commands'
@@ -381,6 +458,19 @@ async function dispatchCommand(commandName?: string) {
 
         if (commandName === 'requirements' || commandName === 'specs') {
             return getRequirementsEmbed();
+        }
+
+        if (commandName === 'changelog') {
+            const release = await fetchLatestRelease();
+            return getChangelogEmbed(release);
+        }
+
+        if (commandName === 'troubleshoot') {
+            return getTroubleshootEmbed();
+        }
+
+        if (commandName === 'bug') {
+            return getBugEmbed();
         }
 
         if (commandName === 'help') {
@@ -461,4 +551,3 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
         res.status(500).json({ error: 'Internal Server Error' });
     }
 }
-
