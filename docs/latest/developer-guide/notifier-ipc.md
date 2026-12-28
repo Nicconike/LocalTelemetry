@@ -18,46 +18,45 @@ Spinning up `LocalTelemetry.Notifier.exe` as an independent secondary process is
 `LocalTelemetry.App` starts `LocalTelemetry.Notifier.exe`, passing its **Parent Process ID (PID)** as `args[0]`. Communication takes place over an asynchronous Windows **Named Pipe** (`LocalTelemetryNotifier`):
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}, 'sequence': {'useMaxWidth': false, 'showSequenceNumbers': true}}}%%
 sequenceDiagram
     autonumber
 
-    box "Primary Host Process (PID: Parent)" #0c2b4d
-    participant App as LocalTelemetry.App<br/>(AlertService.cs)
+    box "Primary Host Process (PID: Parent)" #0f2942
+    participant App as LocalTelemetry.App<br/>(AlertService & NotificationClient)
     end
 
-    box "Windows Kernel IPC Transport" #062d1f
+    box "Windows Kernel IPC Transport" #11322b
     participant Pipe as Named Pipe Server<br/>(\\.\pipe\LocalTelemetryNotifier)
     end
 
-    box "Isolated Out-of-Process Daemon" #28103d
+    box "Isolated Out-of-Process Daemon" #1e1b4b
     participant Notifier as LocalTelemetry.Notifier.exe<br/>(Background Message Pump)
-    participant Toast as ToastForm Window<br/>(Hardware-Accelerated HWND)
+    participant Toast as ToastForm Window<br/>(WS_EX_NOACTIVATE HWND)
     end
 
-    rect rgba(56, 189, 248, 0.08)
+    rect rgba(56, 189, 248, 0.12)
     Note over App, Toast: Phase 1: On-Demand Process Bootstrap & Watchdog
     App->>+Notifier: Process.Start("LocalTelemetry.Notifier.exe", parentPid)
-    Notifier->>+Pipe: NamedPipeServerStream.BeginWaitForConnection()
+    Notifier->>+Pipe: NamedPipeServerStream.WaitForConnectionAsync()
     Notifier->>Notifier: ProcessWatchdog: WaitForExitAsync(parentPid)
     end
 
-    rect rgba(244, 63, 94, 0.08)
+    rect rgba(244, 63, 94, 0.12)
     Note over App, Toast: Phase 2: Critical Thermal / Usage Alert Dispatch
-    App->>+Pipe: NamedPipeClientStream.Connect(2000ms)<br/>Send JSON: { Action: 'ShowToast', Title, Metric }
-    Pipe->>-Notifier: UTF-8 JSON Stream Deserialized (NotificationMessage)
-    Notifier->>+Toast: HiddenForm.BeginInvoke -> Instantiate ToastForm
-    Toast->>Toast: Play Sound & Trigger Slide-in Animation
-    Toast-->>-Toast: Auto-dismiss & Dispose HWND after 5000ms
+    App->>+Pipe: NamedPipeClientStream.Connect(5000ms)<br/>JSON: { Action: 'ShowToast', Title, Body, Tag }
+    Pipe->>-Notifier: UTF-8 JSON Deserialized (NotificationMessage)
+    Notifier->>+Toast: BeginInvoke -> Instantiate ToastForm
+    Toast->>Toast: Play Sound & Slide-in Animation
+    Toast-->>-Notifier: Auto-dismiss & Dispose HWND
     end
 
-    rect rgba(168, 85, 247, 0.08)
+    rect rgba(139, 92, 246, 0.12)
     Note over App, Toast: Phase 3: Lifecycle Teardown & Fail-Safe Cleanup
     alt Normal Application Shutdown
-        App->>+Pipe: Send JSON: { Action: 'Shutdown' }
-        Pipe->>-Notifier: OnMessageReceived -> Application.Exit()
+        App->>+Pipe: JSON: { Action: 'Shutdown' }
+        Pipe->>-Notifier: Application.Exit()
     else Unexpected Host Crash
-        Notifier->>Notifier: Watchdog detects parentPid terminated -> ExitProcess(0)
+        Notifier->>Notifier: Watchdog detects parentPid exited -> ExitProcess(0)
     end
     end
 ```

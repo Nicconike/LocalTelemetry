@@ -130,6 +130,19 @@ public sealed class AmdGpuMonitor : IDisposable
         return ret.IsOk() ? coreClock100Hz / 100f : 0;
     }
 
+    /// <summary>Reads the GPU memory clock frequency in MHz.</summary>
+    /// <returns>Memory clock in MHz or 0 if unavailable.</returns>
+    public float GetMemoryClockMHz()
+    {
+        if (!IsAvailable)
+        {
+            return 0;
+        }
+
+        int ret = _native.GetMemoryClockMHz(_adapterIndex, out float memClockMHz);
+        return ret.IsOk() ? memClockMHz : 0;
+    }
+
     /// <summary>Reads GPU VRAM usage in megabytes.</summary>
     /// <returns>A tuple of (usedMb, totalMb) or (0, 0) if unavailable.</returns>
     public (float usedMb, float totalMb) GetVram()
@@ -163,9 +176,9 @@ public sealed class AmdGpuMonitor : IDisposable
         return ret.IsOk() ? maxMilliW / 1000f : 0;
     }
 
-    /// <summary>Reads the current power draw in watts (default power limit).</summary>
-    /// <returns>Power draw in W or 0 if unavailable.</returns>
-    public float GetPowerDrawW()
+    /// <summary>Reads the default (base) power limit in watts.</summary>
+    /// <returns>Default power limit in W or 0 if unavailable.</returns>
+    public float GetDefaultPowerLimitW()
     {
         if (!IsAvailable)
         {
@@ -174,6 +187,90 @@ public sealed class AmdGpuMonitor : IDisposable
 
         int ret = _native.GetPowerLimit(_adapterIndex, out _, out int defaultMilliW);
         return ret.IsOk() ? defaultMilliW / 1000f : 0;
+    }
+
+    /// <summary>Reads both the default and maximum power limits in watts.</summary>
+    /// <returns>Tuple of (defaultW, maxW), or (0, 0) if unavailable.</returns>
+    public (float defaultW, float maxW) GetPowerLimitsW()
+    {
+        if (!IsAvailable)
+        {
+            return (0f, 0f);
+        }
+
+        int ret = _native.GetPowerLimit(_adapterIndex, out int maxMilliW, out int defaultMilliW);
+        if (!ret.IsOk())
+        {
+            return (0f, 0f);
+        }
+
+        float defaultW = defaultMilliW > 0 ? defaultMilliW / 1000f : 0f;
+        float maxW = maxMilliW > 0 ? maxMilliW / 1000f : 0f;
+        return (defaultW, maxW);
+    }
+
+    /// <summary>Reads the current power draw in watts (default power limit).</summary>
+    /// <returns>Power draw in W or 0 if unavailable.</returns>
+    public float GetPowerDrawW()
+    {
+        return GetDefaultPowerLimitW();
+    }
+
+    /// <summary>Reads the GPU fan speed in RPM and percentage.</summary>
+    /// <returns>Tuple of (rpm, pct), or (0, 0) if unavailable.</returns>
+    public (int rpm, int pct) GetFanSpeed()
+    {
+        if (!IsAvailable)
+        {
+            return (0, 0);
+        }
+
+        int ret = _native.GetFanSpeed(_adapterIndex, out int rpm, out int pct);
+        return ret.IsOk() ? (Math.Max(0, rpm), Math.Clamp(pct, 0, 100)) : (0, 0);
+    }
+
+    /// <summary>Reads active GPU thermal or power throttle indicators via ADL2 PMLog.</summary>
+    /// <returns>Space-separated flags (<c>THRM</c>, <c>PWR</c>) or empty string.</returns>
+    public string GetLimitReason()
+    {
+        if (!IsAvailable)
+        {
+            return string.Empty;
+        }
+
+        int ret = _native.GetThrottlerStatus(_adapterIndex, out int status);
+        return ret.IsOk() ? FormatThrottleReason(status) : string.Empty;
+    }
+
+    /// <summary>Reads the GPU target thermal limit in degrees Celsius, or 0 if unavailable.</summary>
+    public float GetThermalLimitC()
+    {
+        if (!IsAvailable)
+        {
+            return 0f;
+        }
+
+        int ret = _native.GetThermalLimitC(_adapterIndex, out float limitC);
+        return ret.IsOk() && limitC is >= 65f and <= 120f ? limitC : 0f;
+    }
+
+    internal static string FormatThrottleReason(int status)
+    {
+        if (status == 0)
+        {
+            return string.Empty;
+        }
+
+        List<string> flags = [];
+        if ((status & 0x01) != 0)
+        {
+            flags.Add("THRM");
+        }
+        if ((status & 0x02) != 0)
+        {
+            flags.Add("PWR");
+        }
+        return flags.Count > 0 ? string.Join(" ", flags) : string.Empty;
     }
 
     /// <summary>Releases the ADL interface and resets availability.</summary>
@@ -196,13 +293,19 @@ internal interface IAmdAdlNative
     int GetAdapterInfo(out int adapterIndex, out string adapterName);
     int GetTemperature(int adapterIndex, out int tempMilliC);
     int GetActivity(int adapterIndex, out int activityPct, out int coreClock100Hz);
+    int GetMemoryClockMHz(int adapterIndex, out float memClockMHz) { memClockMHz = 0f; return -1; }
     int GetMemoryInfo(int adapterIndex, out long totalBytes, out long freeBytes);
     int GetPowerLimit(int adapterIndex, out int maxMilliW, out int defaultMilliW);
+    int GetThrottlerStatus(int adapterIndex, out int throttlerStatus) { throttlerStatus = 0; return -1; }
+    int GetFanSpeed(int adapterIndex, out int rpm, out int pct) { rpm = 0; pct = 0; return -1; }
+    int GetThermalLimitC(int adapterIndex, out float limitC) { limitC = 0f; return -1; }
 }
 
 internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
 {
     public static readonly AmdAdlNativePInvoke Instance = new();
+    private const int AdlPmLogThrottlerStatus = 35;
+    private IntPtr _adl2Context;
 
     internal Func<int> CreateFunc { get; set; } = () => ADL_Main_Control_Create(ADL_Main_Memory_Alloc, 1);
     internal Func<int> DestroyFunc { get; set; } = ADL_Main_Control_Destroy;
@@ -240,7 +343,19 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
 
     public int Destroy()
     {
-        try { return DestroyFunc(); }
+        try
+        {
+            if (_adl2Context != IntPtr.Zero)
+            {
+                try { _ = ADL2_Main_Control_Destroy(_adl2Context); }
+                catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+                {
+                    Log.Debug(ex, "ADL2_Main_Control_Destroy unavailable");
+                }
+                _adl2Context = IntPtr.Zero;
+            }
+            return DestroyFunc();
+        }
         catch (Exception ex)
         {
             Log.Debug(ex, "Failed to destroy AMD display library handle (ADL_Main_Control_Destroy)");
@@ -330,6 +445,28 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
         }
     }
 
+    public int GetMemoryClockMHz(int adapterIndex, out float memClockMHz)
+    {
+        memClockMHz = 0f;
+        try
+        {
+            AdlPmActivity activity = default;
+            activity.iSize = Marshal.SizeOf<AdlPmActivity>();
+            int ret = ActivityFunc(adapterIndex, ref activity);
+            if (ret == 0)
+            {
+                int raw = activity.iMemoryClock1 > 0 ? activity.iMemoryClock1 : activity.iMemoryClock;
+                memClockMHz = raw > 0 ? raw / 100f : 0f;
+            }
+            return ret;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to retrieve AMD adapter memory clock");
+            return -1;
+        }
+    }
+
     public int GetMemoryInfo(int adapterIndex, out long totalBytes, out long freeBytes)
     {
         totalBytes = 0;
@@ -374,6 +511,101 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
         }
     }
 
+    public int GetThrottlerStatus(int adapterIndex, out int throttlerStatus)
+    {
+        throttlerStatus = 0;
+        try
+        {
+            if (_adl2Context == IntPtr.Zero && ADL2_Main_Control_Create(ADL_Main_Memory_Alloc, 1, out _adl2Context) != 0)
+            {
+                _adl2Context = IntPtr.Zero;
+                return -1;
+            }
+
+            AdlPmLogDataOutput output = new()
+            {
+                Size = Marshal.SizeOf<AdlPmLogDataOutput>(),
+                Sensors = new AdlSingleSensorData[256],
+            };
+            int ret = ADL2_New_QueryPMLogData_Get(_adl2Context, adapterIndex, ref output);
+            if (ret == 0 && output.Sensors is { Length: > AdlPmLogThrottlerStatus } && output.Sensors[AdlPmLogThrottlerStatus].Supported != 0)
+            {
+                throttlerStatus = output.Sensors[AdlPmLogThrottlerStatus].Value;
+                return 0;
+            }
+            return ret != 0 ? ret : -1;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            Log.Debug(ex, "ADL2 PMLog throttler status unavailable");
+            return -1;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to retrieve AMD adapter throttler status");
+            return -1;
+        }
+    }
+
+    public int GetFanSpeed(int adapterIndex, out int rpm, out int pct)
+    {
+        rpm = 0;
+        pct = 0;
+        try
+        {
+            AdlFanSpeedValue fanRpm = new() { iSize = Marshal.SizeOf<AdlFanSpeedValue>(), iSpeedType = 2 };
+            int retRpm = ADL_Overdrive5_FanSpeed_Get(adapterIndex, 0, ref fanRpm);
+            if (retRpm == 0 && fanRpm.iFanSpeed > 0)
+            {
+                rpm = fanRpm.iFanSpeed;
+            }
+
+            AdlFanSpeedValue fanPct = new() { iSize = Marshal.SizeOf<AdlFanSpeedValue>(), iSpeedType = 1 };
+            int retPct = ADL_Overdrive5_FanSpeed_Get(adapterIndex, 0, ref fanPct);
+            if (retPct == 0 && fanPct.iFanSpeed >= 0)
+            {
+                pct = fanPct.iFanSpeed;
+            }
+
+            return retRpm == 0 || retPct == 0 ? 0 : -1;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            Log.Debug(ex, "ADL_Overdrive5_FanSpeed_Get unavailable");
+            return -1;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to retrieve AMD adapter fan speed");
+            return -1;
+        }
+    }
+
+    public int GetThermalLimitC(int adapterIndex, out float limitC)
+    {
+        limitC = 0f;
+        try
+        {
+            int ret = ADL_Overdrive6_TargetTemperatureData_Get(adapterIndex, out _, out int targetTempC);
+            if (ret == 0 && targetTempC is >= 65 and <= 120)
+            {
+                limitC = targetTempC;
+                return 0;
+            }
+            return ret != 0 ? ret : -1;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            Log.Debug(ex, "ADL target temperature API unavailable");
+            return -1;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to retrieve AMD adapter thermal limit");
+            return -1;
+        }
+    }
+
     private delegate IntPtr ADL_Main_Memory_AllocDelegate(int size);
 
     [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
@@ -386,6 +618,9 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
     private static extern int ADL_Adapter_AdapterInfo_Get([In, Out] AdlAdapterInfo[] info, ref int count);
 
     [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ADL_Overdrive6_TargetTemperatureData_Get(int iAdapterIndex, out int lpCurrentTemp, out int lpTargetTemp);
+
+    [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int ADL_Overdrive5_Temperature_Get(int adapterIndex, int thermalControllerIndex, ref AdlTemperature temp);
 
     [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
@@ -396,6 +631,18 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
 
     [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int ADL_Overdrive5_PowerLimit_Get(int adapterIndex, int defaultOrZero, ref AdlPowerLimitInfo powerLimitInfo);
+
+    [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ADL2_Main_Control_Create(ADL_Main_Memory_AllocDelegate callback, int enumConnectedAdapters, out IntPtr context);
+
+    [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ADL2_Main_Control_Destroy(IntPtr context);
+
+    [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ADL2_New_QueryPMLogData_Get(IntPtr context, int adapterIndex, ref AdlPmLogDataOutput output);
+
+    [DllImport("atiadlxx.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int ADL_Overdrive5_FanSpeed_Get(int adapterIndex, int thermalControllerIndex, ref AdlFanSpeedValue fanSpeedValue);
 
     private static IntPtr ADL_Main_Memory_Alloc(int size)
     {
@@ -467,6 +714,30 @@ internal sealed class AmdAdlNativePInvoke : IAmdAdlNative
         public int iMin;
         public int iMax;
         public int iDefault;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct AdlSingleSensorData
+    {
+        public int Supported;
+        public int Value;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct AdlPmLogDataOutput
+    {
+        public int Size;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 256)]
+        public AdlSingleSensorData[] Sensors;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct AdlFanSpeedValue
+    {
+        public int iSize;
+        public int iSpeedType;
+        public int iFanSpeed;
+        public int iFlags;
     }
 }
 

@@ -443,3 +443,7 @@ docs/v*/
 # Semantic Release configuration in .github/release
 !.github/release/
 .github/release/node_modules/
+
+# Native C++ Gaming OSD Hook build artifacts
+src/LocalTelemetry.OsdHook/build/
+CMakeUserPresets.json

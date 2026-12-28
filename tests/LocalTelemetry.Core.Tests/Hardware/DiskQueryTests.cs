@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware;
 using Microsoft.Win32.SafeHandles;
 using Xunit;
@@ -643,10 +643,12 @@ public class DiskQueryTests
     {
         try
         {
+            List<uint> ioctlsCalled = [];
             DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(100), true);
             DiskQuery.DeviceIoControlOverride = (handle, ioctl, inBuf, outBuf) =>
             {
-                if (outBuf.Length >= 560)
+                ioctlsCalled.Add(ioctl);
+                if (ioctl == 0x002D1400 && outBuf.Length >= 560)
                 {
                     int payload = 48;
                     outBuf[payload] = 0; // critWarn = 0 (Healthy)
@@ -659,12 +661,14 @@ public class DiskQueryTests
                 return false;
             };
 
-            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(0, "Healthy");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(0, "Healthy", "NVMe");
             smart.HealthStatus.Should().Be("Healthy");
             smart.TemperatureC.Should().Be(50);
             smart.RemainingLifePercent.Should().Be(99);
             smart.TotalWrittenTb.Should().BeApproximately(15.4, 0.5);
             smart.TotalReadTb.Should().BeApproximately(13.6, 0.5);
+            ioctlsCalled.Should().NotContain(0x0004D02Cu);
+            ioctlsCalled.Should().NotContain(0x0007C088u);
         }
         finally
         {
@@ -678,19 +682,17 @@ public class DiskQueryTests
     {
         try
         {
+            List<uint> ioctlsCalled = [];
             DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(101), true);
             DiskQuery.DeviceIoControlOverride = (handle, ioctl, inBuf, outBuf) =>
             {
-                // NVMe query is checked first; let NVMe fail to allow ATA check
-                uint protoType = BitConverter.ToUInt32(inBuf, 8);
-                if (protoType == 3)
+                ioctlsCalled.Add(ioctl);
+                if (ioctl == 0x0004D02C)
                 {
-                    return false;
-                }
+                    int payload = BitConverter.ToUInt16(inBuf, 0);
+                    inBuf[payload - 8].Should().Be(0xD0); // SMART_READ_DATA
+                    inBuf[payload - 2].Should().Be(0xB0); // SMART_CMD
 
-                if (protoType == 1 && outBuf.Length >= 560)
-                {
-                    int payload = 48;
                     // Attribute 194 at payload + 2: Temp = 36C
                     outBuf[payload + 2] = 194;
                     outBuf[payload + 2 + 3] = 100;
@@ -713,11 +715,12 @@ public class DiskQueryTests
                 return false;
             };
 
-            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(1, "Healthy");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(1, "Healthy", "SATA");
             smart.HealthStatus.Should().Be("Healthy");
             smart.TemperatureC.Should().Be(36);
             smart.RemainingLifePercent.Should().Be(98);
             smart.TotalWrittenTb.Should().BeApproximately(9.3, 0.1);
+            ioctlsCalled.Should().ContainSingle().Which.Should().Be(0x0004D02Cu);
         }
         finally
         {
@@ -785,15 +788,9 @@ public class DiskQueryTests
             DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(102), true);
             DiskQuery.DeviceIoControlOverride = (handle, ioctl, inBuf, outBuf) =>
             {
-                uint protoType = BitConverter.ToUInt32(inBuf, 8);
-                if (protoType == 3)
+                if (ioctl == 0x0004D02C)
                 {
-                    return false;
-                }
-
-                if (protoType == 1 && outBuf.Length >= 560)
-                {
-                    int payload = 48;
+                    int payload = BitConverter.ToUInt16(inBuf, 0);
                     // Attribute 5 (Reallocated Sectors Count) at payload + 2: raw = 25 > 10, sets Warning
                     outBuf[payload + 2] = 5;
                     outBuf[payload + 2 + 3] = 90;
@@ -812,7 +809,7 @@ public class DiskQueryTests
                 return false;
             };
 
-            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(2, "Healthy");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(2, "Healthy", "SATA");
             smart.HealthStatus.Should().Be("Warning");
             smart.TotalReadTb.Should().BeApproximately(4.7, 0.1);
         }
@@ -820,6 +817,121 @@ public class DiskQueryTests
         {
             DiskQuery.CreateFileOverride = null;
             DiskQuery.DeviceIoControlOverride = null;
+        }
+    }
+
+    [Fact]
+    public void DiskQuery_QuerySataTelemetry_FallsBackToSmartRcvDriveData()
+    {
+        try
+        {
+            DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(103), true);
+            DiskQuery.DeviceIoControlOverride = (handle, ioctl, inBuf, outBuf) =>
+            {
+                if (ioctl == 0x0007C088 && outBuf.Length >= 528)
+                {
+                    int payload = 16;
+                    outBuf[payload + 2] = 190; // Airflow temp
+                    outBuf[payload + 2 + 3] = 60;
+                    outBuf[payload + 2 + 5] = 41;
+                    return true;
+                }
+                return false;
+            };
+
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(1, "Healthy", "SATA");
+            smart.TemperatureC.Should().Be(41);
+            smart.HealthStatus.Should().Be("Healthy");
+        }
+        finally
+        {
+            DiskQuery.CreateFileOverride = null;
+            DiskQuery.DeviceIoControlOverride = null;
+        }
+    }
+
+    [Fact]
+    public void DiskQuery_QuerySataTelemetry_FallsBackToStorageDeviceTemperatureProperty()
+    {
+        try
+        {
+            DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(104), true);
+            DiskQuery.DeviceIoControlOverride = (handle, ioctl, inBuf, outBuf) =>
+            {
+                if (ioctl == 0x002D1400 && BitConverter.ToUInt32(inBuf, 0) == 53 && outBuf.Length >= 28)
+                {
+                    BitConverter.GetBytes((ushort)1).CopyTo(outBuf, 12); // InfoCount = 1
+                    BitConverter.GetBytes((short)39).CopyTo(outBuf, 26); // Temperature = 39C
+                    return true;
+                }
+                return false;
+            };
+
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(1, "Healthy", "SATA");
+            smart.TemperatureC.Should().Be(39);
+            smart.HealthStatus.Should().Be("Healthy");
+        }
+        finally
+        {
+            DiskQuery.CreateFileOverride = null;
+            DiskQuery.DeviceIoControlOverride = null;
+        }
+    }
+
+    [Fact]
+    public void DiskQuery_QuerySataTelemetry_FallsBackToSatScsiPassThrough()
+    {
+        try
+        {
+            DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(105), true);
+            DiskQuery.DeviceIoControlOverride = (handle, ioctl, inBuf, outBuf) =>
+            {
+                if (ioctl == 0x0004D004)
+                {
+                    int payload = BitConverter.ToUInt16(inBuf, 0);
+                    int cdbOffset = payload == 56 ? 36 : 28;
+                    inBuf[cdbOffset].Should().Be(0x85);     // ATA PASS-THROUGH (16)
+                    inBuf[cdbOffset + 14].Should().Be(0xB0); // SMART_CMD
+
+                    outBuf[payload + 2] = 194;
+                    outBuf[payload + 2 + 3] = 100;
+                    outBuf[payload + 2 + 5] = 43;
+                    return true;
+                }
+                return false;
+            };
+
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(1, "Healthy", "SATA");
+            smart.TemperatureC.Should().Be(43);
+            smart.HealthStatus.Should().Be("Healthy");
+        }
+        finally
+        {
+            DiskQuery.CreateFileOverride = null;
+            DiskQuery.DeviceIoControlOverride = null;
+        }
+    }
+
+    [Fact]
+    public void DiskQuery_QuerySataTelemetry_FallsBackToWmiReliabilityCounter()
+    {
+        try
+        {
+            DiskQuery.CreateFileOverride = path => new Microsoft.Win32.SafeHandles.SafeFileHandle(new IntPtr(106), true);
+            DiskQuery.DeviceIoControlOverride = (_, _, _, _) => false;
+            DiskQuery.WmiAtaSmartOverride = _ => null;
+            DiskQuery.WmiReliabilityTempOverride = _ => 38;
+
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(1, "Healthy", "SATA");
+            smart.TemperatureC.Should().Be(38);
+            smart.HealthStatus.Should().Be("Healthy");
+        }
+        finally
+        {
+            DiskQuery.CreateFileOverride = null;
+            DiskQuery.DeviceIoControlOverride = null;
+            DiskQuery.WmiAtaSmartOverride = null;
+            DiskQuery.WmiReliabilityTempOverride = null;
         }
     }
 }

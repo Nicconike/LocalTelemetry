@@ -153,6 +153,43 @@ public sealed class TaskbarEmbedder(AppSettings cfg, DisplayInfo? targetDisplay 
         PositionInBand(overlayHwnd, overlaySize);
     }
 
+    /// <summary>
+    /// Probes whether the current taskbar slot can fit <paramref name="naturalOverlaySize"/>
+    /// without requiring the overlay window to be embedded.
+    /// </summary>
+    public (bool Constrained, int AvailableWidth) ProbeSpaceConstraint(Size naturalOverlaySize)
+    {
+        if (IsEmbedded)
+        {
+            return (IsTaskbarSpaceConstrained, AvailableSlotWidth);
+        }
+
+        IntPtr trayWnd = GetTargetTrayWnd();
+        if (trayWnd == IntPtr.Zero || !NativeMethods.IsWindow(trayWnd))
+        {
+            return (false, 0);
+        }
+
+        IntPtr prevParent = ParentHwnd;
+        try
+        {
+            ParentHwnd = trayWnd;
+            RefreshTaskbarInfo();
+            _trayLeftEdge = ResolveTrayLeftEdge(trayWnd, IsSecondaryTaskbar);
+            UpdateWidgetsEdges();
+
+            int available = CalculateAvailableSlotWidth();
+            bool constrained = available == 0 || naturalOverlaySize.Width > available;
+            AvailableSlotWidth = available;
+            IsTaskbarSpaceConstrained = constrained;
+            return (constrained, available);
+        }
+        finally
+        {
+            ParentHwnd = prevParent;
+        }
+    }
+
     /// <summary>Detaches the overlay from the taskbar and restores the original taskband size.</summary>
     /// <param name="overlayHwnd">Handle to the overlay window.</param>
     public void Detach(IntPtr overlayHwnd)

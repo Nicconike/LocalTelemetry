@@ -275,6 +275,11 @@ public sealed class NvGpuMonitor : IDisposable
             return false;
         }
 
+        if (_native.GetClockInfo(_device, 2, out uint memClock) == 0)
+        {
+            data.MemoryClockMHz = memClock;
+        }
+
         ret = _native.GetPowerUsage(_device, out uint powerMw);
         if (ret == 0)
         {
@@ -297,7 +302,49 @@ public sealed class NvGpuMonitor : IDisposable
             return false;
         }
 
+        if (_native.GetPowerManagementLimitConstraints(_device, out _, out uint maxLimitMw) == 0 && maxLimitMw > 0)
+        {
+            data.MaxTdpW = maxLimitMw / 1000f;
+        }
+
+        if (_native.GetCurrentClocksThrottleReasons(_device, out ulong reasons) == 0)
+        {
+            data.LimitReason = FormatThrottleReason(reasons);
+        }
+
+        if (_native.GetFanSpeed(_device, out uint fanPct) == 0)
+        {
+            data.FanSpeedPct = (int)Math.Clamp(fanPct, 0u, 100u);
+        }
+
+        // 1 = NVML_TEMPERATURE_THRESHOLD_SLOWDOWN, 3 = NVML_TEMPERATURE_THRESHOLD_GPU_MAX.
+        if ((_native.GetTemperatureThreshold(_device, 1, out uint slowdownC) == 0 ||
+             _native.GetTemperatureThreshold(_device, 3, out slowdownC) == 0) &&
+            slowdownC is >= 60u and <= 120u)
+        {
+            data.ThermalSlowdownC = slowdownC;
+        }
+
         return true;
+    }
+
+    internal static string FormatThrottleReason(ulong reasons)
+    {
+        // Ignore GpuIdle (0x1) and ApplicationsClocksSetting (0x2).
+        List<string> flags = [];
+        if ((reasons & 0x60UL) != 0)
+        {
+            flags.Add("THRM");
+        }
+        if ((reasons & 0x14UL) != 0)
+        {
+            flags.Add("PWR");
+        }
+        if ((reasons & 0x08UL) != 0)
+        {
+            flags.Add("VLT");
+        }
+        return flags.Count > 0 ? string.Join(" ", flags) : string.Empty;
     }
 
     private bool CheckDeviceError(int ret)
@@ -342,13 +389,30 @@ public sealed class NvGpuMonitor : IDisposable
     /// </summary>
     public struct NvGpuData
     {
+        /// <summary>GPU core temperature in degrees Celsius.</summary>
         public float TempC { get; set; }
+        /// <summary>GPU utilization percentage (0 to 100).</summary>
         public float UsagePct { get; set; }
+        /// <summary>Total dedicated VRAM in megabytes.</summary>
         public float VramTotalMb { get; set; }
+        /// <summary>Used dedicated VRAM in megabytes.</summary>
         public float VramUsedMb { get; set; }
+        /// <summary>GPU graphics core clock in MHz.</summary>
         public float CoreClockMHz { get; set; }
+        /// <summary>GPU memory clock in MHz.</summary>
+        public float MemoryClockMHz { get; set; }
+        /// <summary>GPU power draw in watts.</summary>
         public float PowerDrawW { get; set; }
+        /// <summary>GPU base thermal design power (TDP/TGP) limit in watts.</summary>
         public float TdpW { get; set; }
+        /// <summary>GPU maximum graphics power limit in watts (including Dynamic Boost).</summary>
+        public float MaxTdpW { get; set; }
+        /// <summary>Active GPU clock/thermal/power/voltage throttle indicator (<c>THRM</c>, <c>PWR</c>, <c>VLT</c>).</summary>
+        public string? LimitReason { get; set; }
+        /// <summary>GPU fan speed percentage (0 to 100).</summary>
+        public int FanSpeedPct { get; set; }
+        /// <summary>GPU thermal slowdown threshold in degrees Celsius (0 if unavailable).</summary>
+        public float ThermalSlowdownC { get; set; }
     }
 }
 
@@ -365,6 +429,15 @@ internal interface INvGpuNative
     int GetClockInfo(IntPtr device, int clockType, out uint clock);
     int GetPowerUsage(IntPtr device, out uint powerMw);
     int GetPowerManagementLimit(IntPtr device, out uint powerLimitMw);
+    int GetPowerManagementLimitConstraints(IntPtr device, out uint minLimitMw, out uint maxLimitMw)
+    {
+        minLimitMw = 0;
+        maxLimitMw = 0;
+        return -1;
+    }
+    int GetCurrentClocksThrottleReasons(IntPtr device, out ulong reasons) { reasons = 0; return -1; }
+    int GetFanSpeed(IntPtr device, out uint speedPct) { speedPct = 0; return -1; }
+    int GetTemperatureThreshold(IntPtr device, int thresholdType, out uint tempC) { tempC = 0; return -1; }
 }
 
 internal sealed class NvGpuNativePInvoke : INvGpuNative
@@ -393,6 +466,12 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     internal GetPowerUsageDelegate GetPowerUsageFunc { get; set; } = nvmlDeviceGetPowerUsage;
     internal delegate int GetPowerManagementLimitDelegate(IntPtr device, ref uint powerLimitMw);
     internal GetPowerManagementLimitDelegate GetPowerManagementLimitFunc { get; set; } = nvmlDeviceGetPowerManagementLimit;
+    internal delegate int GetCurrentClocksThrottleReasonsDelegate(IntPtr device, ref ulong reasons);
+    internal GetCurrentClocksThrottleReasonsDelegate GetCurrentClocksThrottleReasonsFunc { get; set; } = nvmlDeviceGetCurrentClocksThrottleReasons;
+    internal delegate int GetFanSpeedDelegate(IntPtr device, ref uint speed);
+    internal GetFanSpeedDelegate GetFanSpeedFunc { get; set; } = nvmlDeviceGetFanSpeed;
+    internal delegate int GetTemperatureThresholdDelegate(IntPtr device, int thresholdType, ref uint temp);
+    internal GetTemperatureThresholdDelegate GetTemperatureThresholdFunc { get; set; } = nvmlDeviceGetTemperatureThreshold;
 
     internal void ResetHooks()
     {
@@ -407,6 +486,9 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
         GetClockInfoFunc = nvmlDeviceGetClockInfo;
         GetPowerUsageFunc = nvmlDeviceGetPowerUsage;
         GetPowerManagementLimitFunc = nvmlDeviceGetPowerManagementLimit;
+        GetCurrentClocksThrottleReasonsFunc = nvmlDeviceGetCurrentClocksThrottleReasons;
+        GetFanSpeedFunc = nvmlDeviceGetFanSpeed;
+        GetTemperatureThresholdFunc = nvmlDeviceGetTemperatureThreshold;
     }
 
     public int Init()
@@ -605,10 +687,34 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
             return -1;
         }
 
-        try { return GetPowerManagementLimitFunc(device, ref powerLimitMw); }
+        try
+        {
+            int ret = GetPowerManagementLimitFunc(device, ref powerLimitMw);
+            return ret == 0 && powerLimitMw > 0 ? 0 : nvmlDeviceGetEnforcedPowerLimit(device, ref powerLimitMw);
+        }
         catch (Exception ex)
         {
             Diagnostics.Log.Debug(ex, "Failed to get NVIDIA power management limit");
+            return -1;
+        }
+    }
+
+    public int GetPowerManagementLimitConstraints(IntPtr device, out uint minLimitMw, out uint maxLimitMw)
+    {
+        minLimitMw = 0;
+        maxLimitMw = 0;
+        if (device == IntPtr.Zero)
+        {
+            return -1;
+        }
+
+        try
+        {
+            return nvmlDeviceGetPowerManagementLimitConstraints(device, ref minLimitMw, ref maxLimitMw);
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Log.Debug(ex, "nvmlDeviceGetPowerManagementLimitConstraints unavailable");
             return -1;
         }
     }
@@ -643,8 +749,56 @@ internal sealed class NvGpuNativePInvoke : INvGpuNative
     [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int nvmlSystemGetDriverVersion([Out] byte[] version, int length);
 
+    public int GetCurrentClocksThrottleReasons(IntPtr device, out ulong reasons)
+    {
+        reasons = 0;
+        try { return GetCurrentClocksThrottleReasonsFunc(device, ref reasons); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            Diagnostics.Log.Debug(ex, "nvmlDeviceGetCurrentClocksThrottleReasons unavailable");
+            return -1;
+        }
+    }
+
+    public int GetFanSpeed(IntPtr device, out uint speedPct)
+    {
+        speedPct = 0;
+        try { return GetFanSpeedFunc(device, ref speedPct); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            Diagnostics.Log.Debug(ex, "nvmlDeviceGetFanSpeed unavailable");
+            return -1;
+        }
+    }
+
+    public int GetTemperatureThreshold(IntPtr device, int thresholdType, out uint tempC)
+    {
+        tempC = 0;
+        try { return GetTemperatureThresholdFunc(device, thresholdType, ref tempC); }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            Diagnostics.Log.Debug(ex, "nvmlDeviceGetTemperatureThreshold unavailable");
+            return -1;
+        }
+    }
+
     [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
     private static extern int nvmlDeviceGetPowerManagementLimit(IntPtr device, ref uint powerLimit);
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int nvmlDeviceGetEnforcedPowerLimit(IntPtr device, ref uint powerLimit);
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int nvmlDeviceGetPowerManagementLimitConstraints(IntPtr device, ref uint minLimit, ref uint maxLimit);
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int nvmlDeviceGetCurrentClocksThrottleReasons(IntPtr device, ref ulong clocksThrottleReasons);
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int nvmlDeviceGetFanSpeed(IntPtr device, ref uint speed);
+
+    [DllImport("nvml.dll", CallingConvention = CallingConvention.Cdecl)]
+    private static extern int nvmlDeviceGetTemperatureThreshold(IntPtr device, int thresholdType, ref uint temp);
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct NvmlUtilization

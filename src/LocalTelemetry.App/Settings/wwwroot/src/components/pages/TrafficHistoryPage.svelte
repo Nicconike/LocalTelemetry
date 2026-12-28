@@ -476,6 +476,13 @@
                 >
                     Last 30 Days
                 </button>
+                <button
+                    type="button"
+                    class="preset-btn"
+                    onclick={() => setPreset(60)}
+                >
+                    Last 60 Days
+                </button>
             </div>
 
             <div class="date-picker-row">

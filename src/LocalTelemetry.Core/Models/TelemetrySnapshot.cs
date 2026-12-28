@@ -19,6 +19,12 @@ public sealed record TelemetrySnapshot
     public float RamUsagePct { get; init; }
     /// <summary>RAM used in gigabytes.</summary>
     public float RamUsedGb { get; init; }
+    /// <summary>Windows commit charge (RAM + pagefile) usage percentage (0-100).</summary>
+    public float CommitUsagePct { get; init; }
+    /// <summary>Windows commit charge used in gigabytes.</summary>
+    public float CommitUsedGb { get; init; }
+    /// <summary>Windows commit charge limit in gigabytes.</summary>
+    public float CommitLimitGb { get; init; }
 
     /// <summary>GPU usage percentage (0-100) or 0 if unavailable.</summary>
     public float GpuUsagePct { get; init; }
@@ -28,14 +34,37 @@ public sealed record TelemetrySnapshot
     public float GpuVramUsedMb { get; init; }
     /// <summary>GPU core clock in MHz or 0 if unavailable.</summary>
     public float GpuFreqMHz { get; init; }
+    /// <summary>GPU memory clock in MHz or 0 if unavailable.</summary>
+    public float GpuMemClockMHz { get; init; }
     /// <summary>GPU power draw in watts or 0 if unavailable.</summary>
     public float GpuPowerW { get; init; }
+
+    /// <summary>Active CPU thermal/power limit indicator (<c>THRM</c>, <c>PWR</c>).</summary>
+    public string CpuLimitReason { get; init; } = string.Empty;
+
+    /// <summary>Active GPU thermal/power/voltage limit indicator (<c>THRM</c>, <c>PWR</c>, <c>VLT</c>).</summary>
+    public string GpuLimitReason { get; init; } = string.Empty;
+
+    /// <summary>Total dedicated GPU VRAM in MB.</summary>
+    public float GpuVramTotalMb { get; init; }
+    /// <summary>GPU fan speed in RPM (0 if unavailable).</summary>
+    public int GpuFanRpm { get; init; }
+    /// <summary>GPU fan speed percentage (0-100, 0 if unavailable).</summary>
+    public int GpuFanPct { get; init; }
+    /// <summary>CPU fan speed in RPM (0 if unavailable).</summary>
+    public int CpuFanRpm { get; init; }
+    /// <summary>CPU hardware TjMax thermal limit in °C.</summary>
+    public float CpuTjMaxC { get; init; } = 100f;
+    /// <summary>GPU hardware thermal slowdown limit in °C.</summary>
+    public float GpuThermalLimitC { get; init; } = 90f;
 
     /// <summary>Network download speed in bytes per second.</summary>
     public double NetDownBps { get; init; }
     /// <summary>Network upload speed in bytes per second.</summary>
     public double NetUpBps { get; init; }
+    /// <summary>Network download bytes transferred during the polling interval.</summary>
     public double NetDownBytesDelta { get; init; }
+    /// <summary>Network upload bytes transferred during the polling interval.</summary>
     public double NetUpBytesDelta { get; init; }
     /// <summary>Name of the active network interface.</summary>
     public string NetInterfaceName { get; init; } = string.Empty;
@@ -59,6 +88,12 @@ public sealed record TelemetrySnapshot
     public bool IsOnACPower { get; init; }
     /// <summary>Battery charge/discharge rate in watts (positive = charging, negative = discharging).</summary>
     public float BatteryChargeRateW { get; init; }
+
+    /// <summary>Active processes currently using the discrete GPU.</summary>
+    public List<Hardware.GpuProcessInfo> GpuProcesses { get; init; } = [];
+
+    /// <summary>Real-time FPS and frame-time metrics for the active rendering process, if available.</summary>
+    public FrameTimeSnapshot? FrameTime { get; init; }
 
     /// <summary>UTC timestamp of when this snapshot was captured.</summary>
     public DateTime Timestamp { get; init; } = DateTime.UtcNow;

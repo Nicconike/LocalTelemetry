@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Models;
 using Xunit;
 

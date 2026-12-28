@@ -1,7 +1,7 @@
 using System.IO.Pipes;
 using System.Reflection;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.App.Services;
 using Xunit;
 
@@ -14,7 +14,7 @@ public class NotificationClientTests
     {
         NotificationClient client = new();
         Action act = client.Dispose;
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [Fact]
@@ -24,7 +24,7 @@ public class NotificationClientTests
         using NotificationClient client = new("NonExistentPipe_" + Guid.NewGuid().ToString("N"), 1);
 
         Func<Task> act = async () => await client.SendToastAsync("Test Title", "Test Body", "Tag1");
-        await act.Should().NotThrowAsync();
+        _ = await act.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -33,7 +33,7 @@ public class NotificationClientTests
         using NotificationClient client = new("NonExistentPipe_" + Guid.NewGuid().ToString("N"), 1);
 
         Func<Task> act = async () => await client.SendShutdownAsync();
-        await act.Should().NotThrowAsync();
+        _ = await act.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class NotificationClientTests
         using CancellationTokenSource cts = new(1); // Cancel immediately
 
         Func<Task> act = async () => await client.SendToastAsync("Title", "Body", null, cts.Token);
-        await act.Should().NotThrowAsync();
+        _ = await act.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public class NotificationClientTests
         await cts.CancelAsync(); // Already canceled token before entering wait
 
         Func<Task> act = async () => await client.SendToastAsync("Title", "Body", null, cts.Token);
-        await act.Should().NotThrowAsync();
+        _ = await act.Should().NotThrowAsync();
     }
 
     [Fact]
@@ -79,10 +79,10 @@ public class NotificationClientTests
             await client.SendToastAsync("Test Title", "Test Body", "TestTag", TestContext.Current.CancellationToken);
             await serverTask.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
-            received.Should().NotBeNullOrEmpty();
-            received.Should().Contain("ShowToast");
-            received.Should().Contain("Test Title");
-            received.Should().Contain("Test Body");
+            _ = received.Should().NotBeNullOrEmpty();
+            _ = received.Should().Contain("ShowToast");
+            _ = received.Should().Contain("Test Title");
+            _ = received.Should().Contain("Test Body");
         }
     }
 
@@ -108,8 +108,8 @@ public class NotificationClientTests
             await client.SendShutdownAsync(TestContext.Current.CancellationToken);
             await serverTask.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
 
-            received.Should().NotBeNullOrEmpty();
-            received.Should().Contain("Shutdown");
+            _ = received.Should().NotBeNullOrEmpty();
+            _ = received.Should().Contain("Shutdown");
         }
     }
 
@@ -119,7 +119,7 @@ public class NotificationClientTests
         NotificationClient client = new();
         client.Dispose();
         Action act = client.Dispose;
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public class NotificationClientTests
     {
         using NotificationClient client = new();
         MethodInfo? method = typeof(NotificationClient).GetMethod("ExecuteAttemptAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        method.Should().NotBeNull();
+        _ = method.Should().NotBeNull();
 
         Type msgType = typeof(NotificationClient).GetNestedType("NotificationMessage", System.Reflection.BindingFlags.NonPublic)!;
         object msg = Activator.CreateInstance(msgType)!;

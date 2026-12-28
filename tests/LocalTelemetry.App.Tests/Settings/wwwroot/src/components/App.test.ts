@@ -1,7 +1,7 @@
 import { mount, unmount, tick } from 'svelte';
 import { get } from 'svelte/store';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { settings, pristineSettings, activePage, allTrafficHistory, saveStatus } from '../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store';
+import { settings, pristineSettings, activePage, allTrafficHistory, saveStatus, taskbarSpaceModalOpen } from '../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store';
 import type { SettingsDto } from '../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/types';
 import App from '../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/components/App.svelte';
 
@@ -586,6 +586,145 @@ describe('App.svelte', () => {
         saveStatus.set('saved');
         await tick();
         expect(document.querySelector('.save-bar.auto-save')).not.toBeNull();
+    });
+
+    it('opens TaskbarSpaceModal globally when taskbarSpaceConstrained transitions to true on any page', async () => {
+        const postMessageMock = vi.fn();
+        (window as any).chrome = {
+            webview: {
+                postMessage: postMessageMock,
+                addEventListener: vi.fn(),
+                removeEventListener: vi.fn(),
+            },
+        };
+
+        settings.set({
+            windowTheme: 'dark',
+            showSystemTrayIcon: true,
+            overlay: {
+                visible: true,
+                taskbarSpaceConstrained: false,
+                availableSlotWidth: 200,
+                position: 'right',
+                doubleClickAction: 'none',
+                opacity: 100,
+                scale: 100,
+                fontSizePx: 18,
+                fontBold: false,
+                offsetX: 0,
+            },
+            monitoring: { pollIntervalMs: 1000, metrics: [] },
+            alerts: { enabled: false },
+            network: {},
+            gamingOsd: {},
+        } as any);
+        activePage.set('layout');
+        taskbarSpaceModalOpen.set(false);
+
+        component = mount(App, { target: document.body });
+        await tick();
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+        settings.update((s: any) => ({
+            ...s,
+            overlay: { ...s.overlay, taskbarSpaceConstrained: true, availableSlotWidth: 42 },
+        }));
+        await tick();
+
+        const dialog = document.querySelector('[role="dialog"]');
+        expect(dialog).not.toBeNull();
+        expect(dialog?.textContent).toContain('Free Taskbar Space');
+        expect(postMessageMock).toHaveBeenCalledWith({ type: 'getTaskbarItems' });
+
+        // Clicking Widgets toggle inside modal sends a real boolean (not DOM Event)
+        const widgetsCheckbox = dialog!.querySelector('input[type="checkbox"]') as HTMLInputElement;
+        expect(widgetsCheckbox).not.toBeNull();
+        widgetsCheckbox.checked = false;
+        widgetsCheckbox.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        expect(postMessageMock).toHaveBeenCalledWith({
+            type: 'setTaskbarItem',
+            payload: { item: 'widgets', value: false },
+        });
+
+        // Changing Search select inside modal sends numeric mode (not NaN)
+        const searchSelect = dialog!.querySelector('select') as HTMLSelectElement;
+        expect(searchSelect).not.toBeNull();
+        searchSelect.value = '0';
+        searchSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        expect(postMessageMock).toHaveBeenCalledWith({
+            type: 'setTaskbarItem',
+            payload: { item: 'searchMode', value: 0 },
+        });
+    });
+
+    it('shows overlay space savers when Windows clutter is already hidden and applies Micro layout', async () => {
+        const listeners: ((event: MessageEvent) => void)[] = [];
+        const postMessageMock = vi.fn();
+        (window as any).chrome = {
+            webview: {
+                postMessage: postMessageMock,
+                addEventListener: (_: string, fn: (event: MessageEvent) => void) => {
+                    listeners.push(fn);
+                },
+                removeEventListener: vi.fn(),
+            },
+        };
+
+        settings.set({
+            windowTheme: 'dark',
+            showSystemTrayIcon: true,
+            overlay: {
+                visible: true,
+                taskbarSpaceConstrained: true,
+                availableSlotWidth: 50,
+                layoutPreset: 'gaming',
+                position: 'right',
+                doubleClickAction: 'none',
+                opacity: 100,
+                scale: 100,
+                fontSizePx: 18,
+                fontBold: false,
+                offsetX: 0,
+            },
+            monitoring: { pollIntervalMs: 1000, metrics: [] },
+            alerts: { enabled: false },
+            network: {},
+            gamingOsd: {},
+        } as any);
+        activePage.set('overlay');
+        taskbarSpaceModalOpen.set(true);
+
+        component = mount(App, { target: document.body });
+        await tick();
+
+        for (const fn of listeners) {
+            fn({
+                data: {
+                    type: 'taskbarItems',
+                    payload: {
+                        widgetsEnabled: false,
+                        taskViewEnabled: false,
+                        searchMode: 0,
+                        combineButtonsAlways: true,
+                    },
+                },
+            } as MessageEvent);
+        }
+        await tick();
+
+        const dialog = document.querySelector('[role="dialog"]')!;
+        expect(dialog.textContent).toContain('already hidden');
+
+        const microBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Switch to Micro Layout'),
+        ) as HTMLButtonElement;
+        expect(microBtn).not.toBeUndefined();
+        microBtn.click();
+        await tick();
+
+        expect(get(settings)?.overlay?.layoutPreset).toBe('micro');
     });
 });
 

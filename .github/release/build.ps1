@@ -28,7 +28,12 @@ finally {
     Pop-Location
 }
 
-# 2. Build .NET Executable
+# 2. Build Native OSD Hook (C++)
+Write-Host "Building native LocalTelemetry.OsdHook.dll with CMake..."
+cmake -S src/LocalTelemetry.OsdHook -B src/LocalTelemetry.OsdHook/build -A x64
+cmake --build src/LocalTelemetry.OsdHook/build --config Release
+
+# 3. Build .NET Executable
 Write-Host "Compiling .NET application binary..."
 $numVer = ($Version -split '-')[0]
 if ($numVer.Split('.').Count -eq 3) { $numVer = "$numVer.0" }
@@ -40,6 +45,15 @@ dotnet publish src/LocalTelemetry.App/LocalTelemetry.App.csproj `
     -p:PublishSingleFile=true `
     -p:MinVerVersionOverride=$Version `
     -o ./publish
+
+Write-Host "Packing LocalTelemetry.Core NuGet package..."
+dotnet pack src/LocalTelemetry.Core/LocalTelemetry.Core.csproj `
+    -c Release `
+    -p:Version=$Version `
+    -p:MinVerVersionOverride=$Version `
+    -p:ContinuousIntegrationBuild=true `
+    -p:PackageReleaseNotes="https://github.com/$repo/releases/tag/$actualTag" `
+    -o ./nupkg
 
 # 3. Download PawnIO Kernel Driver Setup
 Write-Host "Downloading PawnIO driver setup..."

@@ -239,6 +239,18 @@ describe('OverlayPage.svelte', () => {
         let currentSettings: any;
         settings.subscribe(s => currentSettings = s)();
         expect(currentSettings.overlay.enabledDisplays).toContain('display_2');
+
+        // Uncheck Display 2 when 2 displays are enabled
+        checkboxes[1].click();
+        await tick();
+        settings.subscribe(s => currentSettings = s)();
+        expect(currentSettings.overlay.enabledDisplays).not.toContain('display_2');
+
+        // Click Open Windows Taskbar Settings link button
+        const linkBtn = document.querySelector('.link-btn') as HTMLButtonElement;
+        expect(linkBtn).not.toBeNull();
+        linkBtn.click();
+        await tick();
     });
 
     it('renders secondary option and shows warning note when only one display detected', async () => {
@@ -267,5 +279,40 @@ describe('OverlayPage.svelte', () => {
         const text = document.body.textContent?.replace(/\s+/g, ' ') ?? '';
         expect(text).toContain('Secondary Display Only');
         expect(text).toContain('No secondary display detected. The overlay will show on the primary display until another monitor is connected.');
+    });
+
+    it('opens TaskbarSpaceModal store when Manage Taskbar Items button in constraint banner is clicked', async () => {
+        const { get } = await import('svelte/store');
+        const { taskbarSpaceModalOpen } = await import('../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store.ts');
+        taskbarSpaceModalOpen.set(false);
+
+        settings.set({
+            showSystemTrayIcon: true,
+            overlay: {
+                visible: true,
+                taskbarSpaceConstrained: true,
+                availableSlotWidth: 64,
+                position: 'right',
+                doubleClickAction: 'none',
+                opacity: 100,
+                scale: 100,
+                fontSizePx: 18,
+                fontBold: false,
+                offsetX: 0,
+            },
+        } as any);
+
+        component = mount(OverlayPage, { target: document.body });
+        await tick();
+
+        const manageBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+            b.textContent?.includes('Manage Taskbar Items'),
+        ) as HTMLButtonElement;
+        expect(manageBtn).not.toBeUndefined();
+        manageBtn.click();
+        await tick();
+
+        expect(get(taskbarSpaceModalOpen)).toBe(true);
+        taskbarSpaceModalOpen.set(false);
     });
 });

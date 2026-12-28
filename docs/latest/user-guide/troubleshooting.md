@@ -20,7 +20,7 @@ On a fresh installation, the taskbar overlay is hidden by default:
 No. Background resource usage is minimal:
 
 - Hardware sensors poll on asynchronous background worker threads.
-- In background mode (overlay only), RAM usage is approximately **10–15 MB**.
+- In background mode (overlay only), RAM usage is approximately **15–30 MB**.
 - When the Settings window is open, Microsoft WebView2 loads the Svelte 5 UI with active memory trimming.
 - Closing the Settings window unloads WebView2 and returns memory usage to baseline.
 
@@ -72,7 +72,7 @@ LocalTelemetry includes an automatic hardware stabilization delay. When your com
 ### Toast notifications do not appear for threshold alerts
 
 - **Check Notifier Process**: Verify `LocalTelemetry.Notifier.exe` is running in Windows Task Manager.
-- **Check Alert Settings**: In **Settings -> Alerts**, ensure **Show Tray Notification** is checked.
+- **Check Alert Settings**: In **Settings -> Alerts**, ensure **Show Toast Notifications** (`showToastNotif`) is enabled.
 - **Startup Grace Period**: Alerts are suppressed for the first 10 seconds after application startup while sensors stabilize.
 - **Cooldown & Hysteresis**: Alerts respect an alert cooldown timer (default: 60 seconds) and must drop below the hysteresis buffer before triggering again.
 
@@ -83,18 +83,18 @@ LocalTelemetry includes an automatic hardware stabilization delay. When your com
 
 ### Taskbar Space Constrained Warning
 
-If open application buttons fill the taskbar, the Overlay tab displays a space constraint warning:
+If open application buttons fill the taskbar, the Overlay tab displays a space constraint warning and a **Free Taskbar Space** helper modal:
 
+- Use the **Free Taskbar Space** modal to toggle Windows Widgets, Task View, Search mode, or button combining, or switch to Compact/Micro layout, 75% scale, or a secondary display.
 - Reduce displayed metrics in **Settings -> Layout**.
 - Lower the **Scale** slider in **Settings -> Overlay**.
-- Turn off taskbar search or widgets in Windows Taskbar Settings (`ms-settings:taskbar`).
 
 ### Settings window opens to a blank screen
 
 - **Install WebView2**: Windows 11 includes WebView2 by default. On Windows 10, install the free **Microsoft Edge WebView2 Evergreen Runtime**.
 - **Clear WebView2 Cache**:
-  - Installer Mode: Delete `%LOCALAPPDATA%\LocalTelemetry\webview2_data\`.
-  - Portable Mode: Delete `webview2_data\` inside your application directory.
+    - Installer Mode: Delete `%LOCALAPPDATA%\LocalTelemetry\webview2_data\`.
+    - Portable Mode: Delete `webview2_data\` inside your application directory.
 
 ### Resetting corrupted settings to default
 
@@ -115,7 +115,10 @@ Windows 11 Memory Integrity (Hypervisor-Enforced Code Integrity) blocks known vu
 
 ---
 
-## :logs: Log File Locations
+## :logs: Log File Locations & Diagnostic Report
+
+In **Settings -> System**, check the **Compatibility Matrix** to see if each hardware sensor source is **Active**, **Fallback**, or **Unavailable**.
+Click **Copy Diagnostic Report** to copy a privacy-safe Markdown report for GitHub issues. LocalTelemetry automatically redacts usernames, computer names, user folder paths, and MAC addresses.
 
 Attach log files when reporting issues on GitHub. Click the **→** arrow button next to **Logs Folder** in **Settings -> About**:
 

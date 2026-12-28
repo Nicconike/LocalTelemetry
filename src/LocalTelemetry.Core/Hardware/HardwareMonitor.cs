@@ -49,8 +49,11 @@ public sealed class HardwareMonitor : IDisposable
     private bool _nicPrimed;
     private string _primaryDiskType = string.Empty;
     private List<string> _diskBusTypes = [];
+    private List<int> _diskIndices = [];
     private readonly Dictionary<int, int?> _cachedDiskTemps = [];
     private DateTime _lastDiskTempQuery = DateTime.MinValue;
+    private List<GpuProcessInfo> _cachedGpuProcesses = [];
+    private DateTime _lastGpuProcessQuery = DateTime.MinValue;
 
     // GetSystemTimes fallback state
     private long _prevIdle, _prevKernel, _prevUser;
@@ -71,6 +74,9 @@ public sealed class HardwareMonitor : IDisposable
 
     // WDDM GPU monitor (D3DKMTQueryStatistics, like Task Manager)
     private WddmGpuMonitor? _wddmGpu;
+
+    // OEM WMI fan monitor (laptops)
+    private OemFanMonitor? _oemFan;
 
     // Vendor CPU temp - Intel Power Gadget, signed by Intel
     private IntelPowerGadget? _intelPwrGadget;
@@ -108,6 +114,20 @@ public sealed class HardwareMonitor : IDisposable
     /// <summary>Gets whether an active dedicated graphics card is present.</summary>
     public bool HasDedicatedGpu { get; private set; }
 
+    /// <summary>Cached probe snapshot from the most recent <see cref="HardwareMonitor"/> initialization.</summary>
+    public static TelemetryProbeSnapshot? CachedProbeSnapshot { get; private set; }
+
+    /// <summary>Most recent telemetry snapshot produced by polling or demo mode.</summary>
+    public static TelemetrySnapshot? LatestSnapshot { get; set; }
+
+    /// <summary>Configures demo mode probe and snapshot state and suppresses hardware polling.</summary>
+    public static void ConfigureDemoMode(TelemetryProbeSnapshot probes, TelemetrySnapshot initialSnapshot)
+    {
+        SuppressTimerForTesting = true;
+        CachedProbeSnapshot = probes;
+        LatestSnapshot = initialSnapshot;
+    }
+
     // One-shot logging flags (prevent per-tick repeat warnings)
     private int _onceCpuTempIntelMsrNull;
     private int _onceCpuTempIntelMsrNotAvail;
@@ -123,7 +143,7 @@ public sealed class HardwareMonitor : IDisposable
     private DateTime _lastBatteryPollTime;
     private bool _hasBatteryPrimed;
 
-    // Event
+    /// <summary>Occurs when a new hardware telemetry snapshot is collected.</summary>
     public event Action<TelemetrySnapshot>? SnapshotReady;
     internal static bool SuppressTimerForTesting { get; set; }
     internal static int PowerResumeWarmUpDelayMs { get; set; } = 3000;
@@ -157,7 +177,7 @@ public sealed class HardwareMonitor : IDisposable
     private volatile bool _needsPowerResumeWarmUp;
     private bool _disposed;
 
-    // Constructor
+    /// <summary>Initializes a new instance of the <see cref="HardwareMonitor"/> class.</summary>
     public HardwareMonitor(
         Config.AppSettings cfg,
         ISystemInfo? sysInfo = null,
@@ -212,10 +232,48 @@ public sealed class HardwareMonitor : IDisposable
             {
                 EnsureNicCounters();
             }
+
+            CachedProbeSnapshot = GetProbeSnapshot();
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to initialize HardwareMonitor.");
+        }
+    }
+
+    /// <summary>Captures the current runtime availability of all telemetry drivers and probes.</summary>
+    public TelemetryProbeSnapshot GetProbeSnapshot()
+    {
+        bool isElevated = IsCurrentProcessElevated();
+        string pawnIoPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PawnIO", "PawnIO.sys");
+        bool pawnIoInstalled = _pawnIoDevice is not null || File.Exists(pawnIoPath);
+        string srumPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sru", "SRUDB.dat");
+        bool srumAvailable = isElevated && File.Exists(srumPath);
+
+        return new TelemetryProbeSnapshot(
+            IsElevated: isElevated,
+            PawnIoInstalled: pawnIoInstalled,
+            PawnIoConnected: _pawnIoDevice is not null,
+            NvmlActive: _nvGpu?.IsAvailable ?? false,
+            AdlActive: _amdGpu?.IsAvailable ?? false,
+            IgclActive: _intelGpu?.IsAvailable ?? false,
+            WddmActive: _wddmGpu?.IsAvailable ?? false,
+            IntelPowerGadgetActive: _intelPwrGadget?.IsAvailable ?? false,
+            SrumAvailable: srumAvailable);
+    }
+
+    private static bool IsCurrentProcessElevated()
+    {
+        try
+        {
+            using System.Security.Principal.WindowsIdentity identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            System.Security.Principal.WindowsPrincipal principal = new(identity);
+            return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed checking process elevation");
+            return false;
         }
     }
 
@@ -433,6 +491,7 @@ public sealed class HardwareMonitor : IDisposable
         {
             _intelMsr = new IntelMsrReader(device);
             Log.Info(_intelMsr.IsAvailable ? "Sensor driver Intel MSR ready" : "Sensor driver Intel MSR unavailable");
+            CacheCpuTdp();
         }
     }
 
@@ -816,6 +875,7 @@ public sealed class HardwareMonitor : IDisposable
             List<DiskInfo> diskInfos = DiskQuery.QueryAllDrives();
             _primaryDiskType = diskInfos.Count > 0 ? (diskInfos[0].DisplayType ?? diskInfos[0].BusType ?? "DISK") : "DISK";
             _diskBusTypes = [.. diskInfos.Select(d => d.DisplayType ?? d.BusType ?? "DISK")];
+            _diskIndices = [.. diskInfos.Select(d => d.DiskIndex)];
             List<(string? DisplayType, string? BusType)> archPairs = [.. diskInfos.Select(d => ((string?)d.DisplayType, (string?)d.BusType))];
             List<string> archLabels = ComputeDiskArchitectureLabels(archPairs);
             for (int i = 0; i < diskInfos.Count; i++)
@@ -830,6 +890,7 @@ public sealed class HardwareMonitor : IDisposable
             Log.Error(ex, "Failed to query storage drive information");
             _primaryDiskType = "DISK";
             _diskBusTypes = [];
+            _diskIndices = [];
         }
     }
 
@@ -993,7 +1054,12 @@ public sealed class HardwareMonitor : IDisposable
             return;
         }
 
-        try { SnapshotReady?.Invoke(BuildSnapshot()); }
+        try
+        {
+            TelemetrySnapshot snap = BuildSnapshot();
+            LatestSnapshot = snap;
+            SnapshotReady?.Invoke(snap);
+        }
         catch (Exception ex) { Log.Error(ex, "Transient poll error."); }
         finally { Volatile.Write(ref _isPolling, 0); }
     }
@@ -1038,36 +1104,37 @@ public sealed class HardwareMonitor : IDisposable
             ? new HashSet<string>(cols.SelectMany(c => c).Where(s => !string.IsNullOrEmpty(s)), StringComparer.OrdinalIgnoreCase)
             : null;
         AlertConfig? alerts = _cfg.Alerts is { Enabled: true } a ? a : null;
+        GamingOsdConfig? osd = _cfg.GamingOsd is { Enabled: true } g ? g : null;
 
-        return ComputeMetricDemands(row, alerts);
+        return ComputeMetricDemands(row, alerts, osd);
     }
 
-    private static bool NeedMetric(HashSet<string>? row, string metric, bool alert)
+    private static bool NeedMetric(HashSet<string>? row, string metric, bool alert, bool osd = false)
     {
-        return (row is not null && row.Contains(metric)) || alert;
+        return (row is not null && row.Contains(metric)) || alert || osd;
     }
 
-    private static MetricDemands ComputeMetricDemands(HashSet<string>? row, Config.AlertConfig? alerts)
+    private static MetricDemands ComputeMetricDemands(HashSet<string>? row, Config.AlertConfig? alerts, GamingOsdConfig? osd)
     {
-        bool needCpuTemp = NeedMetric(row, Metrics.CpuTemp, alerts?.AlertCpuTemp == true);
-        bool needCpuFreq = NeedMetric(row, Metrics.CpuFreq, alerts?.AlertCpuFreq == true);
-        bool needCpuPower = NeedMetric(row, Metrics.CpuPower, alerts?.AlertCpuPower == true);
+        bool needCpuTemp = NeedMetric(row, Metrics.CpuTemp, alerts?.AlertCpuTemp == true, osd?.ShowCpuTemp == true);
+        bool needCpuFreq = NeedMetric(row, Metrics.CpuFreq, alerts?.AlertCpuFreq == true, osd?.ShowCpuClock == true);
+        bool needCpuPower = NeedMetric(row, Metrics.CpuPower, alerts?.AlertCpuPower == true, osd?.ShowCpuPower == true);
 
         bool alertRam = alerts?.AlertRamUsage == true;
-        bool needRam = alertRam || (row is not null && (row.Contains(Metrics.RamPct) || row.Contains(Metrics.RamUsed)));
+        bool needRam = alertRam || (osd is not null && (osd.ShowRamUsed || osd.ShowRamPct || osd.ShowCommitUsed)) || (row is not null && (row.Contains(Metrics.RamPct) || row.Contains(Metrics.RamUsed)));
 
-        bool needGpuTemp = NeedMetric(row, Metrics.GpuTemp, alerts?.AlertGpuTemp == true);
-        bool needGpuVram = NeedMetric(row, Metrics.GpuVram, alerts?.AlertGpuVram == true);
-        bool needGpuFreq = NeedMetric(row, Metrics.GpuFreq, alerts?.AlertGpuFreq == true);
-        bool needGpuPower = NeedMetric(row, Metrics.GpuPower, alerts?.AlertGpuPower == true);
+        bool needGpuTemp = NeedMetric(row, Metrics.GpuTemp, alerts?.AlertGpuTemp == true, osd?.ShowGpuTemp == true);
+        bool needGpuVram = NeedMetric(row, Metrics.GpuVram, alerts?.AlertGpuVram == true, osd?.ShowVram == true || osd?.ShowVramPct == true);
+        bool needGpuFreq = NeedMetric(row, Metrics.GpuFreq, alerts?.AlertGpuFreq == true, osd?.ShowGpuClock == true || osd?.ShowGpuMemClock == true);
+        bool needGpuPower = NeedMetric(row, Metrics.GpuPower, alerts?.AlertGpuPower == true, osd?.ShowGpuPower == true);
 
         bool alertNet = alerts is not null && (alerts.AlertNetDaily || alerts.AlertNetMonthly);
-        bool needNet = alertNet || (row is not null && (row.Contains(Metrics.NetDown) || row.Contains(Metrics.NetUp) || row.Contains(Metrics.NetTotal)));
+        bool needNet = alertNet || (osd is not null && (osd.ShowNetDown || osd.ShowNetUp)) || (row is not null && (row.Contains(Metrics.NetDown) || row.Contains(Metrics.NetUp) || row.Contains(Metrics.NetTotal)));
 
-        bool needDisk = (alerts?.AlertDiskTemp == true) || (row is not null && row.Any(m => m.StartsWith("disk", StringComparison.OrdinalIgnoreCase)));
+        bool needDisk = (alerts?.AlertDiskTemp == true) || (osd is not null && (osd.ShowDiskIo || osd.ShowDiskTemp)) || (row is not null && row.Any(m => m.StartsWith("disk", StringComparison.OrdinalIgnoreCase)));
 
         bool alertBat = alerts?.AlertBatteryLow == true;
-        bool needBattery = alertBat || (row is not null && (row.Contains(Metrics.BatteryPct) || row.Contains(Metrics.BatteryRate)));
+        bool needBattery = alertBat || (osd is not null && (osd.ShowBatteryPct || osd.ShowBatteryPower)) || (row is not null && (row.Contains(Metrics.BatteryPct) || row.Contains(Metrics.BatteryRate)));
 
         return new MetricDemands(
             true,
@@ -1116,6 +1183,138 @@ public sealed class HardwareMonitor : IDisposable
             netTotal = d + u;
         }
 
+        if (HasDedicatedGpu && (DateTime.UtcNow - _lastGpuProcessQuery).TotalSeconds >= 3)
+        {
+            _lastGpuProcessQuery = DateTime.UtcNow;
+            _cachedGpuProcesses = GpuProcessMonitor.GetActiveGpuProcesses(_nvGpu?.IsAvailable ?? false);
+        }
+
+        string cpuLimit = string.Empty;
+        string gpuLimit = string.Empty;
+        if (_cfg.GamingOsd is { Enabled: true, ShowLimitIndicators: true })
+        {
+            cpuLimit = _intelMsr?.ReadPackageLimitReason()
+                ?? _amdMsr?.ReadPackageLimitReason()
+                ?? string.Empty;
+            gpuLimit = NvGpuMonitor.LatestData?.LimitReason ?? string.Empty;
+            if (string.IsNullOrEmpty(gpuLimit) && _amdGpu is { IsAvailable: true })
+            {
+                gpuLimit = _amdGpu.GetLimitReason();
+            }
+            if (string.IsNullOrEmpty(gpuLimit) && _intelGpu is { IsAvailable: true })
+            {
+                gpuLimit = _intelGpu.GetLimitReason();
+            }
+        }
+
+        bool osdActive = _cfg.GamingOsd is { Enabled: true };
+        bool overlayActive = _cfg.Overlay is { Visible: true, Columns.Count: > 0 };
+        bool needGpuFan = (osdActive && (_cfg.GamingOsd.ShowGpuFan || _cfg.GamingOsd.ShowGpuFanPct))
+            || (overlayActive && _cfg.Overlay.Columns.Any(static c => c.Contains(Metrics.GpuFan)));
+        bool needCpuFan = (osdActive && _cfg.GamingOsd.ShowCpuFan)
+            || (overlayActive && _cfg.Overlay.Columns.Any(static c => c.Contains(Metrics.CpuFan)));
+
+        float gpuVramTotalMb = 0f;
+        int gpuFanRpm = 0;
+        int gpuFanPct = 0;
+        int cpuFanRpm = 0;
+        if (osdActive && _cfg.GamingOsd.ShowVramPct)
+        {
+            if (NvGpuMonitor.LatestData is { VramTotalMb: > 0 } nvVram)
+            {
+                gpuVramTotalMb = nvVram.VramTotalMb;
+            }
+            else if (_amdGpu is { IsAvailable: true })
+            {
+                gpuVramTotalMb = _amdGpu.GetVram().totalMb;
+            }
+            else if (_intelGpu is { IsAvailable: true })
+            {
+                gpuVramTotalMb = _intelGpu.GetVram().totalMb;
+            }
+        }
+
+        if (needGpuFan)
+        {
+            if (NvGpuMonitor.LatestData is { FanSpeedPct: > 0 } nvFan)
+            {
+                gpuFanPct = nvFan.FanSpeedPct;
+            }
+            else if (_amdGpu is { IsAvailable: true })
+            {
+                (gpuFanRpm, gpuFanPct) = _amdGpu.GetFanSpeed();
+            }
+            else if (_intelGpu is { IsAvailable: true })
+            {
+                (gpuFanRpm, gpuFanPct) = _intelGpu.GetFanSpeed();
+            }
+        }
+
+        if (needCpuFan || (needGpuFan && gpuFanRpm == 0 && gpuFanPct == 0))
+        {
+            _oemFan ??= new OemFanMonitor();
+            if (_oemFan.IsAvailable)
+            {
+                (int oemCpuRpm, int oemGpuRpm) = _oemFan.GetFanSpeeds();
+                if (needCpuFan)
+                {
+                    cpuFanRpm = oemCpuRpm;
+                }
+                if (needGpuFan && gpuFanRpm == 0 && gpuFanPct == 0)
+                {
+                    gpuFanRpm = oemGpuRpm;
+                }
+            }
+        }
+
+        float cpuTjMaxC = _amdMsr is not null ? 95f : 100f;
+        if (_intelMsr is not null && _intelMsr.ReadTjMaxC() is > 0f and var tj)
+        {
+            cpuTjMaxC = tj;
+        }
+        float gpuThermalLimitC = 95f;
+        if (NvGpuMonitor.LatestData is { ThermalSlowdownC: > 0f } nvLimit)
+        {
+            gpuThermalLimitC = nvLimit.ThermalSlowdownC;
+        }
+        else if (_amdGpu is { IsAvailable: true })
+        {
+            float amdLimit = _amdGpu.GetThermalLimitC();
+            if (amdLimit > 0f)
+            {
+                gpuThermalLimitC = amdLimit;
+            }
+        }
+        else if (_intelGpu is { IsAvailable: true })
+        {
+            float intelLimit = _intelGpu.GetThermalLimitC();
+            if (intelLimit > 0f)
+            {
+                gpuThermalLimitC = intelLimit;
+            }
+        }
+        float gpuMemClockMHz = 0f;
+        if (osdActive && _cfg.GamingOsd.ShowGpuMemClock)
+        {
+            if (NvGpuMonitor.LatestData is { MemoryClockMHz: > 0f } nvMem)
+            {
+                gpuMemClockMHz = nvMem.MemoryClockMHz;
+            }
+            else if (_amdGpu is { IsAvailable: true })
+            {
+                gpuMemClockMHz = _amdGpu.GetMemoryClockMHz();
+            }
+            else if (_intelGpu is { IsAvailable: true })
+            {
+                gpuMemClockMHz = _intelGpu.GetMemoryClockMHz();
+            }
+        }
+        float commitPct = 0f, commitUsedGb = 0f, commitLimitGb = 0f;
+        if (osdActive && _cfg.GamingOsd.ShowCommitUsed)
+        {
+            ReadCommitCharge(out commitPct, out commitUsedGb, out commitLimitGb);
+        }
+
         return new TelemetrySnapshot
         {
             PrimaryDiskType = _primaryDiskType,
@@ -1125,13 +1324,25 @@ public sealed class HardwareMonitor : IDisposable
             CpuTempPackageC = cpuTemp,
             CpuFreqGhz = cpuFreq,
             CpuPackagePowerW = cpuPower,
+            CpuLimitReason = cpuLimit,
             RamUsagePct = ramPct,
             RamUsedGb = ramUsedGb,
+            CommitUsagePct = commitPct,
+            CommitUsedGb = commitUsedGb,
+            CommitLimitGb = commitLimitGb,
             GpuUsagePct = gpuPct,
             GpuTempC = gpuTemp,
             GpuVramUsedMb = gpuVramUsed,
+            GpuVramTotalMb = gpuVramTotalMb,
             GpuFreqMHz = gpuClock,
+            GpuMemClockMHz = gpuMemClockMHz,
             GpuPowerW = gpuPower,
+            GpuLimitReason = gpuLimit,
+            GpuFanRpm = gpuFanRpm,
+            GpuFanPct = gpuFanPct,
+            CpuFanRpm = cpuFanRpm,
+            CpuTjMaxC = cpuTjMaxC,
+            GpuThermalLimitC = gpuThermalLimitC,
             NetDownBps = netDown,
             NetUpBps = netUp,
             NetInterfaceName = nicName,
@@ -1142,6 +1353,7 @@ public sealed class HardwareMonitor : IDisposable
             BatteryIsCharging = mc.EnableBattery && batteryCharging,
             IsOnACPower = !mc.EnableBattery || batteryOnAC,
             BatteryChargeRateW = mc.EnableBattery ? batteryRate : 0,
+            GpuProcesses = _cachedGpuProcesses,
         };
     }
 
@@ -1220,8 +1432,9 @@ public sealed class HardwareMonitor : IDisposable
                 diskRead += r;
                 diskWrite += w;
 
-                int? tempC = ResolveDiskTemperature(i, shouldQueryTemps);
                 string busType = i < _diskBusTypes.Count ? _diskBusTypes[i] : _primaryDiskType;
+                int physicalDiskIdx = ResolvePhysicalDiskIndex(i, read);
+                int? tempC = ResolveDiskTemperature(physicalDiskIdx, busType, shouldQueryTemps);
                 disks.Add(new DiskSnapshot
                 {
                     Id = $"disk{i}",
@@ -1242,7 +1455,21 @@ public sealed class HardwareMonitor : IDisposable
         return (diskRead, diskWrite, disks);
     }
 
-    private int? ResolveDiskTemperature(int diskIndex, bool shouldQueryTemps)
+    private int ResolvePhysicalDiskIndex(int loopIndex, PerformanceCounter? read)
+    {
+        return loopIndex < _diskIndices.Count
+            ? _diskIndices[loopIndex]
+            : ParseDiskIndexOrDefault(read, loopIndex);
+    }
+
+    private static int ParseDiskIndexOrDefault(PerformanceCounter? read, int fallback)
+    {
+        return read is not null && int.TryParse(ExtractDiskIndex(read.InstanceName), out int parsedIdx)
+            ? parsedIdx
+            : fallback;
+    }
+
+    private int? ResolveDiskTemperature(int diskIndex, string busType, bool shouldQueryTemps)
     {
         if (!shouldQueryTemps && _cachedDiskTemps.TryGetValue(diskIndex, out int? cached))
         {
@@ -1251,7 +1478,7 @@ public sealed class HardwareMonitor : IDisposable
 
         try
         {
-            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(diskIndex, "Healthy");
+            DiskQuery.SmartTelemetry smart = DiskQuery.QuerySmartTelemetry(diskIndex, "Healthy", busType);
             int? tempC = smart.TemperatureC;
             _cachedDiskTemps[diskIndex] = tempC;
             return tempC;
@@ -1423,10 +1650,14 @@ public sealed class HardwareMonitor : IDisposable
     private const uint MSR_RAPL_POWER_UNIT = 0x606;
     private const uint MSR_PKG_ENERGY_STATUS = 0x611;
     private const uint MSR_PP1_ENERGY_STATUS = 0x641;
+    private const uint MSR_AMD_RAPL_POWER_UNIT = 0xC0010299;
+    private const uint MSR_AMD_PKG_ENERGY_STATUS = 0xC001029B;
     private static readonly ulong[] MsrAperfInput = [MSR_IA32_APERF];
     private static readonly ulong[] MsrMperfInput = [MSR_IA32_MPERF];
     private static readonly ulong[] MsrRaplPowerUnitInput = [MSR_RAPL_POWER_UNIT];
+    private static readonly ulong[] MsrAmdRaplPowerUnitInput = [MSR_AMD_RAPL_POWER_UNIT];
     private static readonly ulong[] MsrPkgEnergyStatusInput = [MSR_PKG_ENERGY_STATUS];
+    private static readonly ulong[] MsrAmdPkgEnergyStatusInput = [MSR_AMD_PKG_ENERGY_STATUS];
     private static readonly ulong[] MsrPp1EnergyStatusInput = [MSR_PP1_ENERGY_STATUS];
     private static readonly ulong[] MsrPkgPowerSkuInput = [MSR_PKG_POWER_SKU];
 
@@ -1783,6 +2014,14 @@ public sealed class HardwareMonitor : IDisposable
                     return w;
                 }
             }
+            if (_intelGpu is not null && _intelGpu.IsAvailable)
+            {
+                float w = _intelGpu.GetPowerDrawW();
+                if (w > 0)
+                {
+                    return w;
+                }
+            }
             if (!HasDedicatedGpu && _gpuVendor == IntelVendor)
             {
                 return ReadIntelGpuPowerRapl();
@@ -1862,7 +2101,8 @@ public sealed class HardwareMonitor : IDisposable
 
         try
         {
-            ulong[] result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrRaplPowerUnitInput, 1);
+            ulong[] input = _cpuVendor == AmdVendor ? MsrAmdRaplPowerUnitInput : MsrRaplPowerUnitInput;
+            ulong[] result = _pawnIoDevice.Execute(IoctlReadMsrCommand, input, 1);
             if (result.Length >= 1)
             {
                 int pUnits = (int)(result[0] & 0xF);
@@ -1885,6 +2125,16 @@ public sealed class HardwareMonitor : IDisposable
 
     private uint? ReadCpuTdp()
     {
+        if (_cpuVendor == AmdVendor)
+        {
+            (int? baseWatts, int? boostWatts) = _amdMsr?.ReadPowerLimits() ?? (null, null);
+            if (boostWatts.HasValue && boostWatts.Value > 0 && CachedPl2Watts is null)
+            {
+                CachedPl2Watts = boostWatts.Value;
+            }
+            return baseWatts is > 0 ? (uint)baseWatts.Value : null;
+        }
+
         if (_pawnIoDevice is null)
         {
             return null;
@@ -1892,7 +2142,8 @@ public sealed class HardwareMonitor : IDisposable
 
         try
         {
-            ulong[] result = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrRaplPowerUnitInput, 1);
+            ulong[] input = _cpuVendor == AmdVendor ? MsrAmdRaplPowerUnitInput : MsrRaplPowerUnitInput;
+            ulong[] result = _pawnIoDevice.Execute(IoctlReadMsrCommand, input, 1);
             if (result.Length >= 1)
             {
                 int pUnits = (int)(result[0] & 0xF);
@@ -1925,6 +2176,114 @@ public sealed class HardwareMonitor : IDisposable
     /// <summary>Cached CPU TDP in watts, read once from the RAPL MSR (may be null).</summary>
     public static int? CachedTdpWatts { get; private set; }
 
+    /// <summary>Cached CPU Max Turbo Power (PL2) in watts, read once from MSR_PKG_POWER_LIMIT (may be null).</summary>
+    public static int? CachedPl2Watts { get; private set; }
+
+    private void CacheCpuTdp()
+    {
+        if (_tdpWatts is not null && CachedPl2Watts is not null)
+        {
+            return;
+        }
+
+        (int? cachedCpuTdp, int? cachedCpuPl2, _, _) = HardwareInventory.LoadCachedPowerLimits(AppSettings.HardwareStatePath);
+        if (cachedCpuTdp > 0)
+        {
+            _tdpWatts = (uint)cachedCpuTdp.Value;
+            CachedTdpWatts = cachedCpuTdp;
+        }
+        if (cachedCpuPl2 > 0)
+        {
+            CachedPl2Watts = cachedCpuPl2;
+        }
+
+        if (_tdpWatts is not null && CachedPl2Watts is not null)
+        {
+            return;
+        }
+
+        if (_tdpWatts is null)
+        {
+            uint? tdp = ReadCpuTdp();
+            if (tdp.HasValue && tdp.Value > 0)
+            {
+                _tdpWatts = tdp.Value;
+                CachedTdpWatts = (int?)_tdpWatts;
+            }
+        }
+
+        if (CachedPl2Watts is null)
+        {
+            uint? pl2 = ReadCpuPl2();
+            if (pl2.HasValue && pl2.Value > 0)
+            {
+                CachedPl2Watts = (int)pl2.Value;
+            }
+        }
+
+        float? gpuTdpW = NvGpuMonitor.LatestData?.TdpW;
+        float? gpuMaxTdpW = NvGpuMonitor.LatestData?.MaxTdpW;
+        if ((gpuTdpW is null or <= 0f) && _amdGpu is { IsAvailable: true })
+        {
+            (float defW, float maxW) = _amdGpu.GetPowerLimitsW();
+            if (defW > 0f)
+            {
+                gpuTdpW = defW;
+                gpuMaxTdpW = maxW > 0f ? maxW : defW;
+            }
+        }
+        else if ((gpuTdpW is null or <= 0f) && _intelGpu is { IsAvailable: true })
+        {
+            (float sustW, float burstW) = _intelGpu.GetPowerLimitsW();
+            if (sustW > 0f)
+            {
+                gpuTdpW = sustW;
+                gpuMaxTdpW = burstW > 0f ? burstW : sustW;
+            }
+        }
+
+        HardwareInventory.SaveCachedPowerLimitsIfMissing(
+            AppSettings.HardwareStatePath,
+            CachedTdpWatts,
+            CachedPl2Watts,
+            gpuTdpW,
+            gpuMaxTdpW);
+    }
+
+    private uint? ReadCpuPl2()
+    {
+        if (_cpuVendor == AmdVendor)
+        {
+            (_, int? boostWatts) = _amdMsr?.ReadPowerLimits() ?? (null, null);
+            return boostWatts is > 0 ? (uint)boostWatts.Value : null;
+        }
+
+        if (_pawnIoDevice is null || _powerUnitDivisor <= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            ulong[] result = _pawnIoDevice.Execute(IoctlReadMsrCommand, [0x610], 1);
+            if (result.Length >= 1)
+            {
+                // Bits [46:32] of MSR_PKG_POWER_LIMIT (0x610) hold PL2 (Max Turbo Power).
+                double pl2Raw = (result[0] >> 32) & 0x7FFF;
+                if (pl2Raw > 0)
+                {
+                    return (uint)Math.Round(pl2Raw * _powerUnitDivisor);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to read CPU PL2 power limit from MSR 0x610");
+        }
+
+        return null;
+    }
+
     private float ReadCpuPowerRapl()
     {
         if (_pawnIoDevice is null)
@@ -1942,19 +2301,12 @@ public sealed class HardwareMonitor : IDisposable
             return 0f;
         }
 
-        if (_tdpWatts is null)
-        {
-            uint? tdp = ReadCpuTdp();
-            if (tdp.HasValue)
-            {
-                _tdpWatts = tdp.Value;
-                CachedTdpWatts = (int?)_tdpWatts;
-            }
-        }
+        CacheCpuTdp();
 
         try
         {
-            ulong[] pkgResult = _pawnIoDevice.Execute(IoctlReadMsrCommand, MsrPkgEnergyStatusInput, 1);
+            ulong[] energyInput = _cpuVendor == AmdVendor ? MsrAmdPkgEnergyStatusInput : MsrPkgEnergyStatusInput;
+            ulong[] pkgResult = _pawnIoDevice.Execute(IoctlReadMsrCommand, energyInput, 1);
             if (pkgResult.Length < 1)
             {
                 return 0f;
@@ -2297,6 +2649,7 @@ public sealed class HardwareMonitor : IDisposable
         }
     }
 
+    /// <summary>Returns whether the specified network interface is a virtual or loopback adapter.</summary>
     public static bool IsVirtualAdapter(NetworkInterface n)
     {
         string desc = n.Description ?? string.Empty;
@@ -2548,6 +2901,30 @@ public sealed class HardwareMonitor : IDisposable
             LogMetricErrorOnce("ram", "read_memory_failed", $"Failed to query system memory metrics: {ex.Message}");
             usagePct = 0f; usedGb = 0f; totalGb = 0f;
         }
+    }
+
+    private void ReadCommitCharge(out float usagePct, out float usedGb, out float limitGb)
+    {
+        try
+        {
+            NativeMethods.MemoryStatusEx ms = new() { dwLength = (uint)Marshal.SizeOf<NativeMethods.MemoryStatusEx>() };
+            if (NativeMethods.GlobalMemoryStatusEx(ref ms) && ms.ullTotalPageFile > 0)
+            {
+                ulong used = ms.ullTotalPageFile > ms.ullAvailPageFile ? ms.ullTotalPageFile - ms.ullAvailPageFile : 0;
+                usagePct = (float)used / ms.ullTotalPageFile * 100f;
+                usedGb = (float)used / (1024f * 1024f * 1024f);
+                limitGb = (float)ms.ullTotalPageFile / (1024f * 1024f * 1024f);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            LogMetricErrorOnce("commit", "read_commit_failed", $"Failed to query Windows commit charge: {ex.Message}");
+        }
+
+        usagePct = 0f;
+        usedGb = 0f;
+        limitGb = 0f;
     }
 
     // Public control
@@ -2829,6 +3206,7 @@ public sealed class HardwareMonitor : IDisposable
         _amdGpu?.Dispose();
         _intelGpu?.Dispose();
         _wddmGpu?.Dispose();
+        _oemFan?.Dispose();
     }
 
     // Helpers

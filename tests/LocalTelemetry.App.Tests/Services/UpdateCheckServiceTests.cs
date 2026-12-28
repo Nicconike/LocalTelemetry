@@ -293,4 +293,18 @@ public class UpdateCheckServiceTests
         bool currentIsPrerelease = UpdateCheckService.IsPrereleaseVersion();
         Assert.Equal(UpdateCheckService.GetCurrentVersionString().Contains('-'), currentIsPrerelease);
     }
+
+    [Fact]
+    public void IsVersionNewer_And_IsPrereleaseVersion_CoverSemVerEdgeCases()
+    {
+        Assert.False(UpdateCheckService.IsVersionNewer("1.0.0", ""));
+        Assert.True(UpdateCheckService.IsVersionNewer("1.0.0", "a.b"));
+        Assert.True(UpdateCheckService.IsVersionNewer("1.0.0", "1.0.x"));
+        Assert.True(UpdateCheckService.IsVersionNewer("1.0.0", "1.0.1"));
+        Assert.False(UpdateCheckService.IsVersionNewer("1.0.2", "1.0.1"));
+        Assert.True(UpdateCheckService.IsVersionNewer("1.0.0+build1", "1.0.1+build2"));
+
+        Assert.True(UpdateCheckService.IsPrereleaseVersion("custom-beta"));
+        Assert.False(UpdateCheckService.IsPrereleaseVersion("custom"));
+    }
 }

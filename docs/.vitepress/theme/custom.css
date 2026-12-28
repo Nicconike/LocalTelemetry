@@ -167,8 +167,8 @@
 .mermaid-modal-content .cluster rect {
     rx: 8px;
     ry: 8px;
-    stroke: rgba(255, 255, 255, 0.12);
-    fill: rgba(255, 255, 255, 0.02);
+    stroke: rgba(255, 255, 255, 0.12) !important;
+    fill: rgba(255, 255, 255, 0.02) !important;
 }
 
 .vp-doc .mermaid .cluster .cluster-label text,
@@ -188,8 +188,8 @@
 /* Universal SVG ForeignObject overflow visibility to prevent any text clipping */
 .vp-doc .mermaid foreignObject,
 .mermaid-modal-content foreignObject,
-.vp-doc .mermaid foreignObject > div,
-.mermaid-modal-content foreignObject > div,
+.vp-doc .mermaid foreignObject>div,
+.mermaid-modal-content foreignObject>div,
 .vp-doc .mermaid .cluster-label,
 .vp-doc .mermaid .cluster-label foreignObject,
 .mermaid-modal-content .cluster-label foreignObject {
@@ -278,6 +278,52 @@
     padding: 1px 6px;
 }
 
+/* Light Mode Mermaid Diagram Adaptation */
+html:not(.dark) .mermaid {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.12);
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.06);
+    scrollbar-color: rgba(2, 132, 199, 0.35) rgba(15, 23, 42, 0.05);
+}
+
+html:not(.dark) .vp-doc .mermaid .cluster rect,
+html:not(.dark) .mermaid-modal-content .cluster rect {
+    stroke: rgba(15, 23, 42, 0.16) !important;
+    fill: rgba(15, 23, 42, 0.03) !important;
+}
+
+html:not(.dark) .vp-doc .mermaid .cluster .cluster-label text,
+html:not(.dark) .vp-doc .mermaid .cluster text.cluster-label,
+html:not(.dark) .vp-doc .mermaid .cluster-label span,
+html:not(.dark) .mermaid-modal-content .cluster-label text,
+html:not(.dark) .mermaid-modal-content .cluster text.cluster-label,
+html:not(.dark) .mermaid-modal-content .cluster-label span {
+    fill: #1e293b !important;
+    color: #1e293b !important;
+}
+
+html:not(.dark) .vp-doc .mermaid g.edgeLabel span,
+html:not(.dark) .vp-doc .mermaid g.edgeLabel p,
+html:not(.dark) .mermaid-modal-content g.edgeLabel span,
+html:not(.dark) .mermaid-modal-content g.edgeLabel p {
+    background: #f8fafc !important;
+    background-color: #f8fafc !important;
+    color: #334155 !important;
+}
+
+html:not(.dark) .vp-doc .mermaid g.edgeLabel .labelBkg,
+html:not(.dark) .mermaid-modal-content g.edgeLabel .labelBkg {
+    background: #f8fafc;
+    background-color: #f8fafc;
+    fill: #f8fafc;
+}
+
+html:not(.dark) .vp-doc .mermaid g rect[fill="#0f2942"],
+html:not(.dark) .vp-doc .mermaid g rect[fill="#1e1b4b"],
+html:not(.dark) .vp-doc .mermaid g rect[fill="#11322b"] {
+    fill: #e2e8f0 !important;
+}
+
 /* Custom scrollbars for wide diagrams */
 .mermaid::-webkit-scrollbar {
     height: 6px;
@@ -338,6 +384,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
     :root .VPHomeHero .actions .VPButton.brand,
     :root .VPHomeHero .actions .VPButton.alt,
     :root .VPFeatures .VPFeature {
@@ -581,6 +628,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
     .home-cta-box .home-cta-actions .VPButton,
     .home-cta-box .home-cta-actions .VPButton svg {
         transition: none;
@@ -695,6 +743,147 @@
         width: auto;
         margin: 0 auto;
     }
+}
+
+/* Dynamic Full-Width Tables: size columns proportionally to content length */
+.vp-doc table {
+    display: table;
+    width: 100%;
+    table-layout: auto;
+}
+
+.vp-doc table th.col-compact,
+.vp-doc table td.col-compact {
+    width: 1%;
+    white-space: nowrap;
+}
+
+.vp-doc table th.col-flex,
+.vp-doc table td.col-flex {
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
+@media (max-width: 768px) {
+    .vp-doc table {
+        display: block;
+        overflow-x: auto;
+    }
+}
+
+/* Code Signing Goal Card on Support Page */
+.signing-goal-card {
+    margin: 20px 0 24px;
+    padding: 20px 22px;
+    border-radius: 12px;
+    border: 1px solid var(--vp-c-divider);
+    background: linear-gradient(145deg, rgba(56, 189, 248, 0.06) 0%, rgba(168, 85, 247, 0.04) 100%), var(--vp-c-bg-soft);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.14);
+}
+
+.signing-goal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.signing-goal-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.signing-goal-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--vp-c-text-1);
+}
+
+.signing-goal-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+}
+
+.signing-goal-pct {
+    font-size: 20px;
+    font-weight: 700;
+    color: #0DBCBF;
+    font-variant-numeric: tabular-nums;
+}
+
+.signing-goal-track {
+    width: 100%;
+    height: 12px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.18);
+    overflow: hidden;
+    border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.signing-goal-fill {
+    height: 100%;
+    min-width: 6px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #0DBCBF 0%, #38bdf8 55%, #a855f7 100%);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.45);
+    transition: width 0.4s ease;
+}
+
+.signing-goal-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+}
+
+.signing-goal-milestones {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.signing-goal-chip {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--vp-c-text-2);
+    background: var(--vp-c-bg);
+    border: 1px solid var(--vp-c-divider);
+}
+
+.signing-goal-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #ffffff !important;
+    text-decoration: none !important;
+    background: linear-gradient(135deg, #0284c7 0%, #0DBCBF 100%);
+    box-shadow: 0 2px 10px rgba(13, 188, 191, 0.25);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.signing-goal-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 14px rgba(13, 188, 191, 0.4);
 }
 
 :root .VPFooter {

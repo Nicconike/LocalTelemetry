@@ -3,7 +3,7 @@ using System.IO.Pipes;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using NSubstitute;
 using Xunit;
 
@@ -137,9 +137,11 @@ public class ProgramTests
     public void Program_ShowToast_UsesToastFactory()
     {
         Func<string, string, ToastForm> original = Program.ToastFactory;
+        bool priorSkip = ToastForm.SkipShowForTesting;
         ToastForm? created = null;
         try
         {
+            ToastForm.SkipShowForTesting = true;
             Program.ToastFactory = (title, body) =>
             {
                 created = new ToastForm(title, body);
@@ -152,6 +154,7 @@ public class ProgramTests
         }
         finally
         {
+            ToastForm.SkipShowForTesting = priorSkip;
             Program.ToastFactory = original;
             created?.Dispose();
         }

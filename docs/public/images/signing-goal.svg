@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="136" viewBox="0 0 760 136" role="img" aria-label="Code Signing Goal Progress: 0%">
+    <defs>
+        <linearGradient id="cardGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.09" />
+            <stop offset="100%" stop-color="#a855f7" stop-opacity="0.06" />
+        </linearGradient>
+        <linearGradient id="barFill" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#0DBCBF" />
+            <stop offset="55%" stop-color="#38bdf8" />
+            <stop offset="100%" stop-color="#a855f7" />
+        </linearGradient>
+        <style>
+            .card-bg { fill: #161b22; stroke: #30363d; }
+            .title { fill: #f0f6fc; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 16px; font-weight: 700; }
+            .badge-bg { fill: #132a3e; stroke: #1f5373; }
+            .badge-text { fill: #38bdf8; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 600; }
+            .pct { fill: #0DBCBF; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 20px; font-weight: 700; }
+            .track { fill: #21262d; stroke: #30363d; }
+            .chip-bg { fill: #0d1117; stroke: #30363d; }
+            .chip-text { fill: #9ca3af; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 500; }
+            @media (prefers-color-scheme: light) {
+                .card-bg { fill: #f8fafc; stroke: #d0d7de; }
+                .title { fill: #1e293b; }
+                .badge-bg { fill: #e0f2fe; stroke: #7dd3fc; }
+                .badge-text { fill: #0284c7; }
+                .pct { fill: #0891b2; }
+                .track { fill: #e2e8f0; stroke: #cbd5e1; }
+                .chip-bg { fill: #ffffff; stroke: #d0d7de; }
+                .chip-text { fill: #475569; }
+            }
+        </style>
+    </defs>
+
+    <!-- Card Container -->
+    <rect class="card-bg" fill="#161b22" stroke="#30363d" x="1" y="1" width="758" height="134" rx="12" stroke-width="1" />
+    <rect fill="url(#cardGlow)" x="1" y="1" width="758" height="134" rx="12" />
+
+    <!-- Header Row -->
+    <text class="title" fill="#f0f6fc" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" x="24" y="38">Code Signing Goal Progress</text>
+    <rect class="badge-bg" fill="#132a3e" stroke="#1f5373" x="248" y="21" width="194" height="22" rx="11" stroke-width="1" />
+    <text class="badge-text" fill="#38bdf8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" x="345" y="36" text-anchor="middle">100% Dedicated to Code Signing</text>
+    <text class="pct" fill="#0DBCBF" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" x="736" y="40" text-anchor="end">0%</text>
+
+    <!-- Progress Track & Fill -->
+    <rect class="track" fill="#21262d" stroke="#30363d" x="24" y="56" width="712" height="12" rx="6" stroke-width="1" />
+    <rect fill="url(#barFill)" x="24" y="56" width="8" height="12" rx="6" />
+
+    <!-- Milestone Chips -->
+    <rect class="chip-bg" fill="#0d1117" stroke="#30363d" x="24" y="88" width="152" height="26" rx="6" stroke-width="1" />
+    <text class="chip-text" fill="#9ca3af" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" x="100" y="105" text-anchor="middle">1. Certificate Issuance</text>
+
+    <rect class="chip-bg" fill="#0d1117" stroke="#30363d" x="186" y="88" width="188" height="26" rx="6" stroke-width="1" />
+    <text class="chip-text" fill="#9ca3af" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" x="280" y="105" text-anchor="middle">2. Signed Releases &amp; OsdHook</text>
+
+    <rect class="chip-bg" fill="#0d1117" stroke="#30363d" x="384" y="88" width="132" height="26" rx="6" stroke-width="1" />
+    <text class="chip-text" fill="#9ca3af" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" x="450" y="105" text-anchor="middle">3. Annual Renewals</text>
+</svg>

@@ -365,6 +365,7 @@ public static class WindowsNetworkUsageProvider
             {
                 historyFile.Save();
                 TrafficHistoryStore.NotifyHistoryUpdated();
+                Diagnostics.Log.Debug("Refreshed today's network usage baseline from Windows");
             }
         }
         catch (Exception ex)
@@ -444,9 +445,14 @@ public static class WindowsNetworkUsageProvider
             HashSet<string> uniqueDays = [];
             (long totalDown, long totalUp) = MergeRecords(historyFile, allRecords, uniqueDays);
 
-            if (endDate >= DateTime.Today && await ImportTodayBaselineAsync(historyFile, DateTime.Today, ct))
+            (bool todayUpdated, long todayDownAdded, long todayUpAdded) = endDate >= DateTime.Today
+                ? await ImportTodayBaselineWithTotalsAsync(historyFile, DateTime.Today, ct)
+                : (false, 0L, 0L);
+            if (todayUpdated)
             {
                 uniqueDays.Add(DateTime.Today.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture));
+                totalDown += todayDownAdded;
+                totalUp += todayUpAdded;
             }
 
             int addedCount = uniqueDays.Count;
@@ -454,6 +460,11 @@ public static class WindowsNetworkUsageProvider
             {
                 historyFile.Save();
                 TrafficHistoryStore.NotifyHistoryUpdated();
+                Diagnostics.Log.Info($"Imported {addedCount} day(s) of Windows network usage ({startDate:dd-MM-yyyy} to {endDate:dd-MM-yyyy})");
+            }
+            else
+            {
+                Diagnostics.Log.Info($"Windows network usage import checked ({startDate:dd-MM-yyyy} to {endDate:dd-MM-yyyy}): no new data");
             }
 
             string? infoMsg = null;
@@ -554,7 +565,16 @@ public static class WindowsNetworkUsageProvider
 
     private static async Task<bool> ImportTodayBaselineAsync(TrafficHistoryFile historyFile, DateTime todayDate, CancellationToken ct)
     {
+        (bool updated, _, _) = await ImportTodayBaselineWithTotalsAsync(historyFile, todayDate, ct);
+        return updated;
+    }
+
+    private static async Task<(bool Updated, long DownAdded, long UpAdded)> ImportTodayBaselineWithTotalsAsync(
+        TrafficHistoryFile historyFile, DateTime todayDate, CancellationToken ct)
+    {
         bool todayUpdated = false;
+        long downAdded = 0;
+        long upAdded = 0;
         try
         {
             DateTime now = DateTime.Now;
@@ -571,6 +591,8 @@ public static class WindowsNetworkUsageProvider
                 {
                     historyFile.SetDay(todayDate.Year, todayDate.Month, todayDate.Day, tr.DownBytes, tr.UpBytes, tr.InterfaceType, "WindowsImport");
                     todayUpdated = true;
+                    downAdded += tr.DownBytes;
+                    upAdded += tr.UpBytes;
                     Diagnostics.Log.Debug($"Today's network usage baseline with download {Metrics.Format("net_down", new() { NetDownBps = tr.DownBytes }, false, false).Replace("/s", "")}, upload {Metrics.Format("net_up", new() { NetUpBps = tr.UpBytes }, false, false).Replace("/s", "")}");
                 }
                 else
@@ -583,6 +605,8 @@ public static class WindowsNetworkUsageProvider
                         long finalUp = Math.Max(curToday.Value.UpBytes, tr.UpBytes);
                         historyFile.SetDay(todayDate.Year, todayDate.Month, todayDate.Day, finalDown, finalUp, tr.InterfaceType, "WindowsImport");
                         todayUpdated = true;
+                        downAdded += Math.Max(0, finalDown - curToday.Value.DownBytes);
+                        upAdded += Math.Max(0, finalUp - curToday.Value.UpBytes);
                         Diagnostics.Log.Debug($"Updated today's network usage baseline with download {Metrics.Format("net_down", new() { NetDownBps = finalDown }, false, false).Replace("/s", "")}, upload {Metrics.Format("net_up", new() { NetUpBps = finalUp }, false, false).Replace("/s", "")}");
                     }
                 }
@@ -592,7 +616,7 @@ public static class WindowsNetworkUsageProvider
         {
             Diagnostics.Log.Debug(ex, "Today baseline query skipped");
         }
-        return todayUpdated;
+        return (todayUpdated, downAdded, upAdded);
     }
 }
 

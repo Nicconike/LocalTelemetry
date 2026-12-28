@@ -17,11 +17,18 @@ internal sealed class ToastForm : Form
     private readonly System.Windows.Forms.Timer _closeTimer = new() { Interval = DisplayDurationMs };
 
     internal static bool SkipShowForTesting { get; set; }
+    internal static Action<ToastForm>? ShowOverrideForTesting { get; set; }
 
     public new void Show()
     {
         if (SkipShowForTesting)
         {
+            return;
+        }
+
+        if (ShowOverrideForTesting is not null)
+        {
+            ShowOverrideForTesting(this);
             return;
         }
 

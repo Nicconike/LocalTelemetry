@@ -42,6 +42,7 @@
             $settings.alerts.alertGpuTemp ||
             $settings.alerts.alertGpuFreq ||
             $settings.alerts.alertGpuPower ||
+            $settings.alerts.alertGpuAwakeOnBattery ||
             $settings.alerts.alertDiskTemp ||
             $settings.alerts.alertNetDaily ||
             $settings.alerts.alertNetMonthly ||
@@ -75,6 +76,7 @@
                     $settings.alerts.alertGpuTemp ||
                     $settings.alerts.alertGpuFreq ||
                     $settings.alerts.alertGpuPower ||
+                    $settings.alerts.alertGpuAwakeOnBattery ||
                     $settings.alerts.alertDiskTemp ||
                     $settings.alerts.alertNetDaily ||
                     $settings.alerts.alertNetMonthly ||
@@ -232,6 +234,18 @@
                         max={400}
                         step={5}
                         unit="W"
+                    />
+                </div>
+                <div class="alert-row">
+                    <Toggle
+                        label="dGPU Awake on Battery (notify when apps keep dGPU active)"
+                        bind:checked={
+                            () =>
+                                Boolean(
+                                    $settings.alerts.alertGpuAwakeOnBattery,
+                                ),
+                            (v) => ($settings.alerts.alertGpuAwakeOnBattery = v)
+                        }
                     />
                 </div>
 

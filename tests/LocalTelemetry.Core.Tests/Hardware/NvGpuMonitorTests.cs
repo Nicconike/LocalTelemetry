@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware;
 using NSubstitute;
 using Xunit;
@@ -433,5 +433,35 @@ public class NvGpuMonitorTests
         // EnsureReady within 5s cooldown returns false without attempting Init
         monitor.Query().Should().BeNull();
         mock.Received(1).Init(); // Only the constructor call
+    }
+
+    [Fact]
+    public void NvGpuMonitor_Query_PopulatesFanSpeedPct()
+    {
+        INvGpuNative mock = Substitute.For<INvGpuNative>();
+        mock.Init().Returns(0);
+        mock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
+        mock.GetTemperature((IntPtr)0x1000, 0, out Arg.Any<uint>()).Returns(x => { x[2] = 65u; return 0; });
+        mock.GetFanSpeed((IntPtr)0x1000, out Arg.Any<uint>()).Returns(x => { x[1] = 48u; return 0; });
+
+        using NvGpuMonitor monitor = new(mock);
+        NvGpuMonitor.NvGpuData? data = monitor.Query();
+        data.Should().NotBeNull();
+        data.Value.FanSpeedPct.Should().Be(48);
+    }
+
+    [Fact]
+    public void NvGpuMonitor_Query_PopulatesThermalSlowdownThreshold()
+    {
+        INvGpuNative mock = Substitute.For<INvGpuNative>();
+        mock.Init().Returns(0);
+        mock.GetDeviceHandleByIndex(0, out Arg.Any<IntPtr>()).Returns(x => { x[1] = (IntPtr)0x1000; return 0; });
+        mock.GetTemperature((IntPtr)0x1000, 0, out Arg.Any<uint>()).Returns(x => { x[2] = 72u; return 0; });
+        mock.GetTemperatureThreshold((IntPtr)0x1000, 1, out Arg.Any<uint>()).Returns(x => { x[2] = 87u; return 0; });
+
+        using NvGpuMonitor monitor = new(mock);
+        NvGpuMonitor.NvGpuData? data = monitor.Query();
+        data.Should().NotBeNull();
+        data.Value.ThermalSlowdownC.Should().Be(87f);
     }
 }

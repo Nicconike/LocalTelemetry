@@ -900,6 +900,11 @@
     }
     .copyright {
         font-size: var(--text-xs);
-        color: var(--color-text-faint);
+        font-weight: 500;
+        color: var(--color-text);
+        padding: 4px 12px;
+        border-radius: var(--radius-sm);
+        background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+        border: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
     }
 </style>

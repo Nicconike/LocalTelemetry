@@ -14,8 +14,10 @@ public sealed class NetUsageLogger : IDisposable
     private DateTime _lastSnapTime;
     private DateTime _lastFlushTime = DateTime.UtcNow;
 
+    /// <summary>Gets the underlying daily traffic history file store.</summary>
     public TrafficHistoryFile HistoryFile { get; }
 
+    /// <summary>Initializes a new instance of the <see cref="NetUsageLogger"/> class.</summary>
     public NetUsageLogger(AppSettings cfg, TrafficHistoryFile? existingFile = null)
     {
         _cfg = cfg;
@@ -33,6 +35,7 @@ public sealed class NetUsageLogger : IDisposable
         TrafficHistoryStore.HistoryUpdated += SyncWithHistory;
     }
 
+    /// <summary>Synchronizes in-memory daily counters with persisted history records.</summary>
     public void SyncWithHistory()
     {
         lock (_lock)
@@ -57,6 +60,7 @@ public sealed class NetUsageLogger : IDisposable
         }
     }
 
+    /// <summary>Accumulates network bandwidth deltas from a telemetry snapshot.</summary>
     public void Record(TelemetrySnapshot snap)
     {
         if (!_cfg.NetUsage.Enabled)
@@ -158,6 +162,7 @@ public sealed class NetUsageLogger : IDisposable
         }
     }
 
+    /// <summary>Flushes accumulated daily network totals to disk.</summary>
     public void FlushFinal()
     {
         lock (_lock)
@@ -176,6 +181,7 @@ public sealed class NetUsageLogger : IDisposable
         }
     }
 
+    /// <summary>Returns today's total network usage in gigabytes.</summary>
     public double GetTodayTotalGb()
     {
         lock (_lock)
@@ -185,6 +191,7 @@ public sealed class NetUsageLogger : IDisposable
         }
     }
 
+    /// <summary>Returns the current month's total network usage in gigabytes.</summary>
     public double GetMonthTotalGb()
     {
         lock (_lock)
@@ -196,6 +203,7 @@ public sealed class NetUsageLogger : IDisposable
         }
     }
 
+    /// <inheritdoc />
     public void Dispose()
     {
         TrafficHistoryStore.HistoryUpdated -= SyncWithHistory;

@@ -75,6 +75,16 @@ export function requestTrafficMonths(): void { post('getTrafficMonths'); }
 
 export function requestSystemInfo(): void { post('getSystemInfo'); }
 
+export function requestDiscoveredGames(customGameFolders?: string[]): void {
+    post('getDiscoveredGames', customGameFolders ? { customGameFolders } : null);
+}
+
+export function requestRunningProcesses(): void { post('getRunningProcesses'); }
+
+export function browseOsdExe(target: 'include' | 'exclude'): void { post('browseOsdExe', { target }); }
+
+export function browseOsdGameFolder(): void { post('browseOsdGameFolder'); }
+
 export function requestTrafficHistoryAll(): void { post('getTrafficHistoryAll'); }
 
 export function requestHistoryData(year: number, month: number): void { post('getHistoryData', { year, month }); }
@@ -97,3 +107,10 @@ export function openFolder(target: 'app' | 'data' | 'logs' | { path: string }): 
 }
 export function openUrl(url: string): void { post('openUrl', { url }); }
 export function checkForUpdates(force = true): void { post('checkForUpdates', { force }); }
+export function copyDiagnosticReport(): void { post('copyDiagnosticReport'); }
+export function requestTelemetrySnapshot(): void { post('getTelemetrySnapshot'); }
+export function requestTaskbarItems(): void { post('getTaskbarItems'); }
+export function requestCheckTaskbarSpace(): void { post('checkTaskbarSpace'); }
+export function setTaskbarItem(item: 'widgets' | 'taskView' | 'searchMode' | 'combineButtons', value: boolean | number): void {
+    post('setTaskbarItem', { item, value });
+}

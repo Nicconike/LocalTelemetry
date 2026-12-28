@@ -329,8 +329,8 @@ describe('LayoutPage.svelte', () => {
             monitoring: { hasBattery: true },
             overlay: {
                 row1: [
-                    'cpu_pct', 'cpu_temp', 'cpu_freq', 'cpu_power',
-                    'gpu_pct', 'gpu_temp', 'gpu_vram', 'gpu_freq', 'gpu_power',
+                    'cpu_pct', 'cpu_temp', 'cpu_freq', 'cpu_power', 'cpu_fan',
+                    'gpu_pct', 'gpu_temp', 'gpu_vram', 'gpu_freq', 'gpu_power', 'gpu_fan',
                     'ram_pct', 'ram_used',
                     'net_down', 'net_up', 'net_total',
                     'battery_pct', 'battery_rate'
@@ -453,18 +453,21 @@ describe('LayoutPage.svelte', () => {
         expect(networkBtn).toBeDefined();
         expect(microBtn).toBeDefined();
 
-        // Thermals: CPU Usage over Temp, CPU Clock over Power, GPU Usage over Temp, GPU Clock over Power
+        // Thermals: CPU top / GPU bottom in each column
         thermalsBtn!.click();
         await tick();
         row1 = get(settings)!.overlay.row1;
-        expect(row1).toEqual(['cpu_pct', 'cpu_temp', 'cpu_freq', 'cpu_power', 'gpu_pct', 'gpu_temp', 'gpu_freq', 'gpu_power']);
+        expect(row1).toEqual(['cpu_pct', 'gpu_pct', 'cpu_temp', 'gpu_temp', 'cpu_freq', 'gpu_freq', 'cpu_power', 'gpu_power', 'cpu_fan', 'gpu_fan']);
         expect(thermalsBtn!.classList.contains('active')).toBe(true);
 
-        // Workstation: CPU over Temp, RAM % over Used, Net Down over Up, Disk Read over Write
+        // Workstation: CPU/GPU pairing, RAM % over Used, Net Down over Up, Disk Read over Write for all drives
         workstationBtn!.click();
         await tick();
         row1 = get(settings)!.overlay.row1;
-        expect(row1).toEqual(['cpu_pct', 'cpu_temp', 'ram_pct', 'ram_used', 'net_down', 'net_up', 'disk_disk0_read', 'disk_disk0_write']);
+        expect(row1).toEqual([
+            'cpu_pct', 'gpu_pct', 'cpu_temp', 'gpu_temp', 'ram_pct', 'ram_used', 'net_down', 'net_up',
+            'disk_disk0_read', 'disk_disk0_write', 'disk_disk1_read', 'disk_disk1_write', 'disk_disk2_read', 'disk_disk2_write',
+        ]);
         expect(workstationBtn!.classList.contains('active')).toBe(true);
 
         // Network: CPU % over RAM %, Net Down over Up, Net Total over RAM Used
@@ -633,5 +636,40 @@ describe('LayoutPage.svelte', () => {
         const rows = document.body.querySelectorAll('.metric-name');
         expect(rows).toHaveLength(1);
         expect(rows[0].textContent).toContain('CPU Usage');
+    });
+
+    it('moves metrics up and down and handles drag-and-drop on bottom row items', async () => {
+        settings.set({
+            monitoring: { trackCpu: true, trackGpu: true },
+            overlay: { columns: [['cpu_pct', 'cpu_temp'], ['gpu_pct', 'gpu_temp']] },
+        } as any);
+
+        component = mount(LayoutPage, { target: document.body });
+        await tick();
+
+        // Click Move Down on first item (cpu_pct)
+        const moveDownBtns = document.body.querySelectorAll('button[title="Move down"]') as NodeListOf<HTMLButtonElement>;
+        expect(moveDownBtns.length).toBeGreaterThanOrEqual(4);
+        moveDownBtns[0].click();
+        await tick();
+
+        // Click Move Up on second item (cpu_pct)
+        const moveUpBtns = document.body.querySelectorAll('button[title="Move up"]') as NodeListOf<HTMLButtonElement>;
+        moveUpBtns[1].click();
+        await tick();
+
+        // Drag and drop on metric-row items (including bottom row)
+        const metricRows = document.body.querySelectorAll('.metric-row');
+        expect(metricRows.length).toBeGreaterThanOrEqual(2);
+        const dt = { effectAllowed: '', dropEffect: '', setData: () => {} };
+        metricRows[1].dispatchEvent(Object.assign(new Event('dragstart', { bubbles: true }), { dataTransfer: dt }));
+        metricRows[0].dispatchEvent(Object.assign(new Event('dragover', { bubbles: true, cancelable: true }), { dataTransfer: dt }));
+        metricRows[0].dispatchEvent(new Event('dragleave', { bubbles: true }));
+        metricRows[0].dispatchEvent(Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: dt }));
+        metricRows[1].dispatchEvent(new Event('dragend', { bubbles: true }));
+        await tick();
+
+        const cols = get(settings)!.overlay.columns;
+        expect(cols.flat().length).toBe(4);
     });
 });

@@ -87,19 +87,19 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
     "columns": [
       [
         "cpu_pct",
-        "cpu_temp"
+        "gpu_pct"
       ],
       [
-        "gpu_pct",
+        "cpu_temp",
         "gpu_temp"
-      ],
-      [
-        "gpu_vram",
-        "net_total"
       ],
       [
         "ram_pct",
         "ram_used"
+      ],
+      [
+        "gpu_vram",
+        "net_total"
       ],
       [
         "net_down",
@@ -121,6 +121,7 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
     "alertCpuPower": false,
     "alertGpuFreq": false,
     "alertGpuPower": false,
+    "alertGpuAwakeOnBattery": false,
     "alertNetDaily": false,
     "alertNetMonthly": false,
     "cpuTempMaxC": 90.0,
@@ -151,6 +152,21 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
     "includePrereleases": false,
     "userExplicitlySetIncludePrereleases": false,
     "lastCheckUtc": "0001-01-01T00:00:00Z"
+  },
+  "gamingOsd": {
+    "enabled": false,
+    "autoShowInGames": true,
+    "previewOnDesktop": false,
+    "preset": "compact",
+    "refreshIntervalMs": 1000,
+    "corner": "top-left",
+    "layout": "vertical",
+    "toggleHotkey": "Ctrl+Shift+O",
+    "cyclePresetHotkey": "Ctrl+Shift+P",
+    "resetStatsHotkey": "Ctrl+Shift+R",
+    "toggleBenchmarkHotkey": "Ctrl+Shift+B",
+    "enableExclusiveFullscreenHook": false,
+    "hideFromScreenshots": false
   }
 }
 ```
@@ -205,21 +221,21 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
 | :--- | :--- | :--- | :--- | :--- |
 | `visible` | `boolean` | `true`, `false` | `false` | Controls taskbar overlay visibility. |
 | `placement` | `string` | `"left"`, `"center"`, `"right"` | `"left"` | Taskbar anchor placement (`"left"` positions beside apps on left-aligned taskbars or next to widgets on centered taskbars). |
-| `placementOffset` | `integer` | `-500` to `500` | `0` | Horizontal pixel offset from anchor. |
+| `placementOffset` | `integer` | `0` to `200` | `0` | Horizontal pixel offset from anchor. |
 | `doubleClickAction` | `string` | `"none"`, `"taskmanager"`, `"settings"` | `"settings"` | Overlay double-click trigger action. |
-| `opacity` | `integer` | `10` to `100` | `100` | Layered window opacity percentage. |
-| `scalePct` | `integer` | `50` to `200` | `100` | Geometry scaling percentage. |
+| `opacity` | `integer` | `0` to `100` (UI: `20` to `100`) | `100` | Layered window opacity percentage. |
+| `scalePct` | `integer` | `75` to `200` (UI: `80` to `200`) | `100` | Geometry scaling percentage (`75%` available via Free Taskbar Space). |
 | `fontSizePx` | `float` | `8.0` to `24.0` | `14.0` | Overlay typography size in pixels. |
 | `fontBold` | `boolean` | `true`, `false` | `false` | Bold font weighting toggle. |
 | `labelColor` | `string` | Hex string e.g. `"#FFFFFF"` | `"#FFFFFF"` | Base label text color. |
 | `valueColor` | `string` | Hex string e.g. `"#FFFFFF"` | `"#FFFFFF"` | Default value text color. |
 | `bgColor` | `string` | Hex string e.g. `"#1c1b19"` | `"#1c1b19"` | Layered background transparency color key. |
 | `metricColors` | `object` | Key-value hex mapping | Brand defaults | Individual color overrides for each metric. |
-| `groupColors` | `object` | Key-value hex mapping | Empty `{}` | Group color overrides for entire component categories. |
+| `groupColors` | `object` | Key-value hex mapping | Brand defaults (`BuildDefaultGroupColors`) | Group color overrides for entire component categories (`cpu`, `gpu`, `ram`, `network`, `battery`, `disk`). |
 | `followWindowsTheme` | `boolean` | `true`, `false` | `true` | Dynamically adapts color key and luminosity to Windows theme. |
 | `userCustomizedMetricColors` | `array` | Metric ID strings | `[]` | Metric IDs manually recolored by the user; preserved during vendor color updates. |
 | `userCustomizedGroupColors` | `array` | Group key strings | `[]` | Group keys manually recolored by the user. |
-| `layoutPreset` | `string` | `"default"`, `"gaming"`, `"compact"`, `"micro"`, `"thermals"`, `"workstation"`, `"network"`, `"full"`, `"custom"` | `"default"` | Active overlay arrangement preset. |
+| `layoutPreset` | `string` | `"default"`, `"gaming"`, `"compact"`, `"micro"`, `"thermals"`, `"cooling"`, `"laptop"`, `"storage"`, `"workstation"`, `"network"`, `"full"`, `"custom"` | `"default"` | Active overlay arrangement preset. |
 | `columns` | `array` | 2D array of Metric ID strings (`string[][]`) | 5 default column pairs | Column list where each column contains 1 or 2 metric IDs (top and optional bottom row). |
 | `displayMode` | `string` | `"primary"`, `"all"`, `"secondary"`, `"custom"` | `"primary"` | Target display mode for overlay instances. |
 | `enabledDisplays` | `array` | Display ID strings | `["primary"]` | Enabled display identifiers when `displayMode` is `"custom"`. |
@@ -262,6 +278,7 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
 | `diskTempMaxC` | `float` | `45.0` to `90.0` | `70.0` | Disk temperature threshold in °C. |
 | `alertBatteryLow` | `boolean` | `true`, `false` | `false` | Low battery charge alert toggle. |
 | `batteryLowPct` | `float` | `5.0` to `50.0` | `20.0` | Low battery threshold in %. |
+| `alertGpuAwakeOnBattery` | `boolean` | `true`, `false` | `false` | Alerts when a discrete GPU stays active on battery power. |
 | `alertNetDaily` | `boolean` | `true`, `false` | `false` | Daily network bandwidth quota alert toggle. |
 | `netDailyMaxGb` | `float` | `1.0` to `1000.0` | `50.0` | Daily data transfer limit in GB. |
 | `alertNetMonthly` | `boolean` | `true`, `false` | `false` | Monthly network bandwidth quota alert toggle. |
@@ -293,7 +310,48 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
 
 ---
 
-## :shield-check: Schema Migration & Corruption Safeguards
+### `gamingOsd` (Gaming OSD & FPS Overlay Configuration)
+
+| Property | Type | Valid Range / Values | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `enabled` | `boolean` | `true`, `false` | `false` | Master toggle for the Gaming OSD. |
+| `autoShowInGames` | `boolean` | `true`, `false` | `true` | Automatically shows the OSD when a detected game is active. |
+| `previewOnDesktop` | `boolean` | `true`, `false` | `false` | Keeps the OSD visible on the desktop for previewing. |
+| `preset` | `string` | `"minimal"`, `"compact"`, `"esports"`, `"thermals"`, `"laptop"`, `"enthusiast"`, `"benchmark"`, `"custom"` | `"compact"` | Active Gaming OSD layout preset. |
+| `refreshIntervalMs` | `integer` | `1000`, `2000`, `5000` | `1000` | OSD refresh interval in milliseconds. |
+| `targetProcessName` | `string` | Process name or `""` | `""` | Fixed target process name, or empty for auto detection. |
+| `autoDetectInstalledGames` | `boolean` | `true`, `false` | `true` | Scans installed Steam, Epic, Xbox, and GOG libraries. |
+| `detectFullscreen3DApps` | `boolean` | `true`, `false` | `true` | Detects borderless or fullscreen 3D foreground applications. |
+| `customGameFolders` | `array` | Folder paths | `[]` | Additional folders scanned for game executables. |
+| `includedProcesses` | `array` | Executable names | `[]` | Processes forced to show the Gaming OSD. |
+| `excludedProcesses` | `array` | Executable names | `[]` | Processes excluded from Gaming OSD attachment. |
+| `corner` | `string` | `"top-left"`, `"top-center"`, `"top-right"`, `"bottom-left"`, `"bottom-center"`, `"bottom-right"` | `"top-left"` | Screen anchor corner. |
+| `offsetX` / `offsetY` | `integer` | Pixel offsets | `0` | Horizontal and vertical pixel offsets from the anchor corner. |
+| `layout` | `string` | `"vertical"`, `"horizontal"`, `"compact-grid"` | `"vertical"` | OSD metric arrangement style. |
+| `scale` | `float` | `0.75` to `1.75` | `1.0` | OSD scale multiplier. |
+| `paddingPx` / `cornerRadiusPx` | `integer` | Pixels | `0` / `8` | Inner padding and rounded corner radius in pixels. |
+| `fontFamily` / `fontSizePt` | `string` / `float` | Font name / pt | `"Segoe UI"` / `11.0` | Typography family and point size. |
+| `fontBold` / `textShadow` | `boolean` | `true`, `false` | `true` / `true` | Bold text and drop shadow toggles. |
+| `backgroundColor` / `backgroundOpacity` / `borderOpacity` | `string` / `float` | Hex / `0.0` to `1.0` | `"#0E1117"` / `0.0` / `0.0` | Background color, fill opacity, and border opacity. |
+| `labelColor` / `valueColor` / `groupColors` | `string` / `object` | Hex color / mapping | `"#FFFFFF"` / `"#E2E8F0"` / `{}` | Label, value, and per-group (`cpu`, `gpu`, `ram`, `network`, `battery`, `fps`, `frametime`) colors. |
+| `toggleHotkey` / `cyclePresetHotkey` / `resetStatsHotkey` / `toggleBenchmarkHotkey` | `string` | Hotkey chord | `"Ctrl+Shift+O"` / `"P"` / `"R"` / `"B"` | Global hotkey bindings. |
+| `useThresholdColors` | `boolean` | `true`, `false` | `true` | Colors FPS values using good, warning, and critical thresholds. |
+| `fpsWarningThreshold` / `fpsCriticalThreshold` | `integer` | FPS | `40` / `30` | FPS warning and critical thresholds. |
+| `thresholdGoodColor` / `thresholdWarningColor` / `thresholdCriticalColor` | `string` | Hex color | `"#4ADE80"` / `"#FACC15"` / `"#F87171"` | Threshold indicator colors. |
+| `showFps` / `showOnePercentLow` / `showZeroPointOnePercentLow` | `boolean` | `true`, `false` | `true` / `false` / `false` | Current FPS and 1% / 0.1% low toggles. |
+| `showMinFps` / `showAvgFps` / `showMaxFps` | `boolean` | `true`, `false` | `false` / `false` / `false` | Session minimum, average, and maximum FPS toggles. |
+| `showPresentMode` / `showFrameTimeMs` / `showFrameTimeGraph` / `graphHeightPx` | `boolean` / `integer` | Toggles / px | `false` / `32` | Present mode, frame-time readout, and graph height. |
+| `showGraphBackground` / `graphColor` / `graphBackgroundColor` | `boolean` / `string` | Toggle / Hex | `true` / `"#4ADE80"` / `"#000000"` | Frame-time sparkline fill toggle, line color, and background color. |
+| `showGpuUsage` / `showGpuTemp` / `showGpuClock` / `showGpuMemClock` / `showGpuPower` / `showVram` / `showVramPct` / `showGpuFan` / `showGpuFanPct` | `boolean` | `true`, `false` | `true`, `true`, `false`, `false`, `true`, `false`, `false`, `false`, `false` | GPU sensor toggles. |
+| `showCpuUsage` / `showCpuTemp` / `showCpuClock` / `showCpuPower` / `showCpuFan` | `boolean` | `true`, `false` | `true`, `true`, `false`, `true`, `false` | CPU sensor toggles. |
+| `showRamUsed` / `showRamPct` / `showCommitUsed` / `showDiskIo` / `showDiskTemp` / `showNetDown` / `showNetUp` / `showBatteryPct` / `showBatteryPower` | `boolean` | `true`, `false` | `true`, `true`, `false`..`false` | RAM, commit charge, disk I/O & temp, network, and battery sensor toggles. |
+| `showSystemClock` / `clockFormat` | `boolean` / `string` | `"system"`, `"24h"`, `"12h"` | `false` / `"system"` | In-OSD clock display and format. |
+| `showTargetProcess` / `showInlineBars` / `showHardwareNames` / `showLimitIndicators` | `boolean` | `true`, `false` | `false` | Extra OSD layout and diagnostic indicators. |
+| `enableExclusiveFullscreenHook` / `hideFromScreenshots` | `boolean` | `true`, `false` | `false` / `false` | Enables `LocalTelemetry.OsdHook.dll` injection and hides OSD from screenshots. |
+
+---
+
+## :database-check: Schema Migration & Corruption Safeguards
 
 1. **Schema Migration (`MigrateConfig`)**:
    When new versions add configuration keys, missing keys are dynamically populated with hardware-detected brand defaults and saved back to disk.

@@ -189,11 +189,52 @@ Forwards frontend diagnostic events and caught exceptions to the C# application 
 }
 ```
 
+### 14. `getTelemetrySnapshot`
+Requests the latest `TelemetrySnapshot` and `TelemetryProbeSnapshot` for the Live Dashboard.
+
+### 15. `getDiscoveredGames`
+Scans installed game libraries and optional `customGameFolders` (`{ customGameFolders?: string[] }`).
+
+### 16. `getRunningProcesses`
+Returns currently running windowed processes for Gaming OSD target selection.
+
+### 17. `browseOsdExe`
+Opens a native file picker to add an executable to the Gaming OSD include or exclude list (`{ target: 'include' | 'exclude' }`).
+
+- **Response:** Dispatches outbound `browsedOsdExe` message.
+
+### 18. `browseOsdGameFolder`
+Opens a native folder picker to add a custom game library folder.
+
+- **Response:** Dispatches outbound `browsedOsdGameFolder` message.
+
+### 19. `copyDiagnosticReport`
+Generates a sanitized Markdown report via `SanitizedReportExporter` and copies it to the Windows clipboard.
+
+- **Response:** Dispatches outbound `diagnosticReportResult` message.
+
+### 20. `getTaskbarItems`
+Queries Windows taskbar visibility and button-combining states via `TaskbarItemsService`.
+
+- **Payload:** None.
+- **Response:** Dispatches outbound `taskbarItems` message.
+
+### 21. `setTaskbarItem`
+Updates a Windows taskbar shell setting from the Free Taskbar Space modal.
+
+- **Payload:** `{ item: 'widgets' | 'taskView' | 'searchMode' | 'combineButtons', value: boolean | number }`
+- **Response:** Dispatches updated outbound `taskbarItems` message.
+
+### 22. `checkTaskbarSpace`
+Re-evaluates available taskbar space and broadcasts updated `settings` and `taskbarItems` messages.
+
+- **Payload:** None.
+
 ---
 
 ## :log-out: Outbound WebMessage Catalog (C# Host -> Frontend)
 
-The C# controller emits 12 outbound event types.
+The C# controller emits 19 outbound event types.
 
 ### 1. `settings`
 
@@ -213,6 +254,7 @@ interface SettingsDto {
     alerts: AlertsDto;
     netUsage: NetUsageDto;
     updates: UpdateConfigDto;
+    gamingOsd?: Record<string, unknown>;
     windowTheme: string;
 }
 
@@ -293,6 +335,7 @@ interface AlertsDto {
     ramUsageMaxPct: number;
     alertBatteryLow: boolean;
     batteryLowPct: number;
+    alertGpuAwakeOnBattery: boolean;
     alertNetDaily: boolean;
     netDailyMaxGb: number;
     alertNetMonthly: boolean;
@@ -338,7 +381,7 @@ Supplies comprehensive hardware discovery specifications.
 
 ```json
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "buildDate": "03-10-2026, 04:30 PM",
   "deploymentMode": "Standard",
   "targetRuntime": ".NET 11.0.0",
@@ -535,6 +578,49 @@ When the export encounters a file system error:
 }
 ```
 
+### 13. `telemetrySnapshot`
+
+Pushes the latest hardware snapshot and compatibility probes for the Live Dashboard.
+
+- **Type:** `"telemetrySnapshot"`
+- **Payload:** `{ snapshot: TelemetrySnapshot, probes: TelemetryProbeSnapshot }`
+
+### 14. `discoveredGames`
+
+Returns auto-detected installed games from Steam, Epic, Xbox, GOG, and custom folders.
+
+- **Type:** `"discoveredGames"`
+
+### 15. `runningProcesses`
+
+Returns active windowed processes (`processName`, `title`) for Gaming OSD target selection.
+
+- **Type:** `"runningProcesses"`
+
+### 16. `browsedOsdExe`
+
+Returns `{ processName, target }` after selecting an executable in the file picker.
+
+- **Type:** `"browsedOsdExe"`
+
+### 17. `browsedOsdGameFolder`
+
+Returns `{ folderPath }` after selecting a custom game folder.
+
+- **Type:** `"browsedOsdGameFolder"`
+
+### 18. `diagnosticReportResult`
+
+Confirms clipboard copy success or error for `copyDiagnosticReport`.
+
+- **Type:** `"diagnosticReportResult"`
+
+### 19. `taskbarItems`
+
+Returns current Windows taskbar shell states (`widgets`, `taskView`, `searchMode`, `combineButtons`, `availableSlotWidth`, `taskbarSpaceConstrained`) for the Free Taskbar Space modal.
+
+- **Type:** `"taskbarItems"`
+
 ---
 
 ## :bell: Standalone Notifier Named Pipe Protocol
@@ -591,3 +677,21 @@ The toast window in `ToastForm.cs` sets Win32 extended window styles:
 - `WS_EX_TOPMOST` (`0x00000008`): Ensures toast visibility above full-screen windows.
 - `WS_EX_TOOLWINDOW` (`0x00000080`): Prevents taskbar buttons and Alt+Tab inclusion.
 - `WS_EX_NOACTIVATE` (`0x08000000`): Prevents keyboard focus transfer or full-screen game minimization.
+
+---
+
+## :memory-stick: Shared Memory IPC Channels
+
+### 1. Live Dashboard Channel (`LiveTelemetryIpc`)
+- **Memory-Mapped File:** `Local\LocalTelemetry_LiveTelemetry` (128 KB capacity)
+- **Mutex:** `Local\LocalTelemetry_LiveTelemetry_Mutex`
+- **Payload:** 4-byte length prefix + camelCase JSON (`{ "snapshot": TelemetrySnapshot, "probes": TelemetryProbeSnapshot }`)
+
+### 2. Gaming OSD Frame Buffer (`OsdSharedMemoryPublisher`)
+- **Memory-Mapped File:** `Local\LocalTelemetry_OsdSharedMem`
+- **Header (24 bytes):** `Sequence`, `Visible` (bit 0: visible, bit 1: hide from screenshots), `Width`, `Height`, `PosX`, `PosY`
+- **Pixel Buffer:** `Format32bppPArgb` bitmap bytes read by `LocalTelemetry.OsdHook.dll` (`SharedMemReader`)
+
+### 3. RTSS Shared Memory (`RtssSharedMemoryWriter`)
+- **Memory-Mapped File:** `RTSSSharedMemoryV2`
+- **Owner ID:** `"LocalTelemetry"` (publishes formatted OSD text when RivaTuner Statistics Server is active)

@@ -9,7 +9,99 @@ export interface SettingsDto {
     alerts: AlertsDto;
     netUsage: NetUsageDto;
     updates: UpdateConfigDto;
+    gamingOsd?: GamingOsdDto;
     windowTheme: string;
+}
+
+export interface GamingOsdDto {
+    enabled: boolean;
+    autoShowInGames: boolean;
+    previewOnDesktop: boolean;
+    preset: 'minimal' | 'compact' | 'enthusiast' | 'benchmark' | 'custom';
+    refreshIntervalMs: number;
+    targetProcessName?: string;
+    autoDetectInstalledGames: boolean;
+    detectFullscreen3DApps: boolean;
+    customGameFolders?: string[];
+    includedProcesses: string[];
+    excludedProcesses: string[];
+    corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right';
+    offsetX: number;
+    offsetY: number;
+    layout: 'vertical' | 'horizontal' | 'compact-grid';
+    scale: number;
+    paddingPx: number;
+    cornerRadiusPx: number;
+    fontFamily: string;
+    fontSizePt: number;
+    fontBold: boolean;
+    textShadow: boolean;
+    backgroundColor: string;
+    backgroundOpacity: number;
+    borderOpacity: number;
+    labelColor: string;
+    valueColor: string;
+    groupColors?: Record<string, string>;
+    toggleHotkey: string;
+    cyclePresetHotkey: string;
+    resetStatsHotkey: string;
+    toggleBenchmarkHotkey: string;
+    useThresholdColors: boolean;
+    fpsWarningThreshold: number;
+    fpsCriticalThreshold: number;
+    thresholdGoodColor: string;
+    thresholdWarningColor: string;
+    thresholdCriticalColor: string;
+    showTargetProcess: boolean;
+    showInlineBars: boolean;
+    showFps: boolean;
+    showOnePercentLow: boolean;
+    showZeroPointOnePercentLow: boolean;
+    showMinFps: boolean;
+    showAvgFps: boolean;
+    showMaxFps: boolean;
+    showPresentMode: boolean;
+    showFrameTimeMs: boolean;
+    showFrameTimeGraph: boolean;
+    graphHeightPx: number;
+    showGraphBackground?: boolean;
+    graphColor?: string;
+    graphBackgroundColor?: string;
+    showGpuUsage: boolean;
+    showGpuTemp: boolean;
+    showGpuClock: boolean;
+    showGpuMemClock?: boolean;
+    showGpuPower: boolean;
+    showVram: boolean;
+    showVramPct?: boolean;
+    showGpuFan?: boolean;
+    showGpuFanPct?: boolean;
+    showCpuUsage: boolean;
+    showCpuTemp: boolean;
+    showCpuClock: boolean;
+    showCpuPower: boolean;
+    showCpuFan?: boolean;
+    showRamUsed: boolean;
+    showRamPct: boolean;
+    showCommitUsed?: boolean;
+    showDiskIo?: boolean;
+    showDiskTemp?: boolean;
+    showNetDown: boolean;
+    showNetUp: boolean;
+    showBatteryPct: boolean;
+    showBatteryPower: boolean;
+    showSystemClock: boolean;
+    clockFormat?: "system" | "24h" | "12h";
+    showHardwareNames: boolean;
+    showLimitIndicators?: boolean;
+    enableExclusiveFullscreenHook?: boolean;
+    hideFromScreenshots?: boolean;
+}
+
+export interface DiscoveredGameDto {
+    processName: string;
+    displayName: string;
+    source: string;
 }
 
 export interface MonitoringDto {
@@ -84,6 +176,7 @@ export interface AlertsDto {
     alertCpuPower: boolean;
     alertGpuFreq: boolean;
     alertGpuPower: boolean;
+    alertGpuAwakeOnBattery?: boolean;
     alertDiskTemp: boolean;
     alertNetDaily: boolean;
     alertNetMonthly: boolean;
@@ -138,6 +231,11 @@ export interface GpuInfo {
     tdpW?: string | null;
 }
 
+export interface RamModuleInfo {
+    sizeGb?: number | string;
+    speed?: string | null;
+}
+
 export interface DiskInfo {
     model: string;
     vendor: string;
@@ -168,13 +266,14 @@ export interface SystemInfo {
     cpuMaxSpeedMhz: number;
     cpuSocket: string;
     cpuTdpWatts?: number | null;
+    cpuPl2Watts?: number | null;
     gpus: GpuInfo[];
     installedRamGb: number;
     ramGb?: string | null;
     ramMfr?: string | null;
     ramSpeed?: string | null;
     ramSlots: number;
-    ramModules?: unknown[];
+    ramModules?: RamModuleInfo[];
     disk: string;
     disks: DiskInfo[];
     motherboardMfr: string;
@@ -202,6 +301,64 @@ export interface SystemInfo {
     batteryCycleCount?: number;
     psu?: string;
     psuCapacity?: string;
+    compatibility?: TelemetryCapabilityDto[];
+}
+
+export interface TelemetryCapabilityDto {
+    name: string;
+    category: string;
+    state: "Active" | "Fallback" | "Unavailable";
+    provider: string;
+    reason: string;
+}
+
+export interface DiagnosticReportResultPayload {
+    success: boolean;
+    markdown?: string;
+    error?: string;
+}
+
+export interface GpuProcessDto {
+    pid: number;
+    name: string;
+    usedVramMb?: number;
+}
+
+export interface DiskSnapshotDto {
+    id: string;
+    label: string;
+    busType: string;
+    readMBps: number;
+    writeMBps: number;
+    temperatureC?: number | null;
+}
+
+export interface TelemetrySnapshotDto {
+    cpuUsagePct: number;
+    cpuTempPackageC: number;
+    cpuFreqGhz: number;
+    cpuPackagePowerW: number;
+    ramUsagePct: number;
+    ramUsedGb: number;
+    gpuUsagePct: number;
+    gpuTempC: number;
+    gpuVramUsedMb: number;
+    gpuFreqMHz: number;
+    gpuPowerW: number;
+    netDownBps: number;
+    netUpBps: number;
+    netInterfaceName: string;
+    netTotalBytes: number;
+    diskReadMbps: number;
+    diskWriteMbps: number;
+    primaryDiskType: string;
+    disks: DiskSnapshotDto[];
+    batteryPct: number;
+    batteryIsCharging: boolean;
+    isOnACPower: boolean;
+    batteryChargeRateW: number;
+    gpuProcesses?: GpuProcessDto[];
+    timestamp?: string;
 }
 
 // ── Traffic history ───────────────────────────────────────
@@ -244,6 +401,14 @@ export interface Theme {
     vars: Record<string, string>;
 }
 
+export interface TaskbarItemsState {
+    widgetsEnabled: boolean;
+    taskViewEnabled: boolean;
+    searchMode: number;
+    combineButtonsAlways?: boolean;
+    widgetsLocked?: boolean;
+}
+
 // ── Bridge envelope types ─────────────────────────────────
 export type BridgeMessageType =
     | "getSettings"
@@ -251,6 +416,10 @@ export type BridgeMessageType =
     | "getNics"
     | "getTrafficMonths"
     | "getSystemInfo"
+    | "getDiscoveredGames"
+    | "getRunningProcesses"
+    | "browseOsdExe"
+    | "browseOsdGameFolder"
     | "getTrafficHistoryAll"
     | "getHistoryData"
     | "getHistoryMonths"
@@ -260,6 +429,11 @@ export type BridgeMessageType =
     | "openFolder"
     | "openUrl"
     | "exportDatabase"
+    | "copyDiagnosticReport"
+    | "getTelemetrySnapshot"
+    | "getTaskbarItems"
+    | "setTaskbarItem"
+    | "checkTaskbarSpace"
     | "log";
 
 export type BridgeEventType =
@@ -267,6 +441,10 @@ export type BridgeEventType =
     | "saved"
     | "nics"
     | "systemInfo"
+    | "discoveredGames"
+    | "runningProcesses"
+    | "browsedOsdExe"
+    | "browsedOsdGameFolder"
     | "trafficHistoryAll"
     | "trafficHistory"
     | "trafficMonths"
@@ -275,7 +453,10 @@ export type BridgeEventType =
     | "windowsUsageImportResult"
     | "exportDatabaseResult"
     | "updateCheckResult"
-    | "taskbarSlotChanged";
+    | "diagnosticReportResult"
+    | "telemetrySnapshot"
+    | "taskbarSlotChanged"
+    | "taskbarItems";
 
 export interface BridgeMessage<T = unknown> {
     type: BridgeMessageType;

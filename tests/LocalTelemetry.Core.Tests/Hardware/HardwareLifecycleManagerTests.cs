@@ -1,6 +1,6 @@
 using System.Net.NetworkInformation;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware;
 using Microsoft.Win32;
 using Xunit;

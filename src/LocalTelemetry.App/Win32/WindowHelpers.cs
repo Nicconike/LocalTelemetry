@@ -232,7 +232,9 @@ internal static class WindowHelpers
             FileName = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "schtasks.exe"),
             Arguments = $"/Query /TN \"{TaskName}\"",
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
         };
         using Process? p = System.Diagnostics.Process.Start(psi);
         p?.WaitForExit(2000);

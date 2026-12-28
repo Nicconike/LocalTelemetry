@@ -1,5 +1,6 @@
 name: Hardware / Sensor Support
 description: Request support for a CPU, GPU, or specific hardware metric
+title: "[Hardware]: "
 labels: [enhancement]
 body:
     - type: markdown

@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware;
 using NSubstitute;
 using Xunit;
@@ -163,6 +163,8 @@ public class AmdGpuMonitorTests
         usedMb.Should().Be(16384.0f);
 
         monitor.GetPowerLimitW().Should().Be(355.0f);
+        monitor.GetDefaultPowerLimitW().Should().Be(300.0f);
+        monitor.GetPowerLimitsW().Should().Be((300.0f, 355.0f));
         monitor.GetPowerDrawW().Should().Be(300.0f);
     }
 
@@ -272,5 +274,181 @@ public class AmdGpuMonitorTests
 
         using AmdGpuMonitor monitor = new(nativeMock);
         monitor.IsAvailable.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0, "")]
+    [InlineData(0x01, "THRM")]
+    [InlineData(0x02, "PWR")]
+    [InlineData(0x03, "THRM PWR")]
+    public void AmdGpuMonitor_FormatThrottleReason_MapsFlags(int status, string expected)
+    {
+        AmdGpuMonitor.FormatThrottleReason(status).Should().Be(expected);
+    }
+
+    [Fact]
+    public void AmdGpuMonitor_GetLimitReason_ReadsThrottlerStatus()
+    {
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
+        nativeMock.Create().Returns(0);
+        nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
+        {
+            x[0] = 0;
+            x[1] = "AMD Radeon RX 7900 XTX";
+            return 0;
+        });
+        nativeMock.GetThrottlerStatus(0, out Arg.Any<int>()).Returns(x =>
+        {
+            x[1] = 0x03;
+            return 0;
+        });
+
+        using AmdGpuMonitor monitor = new(nativeMock);
+        monitor.GetLimitReason().Should().Be("THRM PWR");
+    }
+
+    [Fact]
+    public void AmdGpuMonitor_GetFanSpeed_ReadsRpmAndPct()
+    {
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
+        nativeMock.Create().Returns(0);
+        nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
+        {
+            x[0] = 0;
+            x[1] = "AMD Radeon RX 7900 XTX";
+            return 0;
+        });
+        nativeMock.GetFanSpeed(0, out Arg.Any<int>(), out Arg.Any<int>()).Returns(x =>
+        {
+            x[1] = 1650;
+            x[2] = 42;
+            return 0;
+        });
+
+        using AmdGpuMonitor monitor = new(nativeMock);
+        monitor.GetFanSpeed().Should().Be((1650, 42));
+    }
+
+    [Fact]
+    public void AmdGpuMonitor_GetMemoryClockMHz_ReadsMemoryClock()
+    {
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
+        nativeMock.Create().Returns(0);
+        nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
+        {
+            x[0] = 0;
+            x[1] = "AMD Radeon RX 7900 XTX";
+            return 0;
+        });
+        nativeMock.GetMemoryClockMHz(0, out Arg.Any<float>()).Returns(x =>
+        {
+            x[1] = 2500f;
+            return 0;
+        });
+
+        using AmdGpuMonitor monitor = new(nativeMock);
+        monitor.GetMemoryClockMHz().Should().Be(2500f);
+    }
+
+    [Fact]
+    public void AmdGpuMonitor_GetThermalLimitC_ReadsTargetTemperature()
+    {
+        IAmdAdlNative nativeMock = Substitute.For<IAmdAdlNative>();
+        nativeMock.Create().Returns(0);
+        nativeMock.GetAdapterInfo(out Arg.Any<int>(), out Arg.Any<string>()).Returns(x =>
+        {
+            x[0] = 0;
+            x[1] = "AMD Radeon RX 7900 XTX";
+            return 0;
+        });
+        nativeMock.GetThermalLimitC(0, out Arg.Any<float>()).Returns(x =>
+        {
+            x[1] = 100f;
+            return 0;
+        });
+
+        using AmdGpuMonitor monitor = new(nativeMock);
+        monitor.GetThermalLimitC().Should().Be(100f);
+    }
+
+    [Fact]
+    public void AmdAdlNativePInvoke_DelegateHooks_CoverSuccessAndErrorPaths()
+    {
+        AmdAdlNativePInvoke native = new()
+        {
+            CreateFunc = () => 0,
+            DestroyFunc = () => 0,
+            AdapterInfoFunc = (AmdAdlNativePInvoke.AdlAdapterInfo[] info, ref int count) =>
+            {
+                count = 1;
+                info[0].iPresent = 1;
+                info[0].iAdapterIndex = 3;
+                info[0].strAdapterName = "AMD Radeon RX 7900 XTX";
+                return 0;
+            },
+            TemperatureFunc = (int _, int _, ref AmdAdlNativePInvoke.AdlTemperature temp) =>
+            {
+                temp.iTemperature = 67000;
+                return 0;
+            },
+            ActivityFunc = (int _, ref AmdAdlNativePInvoke.AdlPmActivity act) =>
+            {
+                act.iActivityPercent = 82;
+                act.iCoreClock = 245000;
+                act.iMemoryClock1 = 250000;
+                return 0;
+            },
+            MemoryInfoFunc = (int _, ref AmdAdlNativePInvoke.AdlMemoryInfo mem) =>
+            {
+                mem.iMemorySize = 24 * 1024 * 1024;
+                mem.iFreeMemorySize = 20 * 1024 * 1024;
+                return 0;
+            },
+            PowerLimitFunc = (int _, int _, ref AmdAdlNativePInvoke.AdlPowerLimitInfo pwr) =>
+            {
+                pwr.iMax = 355000;
+                pwr.iDefault = 300000;
+                return 0;
+            },
+        };
+
+        native.Create().Should().Be(0);
+        native.GetAdapterInfo(out int idx, out string name).Should().Be(0);
+        idx.Should().Be(3);
+        name.Should().Be("AMD Radeon RX 7900 XTX");
+        native.GetTemperature(idx, out int tempMilliC).Should().Be(0);
+        tempMilliC.Should().Be(67000);
+        native.GetActivity(idx, out int pct, out int clk).Should().Be(0);
+        pct.Should().Be(82);
+        clk.Should().Be(245000);
+        native.GetMemoryClockMHz(idx, out float memClk).Should().Be(0);
+        memClk.Should().Be(2500f);
+        native.GetMemoryInfo(idx, out long total, out long free).Should().Be(0);
+        total.Should().Be(24L * 1024 * 1024);
+        free.Should().Be(20L * 1024 * 1024);
+        native.GetPowerLimit(idx, out int maxMw, out int defMw).Should().Be(0);
+        maxMw.Should().Be(355000);
+        defMw.Should().Be(300000);
+        native.Destroy().Should().Be(0);
+
+        // Exception paths
+        native.CreateFunc = () => throw new InvalidOperationException("boom");
+        native.DestroyFunc = () => throw new InvalidOperationException("boom");
+        native.AdapterInfoFunc = (AmdAdlNativePInvoke.AdlAdapterInfo[] _, ref int _) => throw new InvalidOperationException("boom");
+        native.TemperatureFunc = (int _, int _, ref AmdAdlNativePInvoke.AdlTemperature _) => throw new InvalidOperationException("boom");
+        native.ActivityFunc = (int _, ref AmdAdlNativePInvoke.AdlPmActivity _) => throw new InvalidOperationException("boom");
+        native.MemoryInfoFunc = (int _, ref AmdAdlNativePInvoke.AdlMemoryInfo _) => throw new InvalidOperationException("boom");
+        native.PowerLimitFunc = (int _, int _, ref AmdAdlNativePInvoke.AdlPowerLimitInfo _) => throw new InvalidOperationException("boom");
+
+        native.Create().Should().Be(-1);
+        native.Destroy().Should().Be(-1);
+        native.GetAdapterInfo(out _, out _).Should().Be(-1);
+        native.GetTemperature(idx, out _).Should().Be(-1);
+        native.GetActivity(idx, out _, out _).Should().Be(-1);
+        native.GetMemoryClockMHz(idx, out _).Should().Be(-1);
+        native.GetMemoryInfo(idx, out _, out _).Should().Be(-1);
+        native.GetPowerLimit(idx, out _, out _).Should().Be(-1);
+
+        native.ResetHooks();
     }
 }

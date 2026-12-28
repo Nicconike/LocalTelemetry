@@ -220,15 +220,29 @@ public sealed record TelemetrySnapshot
     public float CpuTempPackageC { get; init; }
     public float CpuFreqGhz { get; init; }
     public float CpuPackagePowerW { get; init; }
+    public string CpuLimitReason { get; init; } = string.Empty;
+    public int CpuFanRpm { get; init; }
+    public float CpuTjMaxC { get; init; } = 100f;
 
     public float RamUsagePct { get; init; }
     public float RamUsedGb { get; init; }
+    public float CommitUsagePct { get; init; }
+    public float CommitUsedGb { get; init; }
+    public float CommitLimitGb { get; init; }
 
     public float GpuUsagePct { get; init; }
     public float GpuTempC { get; init; }
     public float GpuVramUsedMb { get; init; }
+    public float GpuVramTotalMb { get; init; }
     public float GpuFreqMHz { get; init; }
+    public float GpuMemClockMHz { get; init; }
     public float GpuPowerW { get; init; }
+    public string GpuLimitReason { get; init; } = string.Empty;
+    public int GpuFanRpm { get; init; }
+    public int GpuFanPct { get; init; }
+    public float GpuThermalLimitC { get; init; } = 90f;
+    public List<GpuProcessInfo> GpuProcesses { get; init; } = [];
+    public FrameTimeSnapshot? FrameTime { get; init; }
 
     public double NetDownBps { get; init; }
     public double NetUpBps { get; init; }
@@ -269,6 +283,7 @@ public sealed record DiskSnapshot
     public string BusType { get; init; } = string.Empty;
     public float ReadMBps { get; init; }
     public float WriteMBps { get; init; }
+    public int? TemperatureC { get; init; }
 }
 ```
 
@@ -280,13 +295,27 @@ public sealed record DiskSnapshot
 | `CpuTempPackageC` | `float` | `°C` | CPU package temperature via PawnIo MSR (`0x1A2` or `0x1B1`) or Ryzen SMU. |
 | `CpuFreqGhz` | `float` | `GHz` | Effective CPU clock frequency. |
 | `CpuPackagePowerW` | `float` | `Watts` | CPU package energy consumption via RAPL MSR `0x606` or SMU PM table. |
-| `RamUsagePct` | `float` | `%` | Operating system committed physical memory percentage. |
+| `CpuLimitReason` | `string` | - | Active CPU thermal or power limit indicator (`THRM`, `PWR`). |
+| `CpuFanRpm` | `int` | `RPM` | CPU fan speed in RPM (`0` if unavailable). |
+| `CpuTjMaxC` | `float` | `°C` | CPU hardware TjMax thermal limit (default `100`). |
+| `RamUsagePct` | `float` | `%` | Operating system physical memory utilization percentage. |
 | `RamUsedGb` | `float` | `GB` | Active physical memory consumed in gigabytes. |
+| `CommitUsagePct` | `float` | `%` | Windows commit charge (RAM + pagefile) usage percentage. |
+| `CommitUsedGb` | `float` | `GB` | Windows commit charge used in gigabytes. |
+| `CommitLimitGb` | `float` | `GB` | Windows commit charge limit in gigabytes. |
 | `GpuUsagePct` | `float` | `%` | GPU core engine utilization percentage. |
 | `GpuTempC` | `float` | `°C` | Primary GPU die temperature in Celsius. |
 | `GpuVramUsedMb` | `float` | `MB` | Allocated dedicated video memory in megabytes. |
+| `GpuVramTotalMb` | `float` | `MB` | Total dedicated GPU VRAM capacity in megabytes. |
 | `GpuFreqMHz` | `float` | `MHz` | Current GPU core graphics clock frequency. |
+| `GpuMemClockMHz` | `float` | `MHz` | Current GPU memory clock frequency. |
 | `GpuPowerW` | `float` | `Watts` | Total GPU board power draw in Watts. |
+| `GpuLimitReason` | `string` | - | Active GPU thermal, power, or voltage limit indicator (`THRM`, `PWR`, `VLT`). |
+| `GpuFanRpm` | `int` | `RPM` | GPU fan speed in RPM (`0` if unavailable). |
+| `GpuFanPct` | `int` | `%` | GPU fan speed percentage (`0` to `100`, `0` if unavailable). |
+| `GpuThermalLimitC` | `float` | `°C` | GPU hardware thermal slowdown limit (default `90`). |
+| `GpuProcesses` | `List<GpuProcessInfo>` | - | Active processes using the discrete GPU. |
+| `FrameTime` | `FrameTimeSnapshot?` | - | Real-time FPS and frame-time metrics for the active rendering process. |
 | `NetDownBps` | `double` | `Bytes/sec` | Current download throughput rate across active network interfaces. |
 | `NetUpBps` | `double` | `Bytes/sec` | Current upload throughput rate across active network interfaces. |
 | `NetDownBytesDelta` | `double` | `Bytes` | Download byte differential transferred during the last polling interval. |
@@ -403,3 +432,53 @@ public static class Log
 - **Maximum System Log Size:** `5 MB` (`5 * 1024 * 1024` bytes).
 - **Rolling File Archives:** Up to 3 archives (`.1.log`, `.2.log`, `.3.log`).
 - **Date Rollover:** Inserts date headers at midnight and rolls to the next day metric file automatically.
+
+---
+
+## :gamepad-2: Gaming OSD, Hardware & Diagnostic Extensions
+
+### `FrameTimeSnapshot` & `GpuProcessInfo`
+
+- **Namespace:** `LocalTelemetry.Core.Models` and `LocalTelemetry.Core.Hardware`
+
+```csharp
+public sealed record FrameTimeSnapshot
+{
+    public int TargetProcessId { get; init; }
+    public string TargetProcessName { get; init; } = string.Empty;
+    public float CurrentFps { get; init; }
+    public float OnePercentLowFps { get; init; }
+    public float ZeroPointOnePercentLowFps { get; init; }
+    public float AverageFrameTimeMs { get; init; }
+    public float MinFps { get; init; }
+    public float AvgFps { get; init; }
+    public float MaxFps { get; init; }
+    public string PresentMode { get; init; } = string.Empty;
+    public float[] RecentFrameTimesMs { get; init; } = [];
+    public bool IsActive { get; init; }
+    public static readonly FrameTimeSnapshot Empty = new();
+}
+
+public sealed record GpuProcessInfo(int Pid, string Name, long UsedVramMb);
+```
+
+- `Metrics.CpuFan` (`"cpu_fan"`) and `Metrics.GpuFan` (`"gpu_fan"`) expose CPU and GPU fan speeds alongside existing CPU/GPU constants.
+- `EtwFpsCaptureProvider` implements `IFpsCaptureProvider` using DXGI Present ETW events and aggregates samples via `FrameTimeAggregator`.
+- `GameDetector` and `GameDiscovery` identify active foreground 3D processes and installed game libraries.
+
+### `OemFanMonitor` & `GpuProcessMonitor`
+
+- **Namespace:** `LocalTelemetry.Core.Hardware`
+- `OemFanMonitor.GetFanSpeeds()` returns `(cpuFanRpm, gpuFanRpm)` from Lenovo (`LENOVO_OTHER_METHOD`) or ASUS (`AsusAtkWmi_WMNB`) WMI interfaces.
+- `GpuProcessMonitor.GetActiveGpuProcesses(bool nvmlAvailable)` queries NVML running processes with a Windows PDH `GPU Engine` fallback.
+
+### `TelemetryCompatibilityEvaluator` & `SanitizedReportExporter`
+
+- **Namespace:** `LocalTelemetry.Core.Diagnostics`
+- `TelemetryCompatibilityEvaluator.Evaluate(ISystemInfo sysInfo, TelemetryProbeSnapshot probes)` builds a `CompatibilityReport` with `TelemetryProbeState` (`Active`, `Fallback`, `Unavailable`).
+- `SanitizedReportExporter.ExportMarkdown(...)` builds a privacy-safe Markdown report, redacting usernames, hostnames, user profile paths, and MAC addresses.
+
+### `DemoTelemetryProvider`
+
+- **Namespace:** `LocalTelemetry.Core.Hardware`
+- Provides deterministic `ISystemInfo`, `CreateSampleProbeSnapshot()`, and `CreateSampleSnapshot(int tickIndex)` for `--demo` mode and tests.

@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Text;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Config;
 using LocalTelemetry.Core.Hardware;
 using LocalTelemetry.Core.Hardware.PawnIo;
@@ -59,6 +59,17 @@ public class SystemInfoTests
         SystemInfo.GetGpus().Should().NotBeNull();
         SystemInfo.GetGpuVendor().Should().NotBeNull();
         SystemInfo.GetGpuColor().Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("32.0.16.1692", "616.92")]
+    [InlineData("32.0.15.7640", "576.40")]
+    [InlineData("31.0.15.5186", "551.86")]
+    [InlineData("616.92", "616.92")]
+    [InlineData(null, null)]
+    public void FormatNvidiaWddmDriverVersion_ConvertsWddmToGeForceFormat(string? input, string? expected)
+    {
+        SystemInfo.FormatNvidiaWddmDriverVersion(input).Should().Be(expected);
     }
 
     [Fact]
@@ -2917,5 +2928,60 @@ public class SystemInfoTests
         }
 
         public void Dispose() { }
+    }
+
+    [Fact]
+    public void SystemInfo_LabelAndVendorAndSocketHelpers_CoverAllBranches()
+    {
+        // FormFactorLabel (0..15)
+        for (int ff = 0; ff <= 15; ff++)
+        {
+            SystemInfo.FormFactorLabel(ff).Should().NotBeNullOrEmpty();
+        }
+
+        // MemoryTypeLabel (0..40)
+        for (int mt = 0; mt <= 40; mt++)
+        {
+            SystemInfo.MemoryTypeLabel(mt).Should().NotBeNullOrEmpty();
+        }
+
+        // SmbiosSocketName (1..90)
+        for (int code = 1; code <= 90; code++)
+        {
+            SystemInfo.SmbiosSocketName(code).Should().NotBeNull();
+        }
+
+        // ParseVendor
+        SystemInfo.ParseVendor("PCI\\VEN_10DE", "GPU").Should().Be("NVIDIA");
+        SystemInfo.ParseVendor("PCI\\VEN_1002", "GPU").Should().Be("AMD");
+        SystemInfo.ParseVendor("PCI\\VEN_8086", "GPU").Should().Be("Intel");
+        SystemInfo.ParseVendor("", "NVIDIA GeForce").Should().Be("NVIDIA");
+        SystemInfo.ParseVendor("", "AMD Radeon").Should().Be("AMD");
+        SystemInfo.ParseVendor("", "Intel Arc").Should().Be("Intel");
+        SystemInfo.ParseVendor("", "Unknown Display").Should().Be("");
+
+        // IsWirelessAdapter
+        SystemInfo.IsWirelessAdapter("Intel Wi-Fi 6E AX211").Should().BeTrue();
+        SystemInfo.IsWirelessAdapter("Realtek PCIe GbE").Should().BeFalse();
+
+        // DetectGlpiStructSize
+        SystemInfo.DetectGlpiStructSize(32).Should().BeGreaterThan(0);
+        SystemInfo.DetectGlpiStructSize(48).Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void SystemInfo_IsDiscreteGpu_CoversVendorAndNameHeuristics()
+    {
+        MethodInfo? isDiscrete = typeof(SystemInfo).GetMethod("IsDiscreteGpu", BindingFlags.NonPublic | BindingFlags.Static);
+        isDiscrete.Should().NotBeNull();
+
+        NativeMethods.SpDevinfoData emptyDevInfo = default;
+        ((bool)isDiscrete.Invoke(null, ["Intel(R) UHD Graphics", "Intel", IntPtr.Zero, emptyDevInfo])!).Should().BeFalse();
+        ((bool)isDiscrete.Invoke(null, ["Intel(R) Arc(TM) A770 Graphics", "Intel", IntPtr.Zero, emptyDevInfo])!).Should().BeTrue();
+        ((bool)isDiscrete.Invoke(null, ["AMD Radeon RX 7900 XTX", "AMD", IntPtr.Zero, emptyDevInfo])!).Should().BeTrue();
+        ((bool)isDiscrete.Invoke(null, ["AMD Radeon PRO W7900", "AMD", IntPtr.Zero, emptyDevInfo])!).Should().BeTrue();
+        ((bool)isDiscrete.Invoke(null, ["AMD Radeon VII", "AMD", IntPtr.Zero, emptyDevInfo])!).Should().BeTrue();
+        ((bool)isDiscrete.Invoke(null, ["AMD Radeon WX 7100", "AMD", IntPtr.Zero, emptyDevInfo])!).Should().BeTrue();
+        ((bool)isDiscrete.Invoke(null, ["Generic Display", "Other", IntPtr.Zero, emptyDevInfo])!).Should().BeFalse();
     }
 }

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware.PawnIo;
 using NSubstitute;
 using Xunit;
@@ -53,5 +53,89 @@ public class AmdMsrReaderTests
 
         float temp = reader.ReadTemperature();
         temp.Should().Be(56.0f);
+    }
+
+    [Fact]
+    public void AmdMsrReader_ReadTemperature_CoversPmTableHiWordAndFailureFallbacks()
+    {
+        IPawnIoTransport transport = Substitute.For<IPawnIoTransport>();
+
+        // SMN returns out-of-range temperature (5 * 0.125 = 0.625°C < 10°C)
+        transport.Execute("ioctl_read_smn", Arg.Any<ulong[]>(), 1).Returns([5UL << 21]);
+
+        // PM table: resolve fails (length < 2)
+        transport.Execute("ioctl_resolve_pm_table", null, 2).Returns([]);
+        using AmdMsrReader reader = new(transport);
+        reader.ReadTemperature().Should().Be(0f);
+
+        // PM table: resolve succeeds, update fails
+        transport.Execute("ioctl_resolve_pm_table", null, 2).Returns([1, 0x1000]);
+        transport.Execute("ioctl_update_pm_table", null, 0).Returns([]);
+        reader.ReadTemperature().Should().Be(0f);
+
+        // PM table: update succeeds, read returns empty
+        transport.Execute("ioctl_update_pm_table", null, 0).Returns([1]);
+        transport.Execute("ioctl_read_pm_table", null, 128).Returns([]);
+        reader.ReadTemperature().Should().Be(0f);
+
+        // PM table: hi != lo where hi has higher temperature (55.0°C in hi, 40.0°C in lo)
+        ulong[] table = [(55000UL << 32) | 40000UL];
+        transport.Execute("ioctl_read_pm_table", null, 128).Returns(table);
+        reader.ReadTemperature().Should().Be(55.0f);
+
+        // Double dispose is safe
+        reader.Dispose();
+        reader.Dispose();
+    }
+
+    [Theory]
+    [InlineData(0u, "")]
+    [InlineData(0xFFFFFFFFu, "")]
+    [InlineData(0x00000001u, "")]
+    [InlineData(0x00000010u, "THRM")]
+    public void AmdMsrReader_FormatHtcStatus_MapsBit4(uint raw, string expected)
+    {
+        AmdMsrReader.FormatHtcStatus(raw).Should().Be(expected);
+    }
+
+    [Fact]
+    public void AmdMsrReader_ReadPackageLimitReason_ReadsSmnHtcRegister()
+    {
+        IPawnIoTransport transport = Substitute.For<IPawnIoTransport>();
+        transport.Execute("ioctl_read_smn", Arg.Is<ulong[]>(a => a.Length == 1 && a[0] == 0x00059804u), 1)
+            .Returns([0x10UL]);
+
+        using AmdMsrReader reader = new(transport);
+        reader.ReadPackageLimitReason().Should().Be("THRM");
+    }
+
+    [Fact]
+    public void AmdMsrReader_ReadPowerLimits_MobileApu_ReturnsStapmAndFastPpt()
+    {
+        IPawnIoTransport transport = Substitute.For<IPawnIoTransport>();
+        transport.Execute("ioctl_resolve_pm_table", null, 2).Returns([0x004C0008UL, 0x1000UL]);
+        transport.Execute("ioctl_update_pm_table", null, 0).Returns([1UL]);
+
+        uint stapmBits = unchecked((uint)BitConverter.SingleToInt32Bits(45.0f));
+        uint fastPptBits = unchecked((uint)BitConverter.SingleToInt32Bits(65.0f));
+        transport.Execute("ioctl_read_pm_table", null, 128).Returns([stapmBits, fastPptBits]);
+
+        using AmdMsrReader reader = new(transport);
+        reader.ReadPowerLimits().Should().Be((45, 65));
+    }
+
+    [Fact]
+    public void AmdMsrReader_ReadPowerLimits_Desktop_ReturnsPptOnly()
+    {
+        IPawnIoTransport transport = Substitute.For<IPawnIoTransport>();
+        transport.Execute("ioctl_resolve_pm_table", null, 2).Returns([0x00540004UL, 0x1000UL]);
+        transport.Execute("ioctl_update_pm_table", null, 0).Returns([1UL]);
+
+        uint pptBits = unchecked((uint)BitConverter.SingleToInt32Bits(142.0f));
+        uint tdcBits = unchecked((uint)BitConverter.SingleToInt32Bits(110.0f));
+        transport.Execute("ioctl_read_pm_table", null, 128).Returns([pptBits, tdcBits]);
+
+        using AmdMsrReader reader = new(transport);
+        reader.ReadPowerLimits().Should().Be((142, null));
     }
 }

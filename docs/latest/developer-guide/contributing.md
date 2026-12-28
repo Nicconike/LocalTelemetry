@@ -55,11 +55,11 @@ Physical hardware sensors (MSRs, SMU mailboxes, discrete GPUs, batteries) cannot
 
 - **Timer Control**: Set `HardwareMonitor.SuppressTimerForTesting = true` to prevent automatic polling in unit tests.
 - **Hardware Fault Injection**:
-  - `ThrowInReadGpuPctForTesting = true`: Simulates driver timeouts or GPU TDR resets.
-  - `ThrowInReadBatteryForTesting = true`: Simulates missing or failed battery telemetry.
-  - `ThrowInNetworkChangeForTesting = true`: Simulates network interface disconnects.
+    - `ThrowInReadGpuPctForTesting = true`: Simulates driver timeouts or GPU TDR resets.
+    - `ThrowInReadBatteryForTesting = true`: Simulates missing or failed battery telemetry.
+    - `ThrowInNetworkChangeForTesting = true`: Simulates network interface disconnects.
 - **Synthetic Sensor Readings**:
-  - `MockBatteryRatesForTesting = (chargeRate, dischargeRate)`: Supplies mock charge and discharge values in Watts.
+    - `MockBatteryRatesForTesting = (chargeRate, dischargeRate)`: Supplies mock charge and discharge values in Watts.
 - **Cleanup**: Always reset test flags in an `IDisposable` fixture or `finally` block to prevent test pollution across suites.
 
 ### :squares-subtract: Svelte 5 Frontend Standards
@@ -94,7 +94,7 @@ Before submitting a pull request:
 
 1. Verify that `dotnet build` succeeds without compiler warnings.
 2. Run `dotnet format --verify-no-changes` to confirm code style compliance.
-3. Run all unit tests with `dotnet test` and ensure all test cases pass.
+3. Run all unit tests with `dotnet test --solution LocalTelemetry.slnx --configuration Debug` and ensure all test cases pass.
 4. Run Svelte tests with `bun run test` in the test directory.
 5. Provide a descriptive title and fill out the pull request template completely.
 
@@ -102,16 +102,16 @@ Before submitting a pull request:
 
 ## :palette: Contributing Hardware Brand Colors
 
-LocalTelemetry detects installed hardware components and applies official vendor brand colors in [BrandColorDefaults.cs](file:///f:/Software/Codebase/LocalTelemetry/src/LocalTelemetry.Core/Models/BrandColorDefaults.cs).
+LocalTelemetry detects installed hardware components and applies official vendor brand colors in [BrandColorDefaults.cs](https://github.com/Nicconike/LocalTelemetry/blob/master/src/LocalTelemetry.Core/Models/BrandColorDefaults.cs).
 
 If your hardware uses a generic fallback color, you can contribute official vendor colors:
 
 1. **Authoritative Source**: The hex code must originate from an official brand portal, press kit, or official SVG asset. Provide a verification link in your pull request.
 2. **Contrast & Legibility**: Avoid near-black tones or low-contrast pastels that become invisible on default Windows taskbars.
 3. **Implementation (`BrandColorDefaults.cs`)**:
-   - Add the canonical vendor name and 6-character hex code to `_brand`.
-   - Add the vendor key into the appropriate hardware category array (`cpu`, `gpu`, `ram`, `disk`, `nic`, `oem`, or `battery`).
-   - If Windows WMI returns abbreviations (e.g. `WD` for `Western Digital`), map the alias in `_alias`.
+    - Add the canonical vendor name and 6-character hex code to `_brand`.
+    - Add the vendor key into the appropriate hardware category array (`cpu`, `gpu`, `ram`, `disk`, `nic`, `oem`, or `battery`).
+    - If Windows WMI returns abbreviations (e.g. `WD` for `Western Digital`), map the alias in `_alias`.
 4. **Verification**: Run `dotnet test tests/LocalTelemetry.Core.Tests` to verify that `BrandColorDefaultsTests` passes.
 
 ---
@@ -141,8 +141,9 @@ When drafting combined commit messages, changelogs, or summaries, order changes 
 1. Breaking Changes
 2. Features (`feat`)
 3. Bug Fixes (`fix`)
-4. Architecture & Code Refactoring (`refactor`)
-5. Build System & Dependencies (`build`)
-6. Continuous Integration & Workflows (`ci`)
-7. Code Quality, Lints, & Tests (`test`)
-8. Documentation & Housekeeping (`docs`, `style`, `chore`)
+4. Performance Improvements (`perf`) & Reverts (`revert`)
+5. Architecture & Code Refactoring (`refactor`)
+6. Build System & Dependencies (`build`)
+7. Continuous Integration & Workflows (`ci`)
+8. Code Quality, Lints, & Tests (`test`)
+9. Documentation & Housekeeping (`docs`, `style`, `chore`)

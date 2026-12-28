@@ -1,5 +1,5 @@
-<script>
-    import { settings } from "../../lib/store.ts";
+<script lang="ts">
+    import { settings, taskbarSpaceModalOpen } from "../../lib/store.ts";
     import { openUrl } from "../../lib/bridge.ts";
 
     import Toggle from "../ui/Toggle.svelte";
@@ -69,7 +69,7 @@
 {#if $settings}
     <div class="page">
         <h2>Overlay</h2>
-        {#if $settings.overlay?.taskbarSpaceConstrained && !dismissed}
+        {#if $settings.overlay?.visible && $settings.overlay?.taskbarSpaceConstrained && !dismissed}
             <div class="constraint-banner" role="alert">
                 <svg
                     class="banner-icon"
@@ -90,12 +90,19 @@
                         to prevent overlap. Consider reducing metrics or scale.
                     </span>
                     <span class="banner-tip">
-                        Tip: You can hide Windows Widgets to free taskbar space.
+                        Tip: Hide Windows Widgets, Task view, or Search to free taskbar space.
                     </span>
                     <div class="banner-actions">
                         <button
                             type="button"
                             class="banner-btn"
+                            onclick={() => taskbarSpaceModalOpen.set(true)}
+                        >
+                            Manage Taskbar Items
+                        </button>
+                        <button
+                            type="button"
+                            class="banner-btn banner-btn-secondary"
                             onclick={() => openUrl("ms-settings:taskbar")}
                         >
                             Open Taskbar Settings

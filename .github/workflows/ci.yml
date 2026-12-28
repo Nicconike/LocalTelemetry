@@ -36,8 +36,6 @@ jobs:
         steps:
             - name: Checkout Repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  fetch-depth: 0
 
             - name: Setup Bun
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -93,8 +91,6 @@ jobs:
         steps:
             - name: Checkout Repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  fetch-depth: 0
 
             - name: Setup Bun
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -124,8 +120,6 @@ jobs:
         steps:
             - name: Checkout Repository
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  fetch-depth: 0
 
             - name: Setup Bun
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -135,8 +129,6 @@ jobs:
                   bun install --frozen-lockfile --ignore-scripts
                   bun run build
               working-directory: src/LocalTelemetry.App/Settings/wwwroot
-              env:
-                  CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
             - name: Cache NuGet
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -152,6 +144,11 @@ jobs:
 
             - name: Format Check
               run: dotnet format --verify-no-changes
+
+            - name: Build Native OSD Hook (C++)
+              run: |
+                  cmake -S src/LocalTelemetry.OsdHook -B src/LocalTelemetry.OsdHook/build -A x64
+                  cmake --build src/LocalTelemetry.OsdHook/build --config Release
 
             - name: Build Solution
               run: dotnet build --configuration Debug

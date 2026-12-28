@@ -19,7 +19,7 @@ describe('store.ts', () => {
         expect(get(pristineSettings)).toBe('');
         expect(get(saveStatus)).toBe('idle');
         expect(get(nics)).toEqual([]);
-        expect(get(activePage)).toBe('general');
+        expect(get(activePage)).toBe('dashboard');
         expect(get(allTrafficHistory)).toEqual([]);
         expect(get(trafficHistory)).toEqual([]);
         expect(get(trafficToday)).toEqual({ downBytes: 0, upBytes: 0 });

@@ -298,6 +298,15 @@ public static class Log
 
     private static readonly (string Pattern, string Module)[] ModuleMappings =
     [
+        ("GamingOsd", "GamingOSD"),
+        ("OsdHookInjector", "GamingOSD"),
+        ("OsdSharedMemoryPublisher", "GamingOSD"),
+        ("RtssSharedMemoryWriter", "GamingOSD"),
+        ("GlobalHotkeyManager", "GamingOSD"),
+        ("EtwFpsCaptureProvider", "GamingOSD"),
+        ("FrameTimeAggregator", "GamingOSD"),
+        ("GameDiscovery", "GamingOSD"),
+        ("GameDetector", "GamingOSD"),
         ("/Overlay/", "Overlay"),
         ("/Settings/", "Settings"),
         ("/Tray/", "Tray"),
@@ -347,10 +356,15 @@ public static class Log
     /// <summary>Defines the logging severity levels.</summary>
     public enum Level
     {
+        /// <summary>Disables all log output.</summary>
         Off = 0,
+        /// <summary>Logs only errors.</summary>
         Error = 1,
+        /// <summary>Logs warnings and errors.</summary>
         Warning = 2,
+        /// <summary>Logs informational messages, warnings, and errors.</summary>
         Info = 3,
+        /// <summary>Logs verbose diagnostic messages and all higher severities.</summary>
         Debug = 4
     }
 
@@ -378,7 +392,7 @@ public static class Log
         string[] redundantPrefixes =
         [
             module + ":",
-            "App:", "Overlay:", "Hardware:", "Settings:", "Network:", "Config:", "System:", "Tray:", "Alerts:", "Notifier:",
+            "App:", "Overlay:", "GamingOSD:", "Hardware:", "Settings:", "Network:", "Config:", "System:", "Tray:", "Alerts:", "Notifier:",
             "BrandDetection:", "DiskQuery:", "SRUM:", "NetUsage:", "TrafficHistoryStore:", "SetStartup:"
         ];
 
@@ -650,36 +664,43 @@ public static class Log
     }
 
     // System log (always Full, for developer use)
+    /// <summary>Writes a debug-level message to the system log.</summary>
     public static void Debug(string message, [CallerFilePath] string? callerPath = null)
     {
         Write(_sysWriter, Level.Debug, message, callerPath, null);
     }
 
+    /// <summary>Writes a debug-level message with an exception to the system log.</summary>
     public static void Debug(Exception ex, string message, [CallerFilePath] string? callerPath = null)
     {
         Write(_sysWriter, Level.Debug, message, callerPath, ex);
     }
 
+    /// <summary>Writes an informational message to the system log.</summary>
     public static void Info(string message, [CallerFilePath] string? callerPath = null)
     {
         Write(_sysWriter, Level.Info, message, callerPath, null);
     }
 
+    /// <summary>Writes a warning message to the system log.</summary>
     public static void Warn(string message, [CallerFilePath] string? callerPath = null)
     {
         Write(_sysWriter, Level.Warning, message, callerPath, null);
     }
 
+    /// <summary>Writes a warning message with an exception to the system log.</summary>
     public static void Warn(Exception ex, string message, [CallerFilePath] string? callerPath = null)
     {
         Write(_sysWriter, Level.Warning, message, callerPath, ex);
     }
 
+    /// <summary>Writes an error message to the system log.</summary>
     public static void Error(string message, [CallerFilePath] string? callerPath = null)
     {
         Write(_sysWriter, Level.Error, message, callerPath, null);
     }
 
+    /// <summary>Writes an error message with an exception to the system log.</summary>
     public static void Error(Exception ex, string message, [CallerFilePath] string? callerPath = null)
     {
         Write(_sysWriter, Level.Error, message, callerPath, ex);
@@ -703,18 +724,21 @@ public static class Log
         }
     }
 
+    /// <summary>Writes an informational entry to the metrics log.</summary>
     public static void InfoMetric(string message, [CallerFilePath] string? callerPath = null)
     {
         EnsureMetricWriter();
         Write(_metricWriter, Level.Info, message, callerPath, null);
     }
 
+    /// <summary>Writes an error entry to the metrics log.</summary>
     public static void ErrorMetric(string message, [CallerFilePath] string? callerPath = null)
     {
         EnsureMetricWriter();
         Write(_metricWriter, Level.Error, message, callerPath, null);
     }
 
+    /// <summary>Writes an error entry with an exception to the metrics log.</summary>
     public static void ErrorMetric(Exception ex, string message, [CallerFilePath] string? callerPath = null)
     {
         EnsureMetricWriter();

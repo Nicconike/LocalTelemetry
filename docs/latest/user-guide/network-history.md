@@ -48,7 +48,7 @@ On startup, LocalTelemetry reads the Windows System Resource Usage Monitor datab
 
 ### On-Demand Date Range Import
 
-Under **Windows Network Usage** on the Traffic page, select quick presets (**Last 7 Days**, **Last 14 Days**, **Last 30 Days**) or custom date pickers. Click **Import from Windows** to backfill historical usage.
+Under **Windows Network Usage** on the Traffic page, select quick presets (**Last 7 Days**, **Last 14 Days**, **Last 30 Days**, **Last 60 Days**) or custom date pickers. Click **Import from Windows** to backfill historical usage.
 
 ### Backup Export & Import
 
@@ -57,7 +57,7 @@ Under **Windows Network Usage** on the Traffic page, select quick presets (**Las
 
 ---
 
-## :shield-check: Privacy & Local Storage
+## :lock: Privacy & Local Storage
 
 All network records are stored strictly on your local machine:
 

@@ -85,6 +85,8 @@ describe('Slider.svelte', () => {
         expect(document.querySelector('.slider-header')).toBeNull();
 
         input.value = '75';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await tick();
         input.dispatchEvent(new Event('change', { bubbles: true }));
         await tick();
         expect(changedVal).toBe('75');
@@ -98,5 +100,33 @@ describe('Slider.svelte', () => {
         });
         await tick();
         expect(document.body.textContent).toContain('50');
+    });
+
+    it('shows reset button when value differs from defaultValue and resets on click', async () => {
+        let inputVal = '';
+        let changeVal = '';
+        component = mount(Slider, {
+            target: document.body,
+            props: {
+                label: 'Scale',
+                value: 150,
+                defaultValue: 100,
+                min: 50,
+                max: 200,
+                unit: '%',
+                oninput: (e: any) => { inputVal = e.currentTarget.value; },
+                onchange: (e: any) => { changeVal = e.currentTarget.value; },
+            },
+        });
+        await tick();
+
+        const resetBtn = document.querySelector('.reset-btn') as HTMLButtonElement;
+        expect(resetBtn).not.toBeNull();
+        resetBtn.click();
+        await tick();
+
+        expect(inputVal).toBe('100');
+        expect(changeVal).toBe('100');
+        expect(document.querySelector('.reset-btn')).toBeNull();
     });
 });

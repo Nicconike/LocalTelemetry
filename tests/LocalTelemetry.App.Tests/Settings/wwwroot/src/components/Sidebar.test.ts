@@ -184,4 +184,24 @@ describe('Sidebar.svelte', () => {
         await tick();
         expect(dispatched).toBe('about');
     });
+
+    it('renders systemInfo version fallbacks and rechecks updates when includePrereleases toggles', async () => {
+        const { systemInfo } = await import('../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store.ts');
+        systemInfo.set({ version: '1.3.0-beta.5' } as any);
+        settings.set({ updates: { includePrereleases: true, checkFrequency: 'weekly' } } as any);
+
+        component = mount(Sidebar, { target: document.body });
+        await tick();
+        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.3.0-beta.5');
+
+        // Toggle includePrereleases -> false triggers $effect and maps 1.3.0-* to v1.2.0
+        settings.set({ updates: { includePrereleases: false, checkFrequency: 'weekly' } } as any);
+        await tick();
+        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.2.0');
+
+        // Non-1.3.0 version strips prerelease suffix
+        systemInfo.set({ version: '1.2.5' } as any);
+        await tick();
+        expect(document.querySelector('.version-btn')?.textContent?.trim()).toBe('v1.2.5');
+    });
 });

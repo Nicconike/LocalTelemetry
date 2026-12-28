@@ -250,7 +250,7 @@ public sealed class PawnIoDevice : IPawnIoTransport
     /// </summary>
     /// <returns><see langword="true"/> if installation succeeded or already installed.</returns>
     /// <summary>
-    /// Test seam: replaces <see cref="Process.Start"/> for all elevated launches
+    /// Test seam: replaces <see cref="Process.Start(ProcessStartInfo)"/> for all elevated launches
     /// (installer, <c>sc.exe</c>). Returns the process exit code; <see langword="null"/>
     /// means the process could not be started.
     /// </summary>

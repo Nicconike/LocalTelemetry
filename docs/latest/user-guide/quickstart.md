@@ -55,16 +55,22 @@ LocalTelemetry supports command-line arguments for scripts and Windows shortcuts
 ```powershell
 # Open the Settings window directly
 LocalTelemetry.exe --settings
+
+# Launch in hardware-free demo mode with sample telemetry
+LocalTelemetry.exe --demo
 ```
 
 - If LocalTelemetry is running in the background, `--settings` signals the primary process to foreground the Settings window.
 - If LocalTelemetry is not running, `--settings` starts an isolated out-of-process Settings shell.
+- Pass `--demo` to preview the Dashboard, Taskbar Overlay, and Gaming OSD with deterministic sample data.
 
 ## :sport-shoe: Next Steps
 
 Explore the detailed feature guides:
 
+- View live hardware sparklines and GPU processes in [Live Telemetry Dashboard](./dashboard.md).
 - Configure overlay docking and multi-monitor setup in [System Tray & Taskbar Overlay](./tray-and-overlay.md).
+- Set up in-game FPS and frame-time overlays in [Gaming OSD & FPS Overlay](./gaming-osd.md).
 - Review all supported metrics and polling sources in [Telemetry Metrics & Sensors](./metrics-and-sensors.md).
 - Track daily and monthly internet bandwidth in [Traffic & Network History](./network-history.md).
 - Set thermal limits and alert popups in [Threshold Alerts & Toast Notifications](./alerts-and-notifications.md).

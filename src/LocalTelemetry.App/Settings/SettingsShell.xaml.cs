@@ -90,6 +90,8 @@ public sealed partial class SettingsShell : Window, IDisposable
     private DateTime _lastUsageCheckTime;
     private Process? _currentProcess;
 
+    internal static Action<string>? ClipboardSetAction { get; set; }
+
     private static readonly JsonSerializerOptions JsonOut = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -434,7 +436,7 @@ public sealed partial class SettingsShell : Window, IDisposable
                 ? t.GetString() ?? string.Empty
                 : string.Empty;
 
-            if (type is not ("getSettings" or "getNics" or "getSystemInfo" or "getTrafficMonths" or "getTrafficHistoryAll" or "getHistoryMonths" or "getHistoryData"))
+            if (type is not ("getSettings" or "getNics" or "getSystemInfo" or "getDiscoveredGames" or "getRunningProcesses" or "getTrafficMonths" or "getTrafficHistoryAll" or "getHistoryMonths" or "getHistoryData" or "getTaskbarItems" or "checkTaskbarSpace"))
             {
                 Log.Debug($"Received settings command '{type}'");
             }
@@ -452,6 +454,12 @@ public sealed partial class SettingsShell : Window, IDisposable
                 case "getNics": SendNics(); break;
                 case "getTrafficMonths": SendTrafficMonths(); break;
                 case "getSystemInfo": SendSystemInfo(); break;
+                case "getDiscoveredGames": SendDiscoveredGames(root); break;
+                case "getRunningProcesses": SendRunningProcesses(); break;
+                case "browseOsdExe": HandleBrowseOsdExe(root); break;
+                case "browseOsdGameFolder": HandleBrowseOsdGameFolder(); break;
+                case "copyDiagnosticReport": HandleCopyDiagnosticReport(); break;
+                case "getTelemetrySnapshot": SendTelemetrySnapshot(); break;
                 case "openUrl": HandleOpenUrl(root); break;
                 case "openFolder": HandleOpenFolder(root); break;
                 case "exportDatabase": HandleExportDatabase(root); break;
@@ -475,6 +483,9 @@ public sealed partial class SettingsShell : Window, IDisposable
                 case "importDat": HandleImportJson(json); break;
                 case "importWindowsUsage": LastImportTask = HandleImportWindowsUsage(root); break;
                 case "checkForUpdates": HandleCheckForUpdatesMsg(root); break;
+                case "getTaskbarItems": SendTaskbarItems(); break;
+                case "setTaskbarItem": HandleSetTaskbarItem(root); break;
+                case "checkTaskbarSpace": HandleCheckTaskbarSpace(); break;
                 case "log": HandleFrontendLog(root); break;
                 default: break;
             }
@@ -482,6 +493,116 @@ public sealed partial class SettingsShell : Window, IDisposable
         catch (JsonException ex) { Log.Error(ex, "Failed to parse incoming web message JSON"); }
         catch (Exception ex) { Log.Error(ex, "An error occurred while handling incoming web message"); }
     }
+
+    private readonly TaskbarItemsService _taskbarItemsService = new();
+
+    private void HandleCheckTaskbarSpace()
+    {
+        if (TaskbarSlotStatusProvider is null)
+        {
+            return;
+        }
+
+        (bool constrained, int availableWidth) = TaskbarSlotStatusProvider();
+        NotifyTaskbarSlotChanged(constrained, availableWidth);
+    }
+
+    private void SendTaskbarItems()
+    {
+        TaskbarItemsState state = _taskbarItemsService.GetState();
+        var envelope = new
+        {
+            type = "taskbarItems",
+            payload = new
+            {
+                widgetsEnabled = state.WidgetsEnabled,
+                taskViewEnabled = state.TaskViewEnabled,
+                searchMode = state.SearchMode,
+                combineButtonsAlways = state.CombineButtonsAlways,
+                widgetsLocked = state.WidgetsLocked,
+            }
+        };
+        PostJson(JsonSerializer.Serialize(envelope, JsonOut));
+    }
+
+    private void HandleSetTaskbarItem(JsonElement root)
+    {
+        if (!root.TryGetProperty(PayloadProp, out JsonElement payload))
+        {
+            return;
+        }
+
+        string item = payload.TryGetProperty("item", out JsonElement i) ? i.GetString() ?? string.Empty : string.Empty;
+        if (!payload.TryGetProperty("value", out JsonElement v))
+        {
+            return;
+        }
+
+        int intVal = v.ValueKind switch
+        {
+            JsonValueKind.True => 1,
+            JsonValueKind.False => 0,
+            JsonValueKind.Number => v.GetInt32(),
+            _ => -1,
+        };
+
+        if (intVal < 0)
+        {
+            return;
+        }
+
+        if (!_taskbarItemsService.SetItem(item, intVal))
+        {
+            Log.Warn($"Windows blocked changing taskbar {FormatTaskbarItemLabel(item)}; change it in Windows Taskbar Settings");
+            SendTaskbarItems();
+            return;
+        }
+
+        Log.Info($"Windows taskbar {FormatTaskbarItemAction(item, intVal)}");
+        SendTaskbarItems();
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(350);
+                if (TaskbarSlotStatusProvider is not null)
+                {
+                    (bool constrained, int availableWidth) = TaskbarSlotStatusProvider();
+                    _ = Dispatcher.BeginInvoke(() => NotifyTaskbarSlotChanged(constrained, availableWidth));
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "Failed to refresh taskbar slot status after taskbar item update");
+            }
+        });
+    }
+
+    private static string FormatTaskbarItemLabel(string item) => item switch
+    {
+        "widgets" => "Widgets",
+        "taskView" => "Task view",
+        "searchMode" => "Search",
+        "combineButtons" => "button combining",
+        _ => item,
+    };
+
+    private static string FormatTaskbarItemAction(string item, int value) => item switch
+    {
+        "widgets" => value != 0 ? "Widgets shown" : "Widgets hidden",
+        "taskView" => value != 0 ? "Task view shown" : "Task view hidden",
+        "searchMode" => value switch
+        {
+            0 => "Search set to Hidden",
+            1 => "Search set to Icon only",
+            2 => "Search set to Search box",
+            3 => "Search set to Icon and label",
+            _ => "Search updated",
+        },
+        "combineButtons" => value != 0 ? "buttons set to Always combine" : "buttons set to Never combine",
+        _ => "setting updated",
+    };
 
     private static void HandleFrontendLog(JsonElement root)
     {
@@ -747,6 +868,8 @@ public sealed partial class SettingsShell : Window, IDisposable
             return;
         }
 
+        TrafficHistoryStore.HistoryFile.ReloadIfChangedOnDisk();
+        SendAllTrafficHistory();
         SendTrafficToday();
         SendTrafficMonths();
     }
@@ -832,6 +955,15 @@ public sealed partial class SettingsShell : Window, IDisposable
     /// <summary>Debounced handler for <see cref="NetworkChange.NetworkAddressChanged"/>.</summary>
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
     {
+        if (!SkipShowForTesting && !Dispatcher.CheckAccess())
+        {
+            if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+            {
+                _ = Dispatcher.BeginInvoke(() => OnNetworkAddressChanged(sender, e));
+            }
+            return;
+        }
+
         if (!SkipShowForTesting && (!IsVisible || WindowState == WindowState.Minimized))
         {
             return;
@@ -861,6 +993,7 @@ public sealed partial class SettingsShell : Window, IDisposable
     // Traffic history
     private void SendAllTrafficHistory()
     {
+        TrafficHistoryStore.HistoryFile.ReloadIfChangedOnDisk();
         List<DailyRecord> allRecords = TrafficHistoryStore.GetAll();
         var mapped = allRecords.Select(r => new
         {
@@ -891,6 +1024,7 @@ public sealed partial class SettingsShell : Window, IDisposable
             return;
         }
 
+        TrafficHistoryStore.HistoryFile.ReloadIfChangedOnDisk();
         (long td, long tu) = TrafficHistoryStore.GetToday();
         var payload = new { downBytes = td, upBytes = tu };
         var envelope = new { type = "trafficToday", payload };
@@ -903,6 +1037,7 @@ public sealed partial class SettingsShell : Window, IDisposable
         {
             if (_webViewReady)
             {
+                SendAllTrafficHistory();
                 SendTrafficToday();
                 SendTrafficMonths();
             }
@@ -948,6 +1083,10 @@ public sealed partial class SettingsShell : Window, IDisposable
             days = trimmed.StartsWith('{') || trimmed.StartsWith('[') ? JsonlTrafficImporter.Import(trimmed) : DatImporter.Import(trimmed);
 
             TrafficHistoryStore.Save();
+            if (days > 0)
+            {
+                SignalDaemonTrafficUpdated();
+            }
             Log.Info($"User imported network usage database ({days} day{(days == 1 ? "" : "s")} recorded)");
 
             var envelope = new { type = "importDatResult", payload = new { daysImported = days } };
@@ -1019,6 +1158,7 @@ public sealed partial class SettingsShell : Window, IDisposable
                 return;
             }
 
+            Log.Info($"Manual Windows usage import requested ({start:dd-MM-yyyy} to {end:dd-MM-yyyy})");
             WindowsUsageImportResult result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end);
             PostWindowsImportResult(result.Success, result.DaysImported, result.DownBytes, result.UpBytes, result.Message ?? result.ErrorMessage);
 
@@ -1026,12 +1166,31 @@ public sealed partial class SettingsShell : Window, IDisposable
             {
                 SendAllTrafficHistory();
                 SendTrafficMonths();
+                SignalDaemonTrafficUpdated();
             }
         }
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to handle importWindowsUsage message");
             PostWindowsImportResult(false, 0, 0, 0, ex.Message);
+        }
+    }
+
+    private static void SignalDaemonTrafficUpdated()
+    {
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting(App.DaemonTrafficUpdatedEventName, out EventWaitHandle? ev))
+            {
+                using (ev)
+                {
+                    ev.Set();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to signal daemon traffic update event");
         }
     }
 
@@ -1086,6 +1245,97 @@ public sealed partial class SettingsShell : Window, IDisposable
     }
 
     // System info
+    private void SendRunningProcesses()
+    {
+        _ = Task.Run(() =>
+        {
+            List<string> procs = [.. Process.GetProcesses()
+                .Where(p =>
+                {
+                    try { return p.MainWindowHandle != IntPtr.Zero; }
+                    catch (Exception) { return false; }
+                })
+                .Select(p =>
+                {
+                    string name = p.ProcessName;
+                    p.Dispose();
+                    return name;
+                })
+                .Where(static n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(static n => n, StringComparer.OrdinalIgnoreCase)];
+
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!IsLoaded)
+                {
+                    return;
+                }
+                PostJson(JsonSerializer.Serialize(new { type = "runningProcesses", payload = procs }, JsonOut));
+            });
+        });
+    }
+
+    private void HandleBrowseOsdExe(JsonElement root)
+    {
+        string target = root.TryGetProperty("payload", out JsonElement p) && p.TryGetProperty("target", out JsonElement t)
+            ? t.GetString() ?? "include"
+            : "include";
+
+        Microsoft.Win32.OpenFileDialog dlg = new()
+        {
+            Title = "Select Game or Application Executable",
+            Filter = "Executable files (*.exe)|*.exe",
+            CheckFileExists = true,
+        };
+
+        if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FileName))
+        {
+            string procName = Path.GetFileNameWithoutExtension(dlg.FileName);
+            PostJson(JsonSerializer.Serialize(new { type = "browsedOsdExe", payload = new { processName = procName, target } }, JsonOut));
+        }
+    }
+
+    private void HandleBrowseOsdGameFolder()
+    {
+        Microsoft.Win32.OpenFolderDialog dlg = new()
+        {
+            Title = "Select Game Library Folder",
+        };
+
+        if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
+        {
+            PostJson(JsonSerializer.Serialize(new { type = "browsedOsdGameFolder", payload = new { folderPath = dlg.FolderName } }, JsonOut));
+        }
+    }
+
+    private void SendDiscoveredGames(JsonElement root)
+    {
+        List<string> customFolders = [.. _cfg.GamingOsd.CustomGameFolders];
+        if (root.TryGetProperty("payload", out JsonElement payload) &&
+            payload.TryGetProperty("customGameFolders", out JsonElement foldersEl) &&
+            foldersEl.ValueKind == JsonValueKind.Array)
+        {
+            customFolders = [.. foldersEl.EnumerateArray()
+                .Select(static e => e.GetString())
+                .Where(static s => !string.IsNullOrWhiteSpace(s))
+                .Select(static s => s!)];
+        }
+
+        _ = Task.Run(() =>
+        {
+            IReadOnlyList<DiscoveredGameInfo> games = GameDiscovery.DiscoverInstalledGames(customFolders);
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (!IsLoaded)
+                {
+                    return;
+                }
+                PostJson(JsonSerializer.Serialize(new { type = "discoveredGames", payload = games }, JsonOut));
+            });
+        });
+    }
+
     // System info
     private void SendSystemInfo()
     {
@@ -1095,14 +1345,32 @@ public sealed partial class SettingsShell : Window, IDisposable
         string deploymentMode = standardMode ? "Standard" : "Portable";
         string targetRuntime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
 
-        List<GpuInfoDto> gpuList = BuildGpuList();
-        (string Name, string Manufacturer)[] nics = SystemInfo.GetNics();
-        string systemType = SystemInfo.GetSystemTypeLabel();
+        _ = Services.LiveTelemetryIpc.TryRead(out _, out _, out int? ipcCpuTdp, out int? ipcCpuPl2, out float? ipcGpuTdp, out float? ipcGpuMaxTdp);
+        HardwareState? cachedState = HardwareInventory.ReadPreviousState(AppSettings.HardwareStatePath);
+        int? cpuTdpWatts = HardwareMonitor.CachedTdpWatts ?? ipcCpuTdp ?? cachedState?.CpuTdpWatts;
+        int? cpuPl2Watts = HardwareMonitor.CachedPl2Watts ?? ipcCpuPl2 ?? cachedState?.CpuPl2Watts;
 
-        long totalRamBytes = SystemInfo.GetTotalRamBytes();
+        List<GpuInfoDto> gpuList = ResolveGpuList(cachedState, ipcGpuTdp ?? cachedState?.GpuTdpWatts, ipcGpuMaxTdp ?? cachedState?.GpuMaxTdpWatts);
+        if (cpuTdpWatts > 0 || cpuPl2Watts > 0 || gpuList.Any(static g => !string.IsNullOrEmpty(g.TdpW)))
+        {
+            float? nvTdp = NvGpuMonitor.LatestData?.TdpW > 0 ? NvGpuMonitor.LatestData.Value.TdpW : ipcGpuTdp;
+            float? nvMaxTdp = NvGpuMonitor.LatestData?.MaxTdpW > 0 ? NvGpuMonitor.LatestData.Value.MaxTdpW : ipcGpuMaxTdp;
+            HardwareInventory.SaveCachedPowerLimitsIfMissing(AppSettings.HardwareStatePath, cpuTdpWatts, cpuPl2Watts, nvTdp, nvMaxTdp);
+            HardwareInventory.SaveCachedGpuDetailsIfMissing(
+                AppSettings.HardwareStatePath,
+                [.. gpuList.Select(static g => new CachedGpuSpec(g.Name, g.Vendor, g.Dedicated, g.VramGb, g.Driver, g.TdpW))]);
+        }
+
+        List<string> nics = cachedState?.Nics is { Count: > 0 } cachedNics
+            ? cachedNics
+            : [.. SystemInfo.GetNics().Select(static n => n.Name)];
+        string systemType = !string.IsNullOrEmpty(cachedState?.FormFactor) ? cachedState.FormFactor : SystemInfo.GetSystemTypeLabel();
+
+        long totalRamBytes = cachedState?.RamTotalBytes is > 0 ? cachedState.RamTotalBytes.Value : SystemInfo.GetTotalRamBytes();
         string? ramGbStr = totalRamBytes > 0
             ? $"{totalRamBytes / (1024.0 * 1024.0 * 1024.0):F1}" : null;
         List<DiskInfo> allDisks = SystemInfo.GetAllDisks();
+        string? primaryDiskModel = cachedState?.StaticDisks?.FirstOrDefault()?.Model;
 
         Dictionary<string, object?> payload = new()
         {
@@ -1111,23 +1379,24 @@ public sealed partial class SettingsShell : Window, IDisposable
             ["deploymentMode"] = deploymentMode,
             ["targetRuntime"] = targetRuntime,
             ["deviceName"] = Environment.MachineName,
-            ["os"] = SystemInfo.GetOsDisplayVersion(),
-            ["cpu"] = SystemInfo.GetCpuName(),
-            ["cpuVendor"] = SystemInfo.GetCpuVendor(),
-            ["cpuCores"] = SystemInfo.GetCpuCoreCount(),
-            ["cpuThreads"] = SystemInfo.GetCpuThreadCount(),
-            ["cpuBaseSpeedMhz"] = SystemInfo.GetCpuBaseSpeedMhz(),
-            ["cpuMaxSpeedMhz"] = SystemInfo.GetCpuMaxSpeedMhz(),
-            ["cpuSocket"] = SystemInfo.GetCpuSocket(),
-            ["cpuTdpWatts"] = HardwareMonitor.CachedTdpWatts,
+            ["os"] = !string.IsNullOrEmpty(cachedState?.OsVersion) ? cachedState.OsVersion : SystemInfo.GetOsDisplayVersion(),
+            ["cpu"] = !string.IsNullOrEmpty(cachedState?.CpuName) ? cachedState.CpuName : SystemInfo.GetCpuName(),
+            ["cpuVendor"] = !string.IsNullOrEmpty(cachedState?.CpuVendor) ? cachedState.CpuVendor : SystemInfo.GetCpuVendor(),
+            ["cpuCores"] = cachedState?.CpuCores is > 0 ? cachedState.CpuCores.Value : SystemInfo.GetCpuCoreCount(),
+            ["cpuThreads"] = cachedState?.CpuThreads is > 0 ? cachedState.CpuThreads.Value : SystemInfo.GetCpuThreadCount(),
+            ["cpuBaseSpeedMhz"] = cachedState?.CpuBaseSpeedMhz is > 0 ? cachedState.CpuBaseSpeedMhz.Value : SystemInfo.GetCpuBaseSpeedMhz(),
+            ["cpuMaxSpeedMhz"] = cachedState?.CpuMaxSpeedMhz is > 0 ? cachedState.CpuMaxSpeedMhz.Value : SystemInfo.GetCpuMaxSpeedMhz(),
+            ["cpuSocket"] = !string.IsNullOrEmpty(cachedState?.CpuSocket) ? cachedState.CpuSocket : SystemInfo.GetCpuSocket(),
+            ["cpuTdpWatts"] = cpuTdpWatts,
+            ["cpuPl2Watts"] = cpuPl2Watts,
             ["gpus"] = gpuList,
-            ["installedRamGb"] = SystemInfo.GetInstalledRamGb(),
+            ["installedRamGb"] = cachedState?.InstalledRamGb is > 0 ? cachedState.InstalledRamGb.Value : SystemInfo.GetInstalledRamGb(),
             ["ramGb"] = ramGbStr,
-            ["ramMfr"] = SystemInfo.GetRamManufacturer(),
-            ["ramSpeed"] = SystemInfo.GetRamSpeed(),
-            ["ramSlots"] = SystemInfo.GetRamModuleCount(),
-            ["ramModules"] = SystemInfo.GetRamModules(),
-            ["disk"] = SystemInfo.GetDiskModel(),
+            ["ramMfr"] = !string.IsNullOrEmpty(cachedState?.RamMfr) ? cachedState.RamMfr : SystemInfo.GetRamManufacturer(),
+            ["ramSpeed"] = !string.IsNullOrEmpty(cachedState?.RamSpeed) ? cachedState.RamSpeed : SystemInfo.GetRamSpeed(),
+            ["ramSlots"] = cachedState?.RamSlots is > 0 ? cachedState.RamSlots.Value : SystemInfo.GetRamModuleCount(),
+            ["ramModules"] = cachedState?.RamModules is { Count: > 0 } cachedModules ? cachedModules : SystemInfo.GetRamModules(),
+            ["disk"] = !string.IsNullOrEmpty(primaryDiskModel) ? primaryDiskModel : SystemInfo.GetDiskModel(),
             ["disks"] = allDisks.Select(d => new
             {
                 model = d.Model,
@@ -1145,20 +1414,28 @@ public sealed partial class SettingsShell : Window, IDisposable
                 totalWrittenTb = d.TotalWrittenTb.HasValue ? $"{d.TotalWrittenTb.Value:F1}" : null,
                 totalReadTb = d.TotalReadTb.HasValue ? $"{d.TotalReadTb.Value:F1}" : null,
             }).ToList(),
-            ["motherboardMfr"] = SystemInfo.GetMotherboardManufacturer(),
-            ["motherboardModel"] = SystemInfo.GetMotherboardProductName(),
-            ["motherboardVersion"] = SystemInfo.GetMotherboardVersion(),
-            ["motherboardSerial"] = SystemInfo.GetMotherboardSerial(),
-            ["bios"] = SystemInfo.GetBiosVersion(),
-            ["biosUefi"] = SystemInfo.GetBiosIsUefi(),
-            ["systemModel"] = SystemInfo.GetSystemModel(),
-            ["ramType"] = SystemInfo.GetRamType(),
-            ["nics"] = nics.Select(n => n.Name).ToList(),
+            ["motherboardMfr"] = !string.IsNullOrEmpty(cachedState?.MotherboardMfr) ? cachedState.MotherboardMfr : SystemInfo.GetMotherboardManufacturer(),
+            ["motherboardModel"] = !string.IsNullOrEmpty(cachedState?.MotherboardModel) ? cachedState.MotherboardModel : SystemInfo.GetMotherboardProductName(),
+            ["motherboardVersion"] = !string.IsNullOrEmpty(cachedState?.MotherboardVersion) ? cachedState.MotherboardVersion : SystemInfo.GetMotherboardVersion(),
+            ["motherboardSerial"] = !string.IsNullOrEmpty(cachedState?.MotherboardSerial) ? cachedState.MotherboardSerial : SystemInfo.GetMotherboardSerial(),
+            ["bios"] = !string.IsNullOrEmpty(cachedState?.BiosVersion) ? cachedState.BiosVersion : SystemInfo.GetBiosVersion(),
+            ["biosUefi"] = cachedState?.BiosUefi ?? SystemInfo.GetBiosIsUefi(),
+            ["systemModel"] = !string.IsNullOrEmpty(cachedState?.SystemModelName) ? cachedState.SystemModelName : SystemInfo.GetSystemModel(),
+            ["ramType"] = !string.IsNullOrEmpty(cachedState?.RamType) ? cachedState.RamType : SystemInfo.GetRamType(),
+            ["nics"] = nics,
             ["systemType"] = systemType,
             ["exeDir"] = AppSettings.ExeDir,
             ["dataDir"] = AppSettings.DataDir,
             ["logsDir"] = AppSettings.LogsDir,
             ["isStandardMode"] = AppSettings.IsStandardMode,
+            ["compatibility"] = BuildCompatibilityReport().Capabilities.Select(c => new
+            {
+                name = c.Name,
+                category = c.Category,
+                state = c.State.ToString(),
+                provider = c.Provider,
+                reason = c.Reason,
+            }).ToList(),
         };
 
         AppendPowerInfo(payload, systemType == "Laptop");
@@ -1169,6 +1446,164 @@ public sealed partial class SettingsShell : Window, IDisposable
             payload,
         };
         PostJson(JsonSerializer.Serialize(envelope, JsonOut));
+    }
+
+    private void SendTelemetrySnapshot()
+    {
+        if (!_webViewReady)
+        {
+            return;
+        }
+
+        TelemetrySnapshot snap = HardwareMonitor.LatestSnapshot ?? TelemetrySnapshot.Empty;
+        if (HardwareMonitor.LatestSnapshot is null &&
+            Services.LiveTelemetryIpc.TryRead(out TelemetrySnapshot? ipcSnap, out _) &&
+            ipcSnap is not null)
+        {
+            snap = ipcSnap;
+        }
+
+        var envelope = new
+        {
+            type = "telemetrySnapshot",
+            payload = snap,
+        };
+        PostJson(JsonSerializer.Serialize(envelope, JsonOut));
+    }
+
+    private static ISystemInfo ActiveSystemInfo =>
+        App.IsDemoMode ? DemoTelemetryProvider.SystemInfo : new SystemInfoWrapper();
+
+    private static CompatibilityReport BuildCompatibilityReport()
+    {
+        TelemetryProbeSnapshot? probes = HardwareMonitor.CachedProbeSnapshot;
+        if (probes is null && Services.LiveTelemetryIpc.TryRead(out _, out TelemetryProbeSnapshot? ipcProbes))
+        {
+            probes = ipcProbes;
+        }
+
+        return TelemetryCompatibilityEvaluator.Evaluate(ActiveSystemInfo, probes ?? CreateFallbackProbeSnapshot());
+    }
+
+    private static TelemetryProbeSnapshot CreateFallbackProbeSnapshot()
+    {
+        bool isElevated = false;
+        try
+        {
+            using System.Security.Principal.WindowsIdentity identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            System.Security.Principal.WindowsPrincipal principal = new(identity);
+            isElevated = principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed checking process elevation in SettingsShell");
+        }
+
+        string pawnIoPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PawnIO", "PawnIO.sys");
+        string srumPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sru", "SRUDB.dat");
+        return new TelemetryProbeSnapshot(
+            IsElevated: isElevated,
+            PawnIoInstalled: File.Exists(pawnIoPath),
+            PawnIoConnected: false,
+            NvmlActive: false,
+            AdlActive: false,
+            IgclActive: false,
+            WddmActive: false,
+            IntelPowerGadgetActive: false,
+            SrumAvailable: isElevated && File.Exists(srumPath));
+    }
+
+    private void HandleCopyDiagnosticReport()
+    {
+        try
+        {
+            (string version, _) = GetAppVersionInfo();
+            CompatibilityReport compat = BuildCompatibilityReport();
+            (bool constrained, int availableWidth) = TaskbarSlotStatusProvider?.Invoke() ?? (false, 0);
+            HardwareState? hwState = HardwareInventory.ReadPreviousState(AppSettings.HardwareStatePath);
+            string? primaryGpuTdp = hwState?.GpuDetails?.FirstOrDefault(static g => g.Dedicated && !string.IsNullOrEmpty(g.TdpW))?.TdpW;
+            DiagnosticReportContext diagCtx = new(
+                TargetRuntime: System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                DeploymentMode: AppSettings.IsStandardMode ? "Standard" : "Portable",
+                CpuTdpWatts: HardwareMonitor.CachedTdpWatts ?? hwState?.CpuTdpWatts,
+                CpuPl2Watts: HardwareMonitor.CachedPl2Watts ?? hwState?.CpuPl2Watts,
+                PrimaryGpuTdp: primaryGpuTdp,
+                TaskbarSpaceConstrained: constrained,
+                AvailableSlotWidth: availableWidth,
+                RecentLogErrors: ReadRecentLogWarningsAndErrors(25));
+
+            string markdown = SanitizedReportExporter.ExportMarkdown(ActiveSystemInfo, compat, _cfg, version, diagCtx);
+
+            if (ClipboardSetAction is not null)
+            {
+                ClipboardSetAction(markdown);
+            }
+            else if (!SkipWebView2InitForTesting)
+            {
+                System.Windows.Clipboard.SetText(markdown);
+            }
+
+            PostJson(JsonSerializer.Serialize(new
+            {
+                type = "diagnosticReportResult",
+                payload = new { success = true, markdown },
+            }, JsonOut));
+        }
+        catch (Exception ex)
+        {
+            Log.Warn(ex, "Failed to export sanitized diagnostic report");
+            PostJson(JsonSerializer.Serialize(new
+            {
+                type = "diagnosticReportResult",
+                payload = new { success = false, error = ex.Message },
+            }, JsonOut));
+        }
+    }
+
+    private static List<string> ReadRecentLogWarningsAndErrors(int maxLines)
+    {
+        List<string> lines = [];
+        try
+        {
+            if (!Directory.Exists(AppSettings.LogsDir))
+            {
+                return lines;
+            }
+
+            string? latestLog = Directory.GetFiles(AppSettings.LogsDir, "lt_system*.log")
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+            if (string.IsNullOrEmpty(latestLog))
+            {
+                return lines;
+            }
+
+            using FileStream fs = new(latestLog, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using StreamReader reader = new(fs);
+            Queue<string> tail = new(maxLines);
+            while (reader.ReadLine() is { } line)
+            {
+                if (!line.Contains("[ERR]", StringComparison.Ordinal) && !line.Contains("[WRN]", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (tail.Count >= maxLines)
+                {
+                    tail.Dequeue();
+                }
+
+                tail.Enqueue(line);
+            }
+
+            lines.AddRange(tail);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to read recent warning/error log lines for diagnostic report");
+        }
+
+        return lines;
     }
 
     private static (string version, string buildDate) GetAppVersionInfo()
@@ -1280,12 +1715,37 @@ public sealed partial class SettingsShell : Window, IDisposable
         }
     }
 
-    private sealed record GpuInfoDto(string Name, string Vendor, bool Dedicated, string? VramGb, string? Driver, string? TdpW);
+    internal sealed record GpuInfoDto(string Name, string Vendor, bool Dedicated, string? VramGb, string? Driver, string? TdpW);
 
-    private static List<GpuInfoDto> BuildGpuList()
+    internal static List<GpuInfoDto> ResolveGpuList(HardwareState? cachedState, float? ipcGpuTdp, float? ipcGpuMaxTdp)
+    {
+        if (cachedState?.GpuDetails is { Count: > 0 } cachedGpus)
+        {
+            bool allDedicatedHaveTdp = cachedGpus
+                .Where(static g => g.Dedicated)
+                .All(static g => !string.IsNullOrEmpty(g.TdpW));
+            bool allHaveDriver = cachedGpus.All(static g => !string.IsNullOrEmpty(g.Driver));
+            if (allDedicatedHaveTdp && allHaveDriver)
+            {
+                return [.. cachedGpus.Select(static g => new GpuInfoDto(
+                    g.Name,
+                    g.Vendor,
+                    g.Dedicated,
+                    g.VramGb,
+                    g.Vendor == NvidiaVendor ? SystemInfo.FormatNvidiaWddmDriverVersion(g.Driver) : g.Driver,
+                    g.TdpW))];
+            }
+        }
+
+        return BuildGpuListWithIpc(ipcGpuTdp, ipcGpuMaxTdp);
+    }
+
+    internal static List<GpuInfoDto> BuildGpuList() => BuildGpuListWithIpc(null, null);
+
+    private static List<GpuInfoDto> BuildGpuListWithIpc(float? ipcGpuTdp, float? ipcGpuMaxTdp)
     {
         (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)[] gpus = SystemInfo.GetGpus();
-        if (gpus.Any(g => g.Vendor == NvidiaVendor) && !NvGpuMonitor.LatestData.HasValue)
+        if (gpus.Any(g => g.Vendor == NvidiaVendor) && (!NvGpuMonitor.LatestData.HasValue || NvGpuMonitor.LatestData.Value.TdpW <= 0 || NvGpuMonitor.LatestData.Value.MaxTdpW <= 0) && !(ipcGpuTdp > 0 && ipcGpuMaxTdp > 0))
         {
             using NvGpuMonitor nvml = new();
             if (nvml.IsAvailable)
@@ -1295,13 +1755,16 @@ public sealed partial class SettingsShell : Window, IDisposable
         }
 
         using AmdGpuMonitor? amdMon = gpus.Any(g => g.Vendor == "AMD" && g.IsDedicated) ? new AmdGpuMonitor() : null;
-        float? amdTdpW = amdMon?.IsAvailable == true ? amdMon.GetPowerLimitW() : null;
+        (float amdDefaultW, float amdMaxW) = amdMon?.IsAvailable == true ? amdMon.GetPowerLimitsW() : (0f, 0f);
+
+        using IntelGpuMonitor? intelMon = gpus.Any(g => g.Vendor == "Intel") ? new IntelGpuMonitor() : null;
+        (float intelBaseW, float intelMaxW) = intelMon?.IsAvailable == true ? intelMon.GetPowerLimitsW() : (0f, 0f);
 
         return [.. gpus.Select(g =>
         {
             string? vramGb = FormatGpuVramGb(g);
-            string? driver = g.Vendor == NvidiaVendor ? NvGpuMonitor.LatestDriverVersion : g.DriverVersion;
-            string? tdpW = FormatGpuTdpW(g, amdTdpW);
+            string? driver = g.DriverVersion;
+            string? tdpW = FormatGpuTdpWWithIpc(g, amdDefaultW, amdMaxW, intelBaseW, intelMaxW, ipcGpuTdp, ipcGpuMaxTdp);
 
             return new GpuInfoDto(g.Name, g.Vendor, g.IsDedicated, vramGb, driver, tdpW);
         })];
@@ -1317,14 +1780,46 @@ public sealed partial class SettingsShell : Window, IDisposable
         };
     }
 
-    private static string? FormatGpuTdpW((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g, float? amdTdpW)
+    internal static string? FormatGpuTdpW((string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g, float? amdTdpW)
+        => FormatGpuTdpWWithIpc(g, 0f, amdTdpW ?? 0f, 0f, 0f, null, null);
+
+    private static string? FormatGpuTdpWWithIpc(
+        (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion) g,
+        float amdDefaultW,
+        float amdMaxW,
+        float intelBaseW,
+        float intelMaxW,
+        float? ipcGpuTdp,
+        float? ipcGpuMaxTdp)
     {
+        float nvTdp = NvGpuMonitor.LatestData?.TdpW ?? 0f;
+        if (nvTdp <= 0 && ipcGpuTdp > 0)
+        {
+            nvTdp = ipcGpuTdp.Value;
+        }
+
+        float nvMaxTdp = NvGpuMonitor.LatestData?.MaxTdpW ?? 0f;
+        if (nvMaxTdp <= 0 && ipcGpuMaxTdp > 0)
+        {
+            nvMaxTdp = ipcGpuMaxTdp.Value;
+        }
+
         return g.Vendor switch
         {
-            NvidiaVendor when NvGpuMonitor.LatestData.HasValue && NvGpuMonitor.LatestData.Value.TdpW > 0
-                => $"{NvGpuMonitor.LatestData.Value.TdpW:F0} W",
-            "AMD" when amdTdpW.HasValue && amdTdpW.Value > 0
-                => $"{amdTdpW.Value:F0} W",
+            NvidiaVendor => FormatDualPowerLimit(nvTdp, nvMaxTdp),
+            "AMD" => FormatDualPowerLimit(amdDefaultW, amdMaxW),
+            "Intel" => FormatDualPowerLimit(intelBaseW, intelMaxW),
+            _ => null,
+        };
+    }
+
+    private static string? FormatDualPowerLimit(float baseW, float maxW)
+    {
+        return (baseW > 0, maxW > baseW, maxW > 0) switch
+        {
+            (true, true, _) => $"{baseW:F0} W ({maxW:F0} W Max)",
+            (true, false, _) => $"{baseW:F0} W",
+            (false, _, true) => $"{maxW:F0} W",
             _ => null,
         };
     }
@@ -1332,15 +1827,16 @@ public sealed partial class SettingsShell : Window, IDisposable
     // Settings application
     private void ApplySettings(JsonElement payload)
     {
-        SettingsDto? dto = JsonSerializer.Deserialize<SettingsDto>(payload.GetRawText(), JsonIn);
-        if (dto is null)
-        {
-            Log.Error("Failed to apply settings due to invalid payload data");
-            PostJson("{\"type\":\"saved\",\"error\":\"invalid payload\"}");
-            return;
-        }
         try
         {
+            SettingsDto? dto = JsonSerializer.Deserialize<SettingsDto>(payload.GetRawText(), JsonIn);
+            if (dto is null)
+            {
+                Log.Error("Failed to apply settings due to invalid payload data");
+                PostJson("{\"type\":\"saved\",\"error\":\"invalid payload\"}");
+                return;
+            }
+
             bool beforeStartup = _cfg.RunAtStartup;
             string before = JsonSerializer.Serialize(_cfg, JsonOut);
             SettingsDtoMapping.ApplyTo(_cfg, dto);
@@ -1396,6 +1892,10 @@ public sealed partial class SettingsShell : Window, IDisposable
                                                || c.Path.Equals(OverlayRow1Path, StringComparison.OrdinalIgnoreCase)
                                                || c.Path.Equals(OverlayMetricsPath, StringComparison.OrdinalIgnoreCase))];
 
+        bool osdPresetChanged = rawChanges.Any(c =>
+            c.Path.Equals("gamingosd.preset", StringComparison.OrdinalIgnoreCase) &&
+            !c.NewVal.Trim('"').Trim().Equals("custom", StringComparison.OrdinalIgnoreCase));
+
         List<string> result = [.. rawChanges
             .Where(c => !c.Path.StartsWith("alerts.", StringComparison.OrdinalIgnoreCase)
                      && !c.Path.StartsWith(groupColorsPrefix, StringComparison.OrdinalIgnoreCase)
@@ -1403,7 +1903,8 @@ public sealed partial class SettingsShell : Window, IDisposable
                      && !c.Path.Equals(OverlayLayoutPresetPath, StringComparison.OrdinalIgnoreCase)
                      && !c.Path.Equals(OverlayColumnsPath, StringComparison.OrdinalIgnoreCase)
                      && !c.Path.Equals(OverlayRow1Path, StringComparison.OrdinalIgnoreCase)
-                     && !c.Path.Equals(OverlayMetricsPath, StringComparison.OrdinalIgnoreCase))
+                     && !c.Path.Equals(OverlayMetricsPath, StringComparison.OrdinalIgnoreCase)
+                     && !(osdPresetChanged && IsOsdPresetControlledPath(c.Path)))
             .Select(c => FormatHumanReadableChange(c.Path, c.OldVal, c.NewVal))
             .Where(s => !string.IsNullOrWhiteSpace(s))];
 
@@ -1562,6 +2063,7 @@ public sealed partial class SettingsShell : Window, IDisposable
         ["cpu_temp"] = "cpu",
         ["cpu_freq"] = "cpu",
         ["cpu_power"] = "cpu",
+        ["cpu_fan"] = "cpu",
         ["ram_pct"] = "ram",
         ["ram_used"] = "ram",
         ["gpu_pct"] = "gpu",
@@ -1569,6 +2071,7 @@ public sealed partial class SettingsShell : Window, IDisposable
         ["gpu_vram"] = "gpu",
         ["gpu_freq"] = "gpu",
         ["gpu_power"] = "gpu",
+        ["gpu_fan"] = "gpu",
         ["net_down"] = "net",
         ["net_up"] = "net",
         ["net_total"] = "net",
@@ -1638,6 +2141,13 @@ public sealed partial class SettingsShell : Window, IDisposable
         return result;
     }
 
+    private static bool IsOsdPresetControlledPath(string path)
+    {
+        string norm = path.ToLowerInvariant();
+        return norm is "gamingosd.layout" or "gamingosd.graphheightpx"
+            || norm.StartsWith("gamingosd.show", StringComparison.Ordinal);
+    }
+
     private static string CapitalizeGroupName(string group)
     {
         return group.ToLowerInvariant() switch
@@ -1686,7 +2196,10 @@ public sealed partial class SettingsShell : Window, IDisposable
 
     private static string FormatHumanReadableChange(string path, string oldVal, string newVal)
     {
-        static string Clean(string val) => val.Trim('"').Trim();
+        static string Clean(string val)
+        {
+            return val.Trim('"').Trim();
+        }
 
         oldVal = Clean(oldVal);
         newVal = Clean(newVal);
@@ -1775,6 +2288,89 @@ public sealed partial class SettingsShell : Window, IDisposable
     {
         return normPath switch
         {
+            "gamingosd.enabled" => $"On-Screen Display (OSD) {ToggleStr(newVal)}",
+            "gamingosd.autoshowingames" => $"OSD auto-show in games {ToggleStr(newVal)}",
+            "gamingosd.previewondesktop" => $"OSD desktop preview {ToggleStr(newVal)}",
+            "gamingosd.preset" => $"OSD preset changed to '{newVal}'",
+            "gamingosd.refreshintervalms" => $"OSD refresh rate set to {newVal} ms",
+            "gamingosd.targetprocessname" => $"OSD target process set to {(string.IsNullOrWhiteSpace(newVal) ? "Auto (Foreground)" : newVal)}",
+            "gamingosd.corner" => $"OSD corner changed to {newVal}",
+            "gamingosd.layout" => $"OSD layout changed to {newVal}",
+            "gamingosd.togglehotkey" => $"OSD toggle hotkey set to {newVal}",
+            "gamingosd.cyclepresethotkey" => $"OSD preset hotkey set to {newVal}",
+            "gamingosd.resetstatshotkey" => $"OSD reset hotkey set to {newVal}",
+            "gamingosd.togglebenchmarkhotkey" => $"OSD benchmark CSV hotkey set to {newVal}",
+            "gamingosd.usethresholdcolors" => $"OSD dynamic threshold colors {ToggleStr(newVal)}",
+            "gamingosd.showinlinebars" => $"OSD inline utilization bars {ToggleStr(newVal)}",
+            "gamingosd.autodetectinstalledgames" => $"OSD auto-detect installed games {ToggleStr(newVal)}",
+            "gamingosd.detectfullscreen3dapps" => $"OSD fullscreen 3D fallback {ToggleStr(newVal)}",
+            "gamingosd.offsetx" => $"OSD horizontal margin set to {newVal} px",
+            "gamingosd.offsety" => $"OSD vertical margin set to {newVal} px",
+            "gamingosd.scale" => $"OSD scale set to {newVal}",
+            "gamingosd.paddingpx" => $"OSD padding set to {newVal} px",
+            "gamingosd.cornerradiuspx" => $"OSD corner radius set to {newVal} px",
+            "gamingosd.fontfamily" => $"OSD font family set to '{newVal}'",
+            "gamingosd.fontsizept" => $"OSD font size set to {newVal} pt",
+            "gamingosd.fontbold" => $"OSD bold text {ToggleStr(newVal)}",
+            "gamingosd.textshadow" => $"OSD text outline/shadow {ToggleStr(newVal)}",
+            "gamingosd.backgroundcolor" => $"OSD background color set to {newVal}",
+            "gamingosd.backgroundopacity" => $"OSD background opacity set to {newVal}",
+            "gamingosd.borderopacity" => $"OSD border opacity set to {newVal}",
+            "gamingosd.labelcolor" => $"OSD label color set to {newVal}",
+            "gamingosd.valuecolor" => $"OSD value color set to {newVal}",
+            "gamingosd.showfps" => $"OSD FPS metric {ToggleStr(newVal)}",
+            "gamingosd.showonepercentlow" => $"OSD 1% Low metric {ToggleStr(newVal)}",
+            "gamingosd.showzeropointonepercentlow" => $"OSD 0.1% Low metric {ToggleStr(newVal)}",
+            "gamingosd.showminfps" => $"OSD Min FPS metric {ToggleStr(newVal)}",
+            "gamingosd.showavgfps" => $"OSD Avg FPS metric {ToggleStr(newVal)}",
+            "gamingosd.showmaxfps" => $"OSD Max FPS metric {ToggleStr(newVal)}",
+            "gamingosd.showpresentmode" => $"OSD graphics API / present mode {ToggleStr(newVal)}",
+            "gamingosd.showframetimems" => $"OSD frame time metric {ToggleStr(newVal)}",
+            "gamingosd.showframetimegraph" => $"OSD frame-time sparkline {ToggleStr(newVal)}",
+            "gamingosd.graphheightpx" => $"OSD sparkline height set to {newVal} px",
+            "gamingosd.showgraphbackground" => $"OSD sparkline background {ToggleStr(newVal)}",
+            "gamingosd.graphcolor" => $"OSD sparkline color set to {newVal}",
+            "gamingosd.graphbackgroundcolor" => $"OSD sparkline background color set to {newVal}",
+            "gamingosd.showgpuusage" => $"OSD GPU usage metric {ToggleStr(newVal)}",
+            "gamingosd.showgputemp" => $"OSD GPU temperature metric {ToggleStr(newVal)}",
+            "gamingosd.showgpuclock" => $"OSD GPU clock metric {ToggleStr(newVal)}",
+            "gamingosd.showgpumemclock" => $"OSD GPU memory clock metric {ToggleStr(newVal)}",
+            "gamingosd.showgpupower" => $"OSD GPU power metric {ToggleStr(newVal)}",
+            "gamingosd.showvram" => $"OSD VRAM metric {ToggleStr(newVal)}",
+            "gamingosd.showvrampct" => $"OSD VRAM percentage metric {ToggleStr(newVal)}",
+            "gamingosd.showgpufan" => $"OSD GPU fan speed metric {ToggleStr(newVal)}",
+            "gamingosd.showgpufanpct" => $"OSD GPU fan percentage metric {ToggleStr(newVal)}",
+            "gamingosd.showcpuusage" => $"OSD CPU usage metric {ToggleStr(newVal)}",
+            "gamingosd.showcputemp" => $"OSD CPU temperature metric {ToggleStr(newVal)}",
+            "gamingosd.showcpuclock" => $"OSD CPU clock metric {ToggleStr(newVal)}",
+            "gamingosd.showcpupower" => $"OSD CPU power metric {ToggleStr(newVal)}",
+            "gamingosd.showcpufan" => $"OSD CPU fan speed metric {ToggleStr(newVal)}",
+            "gamingosd.showramused" => $"OSD RAM used metric {ToggleStr(newVal)}",
+            "gamingosd.showrampct" => $"OSD RAM percentage metric {ToggleStr(newVal)}",
+            "gamingosd.showcommitused" => $"OSD commit charge metric {ToggleStr(newVal)}",
+            "gamingosd.showdiskio" => $"OSD disk I/O metric {ToggleStr(newVal)}",
+            "gamingosd.showdisktemp" => $"OSD disk temperature metric {ToggleStr(newVal)}",
+            "gamingosd.shownetdown" => $"OSD network download metric {ToggleStr(newVal)}",
+            "gamingosd.shownetup" => $"OSD network upload metric {ToggleStr(newVal)}",
+            "gamingosd.showbatterypct" => $"OSD battery level metric {ToggleStr(newVal)}",
+            "gamingosd.showbatterypower" => $"OSD battery power metric {ToggleStr(newVal)}",
+            "gamingosd.showsystemclock" => $"OSD system clock {ToggleStr(newVal)}",
+            "gamingosd.clockformat" => $"OSD clock format set to {newVal switch { "24h" => "24-hour", "12h" => "12-hour", _ => "Windows default" }}",
+            "gamingosd.showhardwarenames" => $"OSD hardware short names {ToggleStr(newVal)}",
+            "gamingosd.showlimitindicators" => $"OSD throttle/limit indicators {ToggleStr(newVal)}",
+            "gamingosd.showtargetprocess" => $"OSD active process name metric {ToggleStr(newVal)}",
+            "gamingosd.fpswarningthreshold" => $"OSD low FPS warning threshold set to {newVal} FPS",
+            "gamingosd.fpscriticalthreshold" => $"OSD critical FPS threshold set to {newVal} FPS",
+            "gamingosd.thresholdgoodcolor" => $"OSD healthy threshold color set to {newVal}",
+            "gamingosd.thresholdwarningcolor" => $"OSD warning threshold color set to {newVal}",
+            "gamingosd.thresholdcriticalcolor" => $"OSD critical threshold color set to {newVal}",
+            _ when normPath.StartsWith("gamingosd.groupcolors.", StringComparison.Ordinal) =>
+                $"OSD {CapitalizeGroupName(path[22..])} metric color changed from {oldVal} to {newVal}",
+            "gamingosd.enableexclusivefullscreenhook" => $"OSD Exclusive Fullscreen hook {ToggleStr(newVal)}",
+            "gamingosd.hidefromscreenshots" => $"OSD hide from screenshots & capture {ToggleStr(newVal)}",
+            _ when normPath.StartsWith("gamingosd.customgamefolders", StringComparison.Ordinal) => "OSD custom game folders updated",
+            _ when normPath.StartsWith("gamingosd.includedprocesses", StringComparison.Ordinal) => "OSD included process rules updated",
+            _ when normPath.StartsWith("gamingosd.excludedprocesses", StringComparison.Ordinal) => "OSD excluded process rules updated",
             "overlay.visible" => newVal.Equals("true", StringComparison.OrdinalIgnoreCase)
                 ? "Taskbar overlay turned on" : "Taskbar overlay turned off",
             "overlay.placement" => $"Position changed to {newVal}",
@@ -1805,7 +2401,7 @@ public sealed partial class SettingsShell : Window, IDisposable
                 "custom" => "Overlay display mode set to Custom Displays",
                 _ => $"Overlay display mode set to {newVal}",
             },
-            "overlay.enableddisplays" => $"Enabled displays set to {newVal}",
+            "overlay.enableddisplays" => FormatEnabledDisplaysChange(newVal),
             "overlay.taskbarspaceconstrained" or "overlay.availableslotwidth" => "",
             OverlayLayoutPresetPath => $"Layout preset updated to '{GetPresetDisplayName(newVal)}'",
             OverlayColumnsPath or OverlayRow1Path or OverlayMetricsPath => FormatOverlayLayoutChange(oldVal, newVal),
@@ -1817,6 +2413,28 @@ public sealed partial class SettingsShell : Window, IDisposable
                 "", // Internal tracking array; avoid redundant logging
             _ => null
         };
+    }
+
+    private static string FormatEnabledDisplaysChange(string rawValue)
+    {
+        try
+        {
+            string[]? ids = JsonSerializer.Deserialize<string[]>(rawValue);
+            if (ids is { Length: > 0 })
+            {
+                IEnumerable<string> labels = ids.Select(id =>
+                    string.Equals(id, "primary", StringComparison.OrdinalIgnoreCase)
+                        ? "Primary Display"
+                        : id.Replace(@"\\.\", string.Empty, StringComparison.Ordinal));
+                return $"Enabled displays set to {string.Join(", ", labels)}";
+            }
+        }
+        catch (JsonException)
+        {
+            // Fall back to raw value if not a JSON array
+        }
+
+        return $"Enabled displays set to {rawValue}";
     }
 
     private static string? FormatAppearanceAlertsOrUpdatesChange(string normPath, string newVal)
@@ -1836,6 +2454,7 @@ public sealed partial class SettingsShell : Window, IDisposable
             "alerts.alertcpupower" => $"CPU power alert {ToggleStr(newVal)}",
             "alerts.alertgpufreq" => $"GPU frequency alert {ToggleStr(newVal)}",
             "alerts.alertgpupower" => $"GPU power alert {ToggleStr(newVal)}",
+            "alerts.alertgpuawakeonbattery" => $"dGPU awake on battery alert {ToggleStr(newVal)}",
             "alerts.alertnetdaily" => $"Daily network limit alert {ToggleStr(newVal)}",
             "alerts.alertnetmonthly" => $"Monthly network limit alert {ToggleStr(newVal)}",
             "alerts.fireoncepersession" => $"Fire alerts only once per session {ToggleStr(newVal)}",
@@ -1960,6 +2579,7 @@ public sealed partial class SettingsShell : Window, IDisposable
             "cpu_temp" => "CPU Temperature",
             "cpu_freq" => "CPU Frequency",
             "cpu_power" => "CPU Power",
+            "cpu_fan" => "CPU Fan",
             "ram_pct" => "RAM Usage %",
             "ram_used" => "RAM Used",
             "gpu_pct" => "GPU Usage",
@@ -1967,6 +2587,7 @@ public sealed partial class SettingsShell : Window, IDisposable
             "gpu_vram" => "GPU VRAM",
             "gpu_freq" => "GPU Frequency",
             "gpu_power" => "GPU Power",
+            "gpu_fan" => "GPU Fan",
             "net_down" => "Download Speed",
             "net_up" => "Upload Speed",
             "net_total" => "Total Network Usage",

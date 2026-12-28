@@ -1,0 +1,35 @@
+"scope:core":
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.Core/**"]
+
+"scope:monitor":
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.Core/Hardware/**"]
+
+"scope:config":
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.Core/Config/**"]
+
+"scope:app":
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.App/**"]
+
+"scope:overlay":
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.App/Overlay/**"]
+
+frontend:
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.App/Settings/wwwroot/**"]
+
+testing:
+    - changed-files:
+          - any-glob-to-any-file: ["tests/**"]
+
+"scope:ci":
+    - changed-files:
+          - any-glob-to-any-file: [".github/**"]
+
+documentation:
+    - changed-files:
+          - any-glob-to-any-file: ["docs/**", "*.md"]

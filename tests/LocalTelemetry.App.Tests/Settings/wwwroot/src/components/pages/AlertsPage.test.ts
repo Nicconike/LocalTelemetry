@@ -182,5 +182,14 @@ describe('AlertsPage.svelte', () => {
         settings.subscribe((s) => (currentAlerts = s?.alerts))();
         expect(currentAlerts.enabled).toBe(false);
         expect(currentAlerts.alertCpuTemp).toBe(false);
+
+        // Invalid pristineSettings JSON triggers catch branch cleanly
+        pristineSettings.set('{bad-json');
+        masterToggle.click();
+        await tick();
+        masterToggle.click();
+        await tick();
+        settings.subscribe((s) => (currentAlerts = s?.alerts))();
+        expect(currentAlerts.enabled).toBe(false);
     });
 });

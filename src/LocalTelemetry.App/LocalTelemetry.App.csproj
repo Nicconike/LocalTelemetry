@@ -34,6 +34,7 @@
 
     <PropertyGroup Condition="'$(Configuration)'=='Release'">
         <SelfContained>false</SelfContained>
+        <PublishReadyToRun>true</PublishReadyToRun>
         <ServerGarbageCollection>false</ServerGarbageCollection>
         <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
         <RetainVM>false</RetainVM>
@@ -87,6 +88,17 @@
         <Copy Condition="'$(PublishDir)' != ''" SourceFiles="@(WwwFiles)"
             DestinationFiles="@(WwwFiles->'$(PublishDir)wwwroot\%(RecursiveDir)%(Filename)%(Extension)')"
             SkipUnchangedFiles="true" />
+    </Target>
+    <Target Name="CopyOsdHook" AfterTargets="Build;Publish">
+        <PropertyGroup>
+            <_OsdHookDll Condition="Exists('..\LocalTelemetry.OsdHook\build\$(Configuration)\LocalTelemetry.OsdHook.dll')">..\LocalTelemetry.OsdHook\build\$(Configuration)\LocalTelemetry.OsdHook.dll</_OsdHookDll>
+            <_OsdHookDll Condition="'$(_OsdHookDll)' == '' and Exists('..\LocalTelemetry.OsdHook\build\Release\LocalTelemetry.OsdHook.dll')">..\LocalTelemetry.OsdHook\build\Release\LocalTelemetry.OsdHook.dll</_OsdHookDll>
+            <_OsdHookDll Condition="'$(_OsdHookDll)' == '' and Exists('..\LocalTelemetry.OsdHook\build\LocalTelemetry.OsdHook.dll')">..\LocalTelemetry.OsdHook\build\LocalTelemetry.OsdHook.dll</_OsdHookDll>
+        </PropertyGroup>
+        <Copy Condition="'$(_OsdHookDll)' != ''" SourceFiles="$(_OsdHookDll)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+        <Copy Condition="'$(_OsdHookDll)' != '' and '$(PublishDir)' != ''" SourceFiles="$(_OsdHookDll)" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
+        <Copy Condition="Exists('..\LocalTelemetry.OsdHook\LocalTelemetry_VulkanLayer.json')" SourceFiles="..\LocalTelemetry.OsdHook\LocalTelemetry_VulkanLayer.json" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+        <Copy Condition="Exists('..\LocalTelemetry.OsdHook\LocalTelemetry_VulkanLayer.json') and '$(PublishDir)' != ''" SourceFiles="..\LocalTelemetry.OsdHook\LocalTelemetry_VulkanLayer.json" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
     </Target>
     <Target Name="CopyWebView2Loader" AfterTargets="Build;Publish">
         <ItemGroup>

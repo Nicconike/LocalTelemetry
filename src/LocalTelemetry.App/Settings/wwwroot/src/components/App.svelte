@@ -11,8 +11,12 @@
         trafficToday,
         trafficMonths,
         systemInfo,
+        discoveredGames,
+        runningProcesses,
+        telemetrySnapshot,
         importResult,
         windowsImportResult,
+        taskbarSpaceModalOpen,
     } from "../lib/store.ts";
     import {
         requestSettings,
@@ -20,16 +24,20 @@
         onMessage,
         requestNics,
         requestSystemInfo,
+        requestDiscoveredGames,
         requestTrafficMonths,
         requestTrafficHistoryAll,
+        requestCheckTaskbarSpace,
         logError,
     } from "../lib/bridge.ts";
     import { deepClone, sanitizeSettingsForDirtyCheck } from "../lib/utils.ts";
     import { applyThemeVars } from "../lib/themes.ts";
     import Sidebar from "./Sidebar.svelte";
+    import DashboardPage from "./pages/DashboardPage.svelte";
     import GeneralPage from "./pages/GeneralPage.svelte";
     import MonitoringPage from "./pages/MonitoringPage.svelte";
     import OverlayPage from "./pages/OverlayPage.svelte";
+    import GamingOsdPage from "./pages/GamingOsdPage.svelte";
     import LayoutPage from "./pages/LayoutPage.svelte";
     import NetworkPage from "./pages/NetworkPage.svelte";
     import TrafficHistoryPage from "./pages/TrafficHistoryPage.svelte";
@@ -37,11 +45,57 @@
     import AppearancePage from "./pages/AppearancePage.svelte";
     import SystemPage from "./pages/SystemPage.svelte";
     import AboutPage from "./pages/AboutPage.svelte";
+    import TaskbarSpaceModal from "./ui/TaskbarSpaceModal.svelte";
 
     let saving = $state(false);
+    let saveWatchdog = null;
     let showNavModal = $state(false);
     let pendingPage = null;
     let navigateAfterSave = null;
+    let prevOverlayVisible = $state(undefined);
+    let prevTaskbarConstrained = $state(undefined);
+    let awaitingConstraintOnEnable = $state(false);
+    let dismissedForConstraint = $state(false);
+
+    $effect(() => {
+        const visible = $settings?.overlay?.visible;
+        const constrained = Boolean($settings?.overlay?.taskbarSpaceConstrained);
+
+        const enabledNow = prevOverlayVisible === false && visible === true;
+        const becameConstrained =
+            prevTaskbarConstrained === false && constrained === true;
+
+        if (enabledNow) {
+            dismissedForConstraint = false;
+            requestCheckTaskbarSpace();
+            if (constrained) {
+                taskbarSpaceModalOpen.set(true);
+            } else {
+                awaitingConstraintOnEnable = true;
+            }
+        } else if (
+            visible === true &&
+            becameConstrained &&
+            !dismissedForConstraint
+        ) {
+            taskbarSpaceModalOpen.set(true);
+        } else if (
+            visible === true &&
+            constrained &&
+            awaitingConstraintOnEnable
+        ) {
+            awaitingConstraintOnEnable = false;
+            taskbarSpaceModalOpen.set(true);
+        }
+
+        if (!constrained) {
+            awaitingConstraintOnEnable = false;
+            dismissedForConstraint = false;
+        }
+
+        prevOverlayVisible = visible;
+        prevTaskbarConstrained = constrained;
+    });
 
     let isDirty = $derived.by(() => {
         if (!$settings || !$pristineSettings) return false;
@@ -86,7 +140,17 @@
                 applyThemeVars(payload?.windowTheme);
             });
 
-            const unsub2 = onMessage("saved", () => {
+            const unsub2 = onMessage("saved", (payload) => {
+                if (saveWatchdog) {
+                    clearTimeout(saveWatchdog);
+                    saveWatchdog = null;
+                }
+                if (payload?.error) {
+                    saveStatus.set("error");
+                    saving = false;
+                    setTimeout(() => saveStatus.set("idle"), 3000);
+                    return;
+                }
                 if ($settings) {
                     pristineSettings.set(JSON.stringify($settings));
                 }
@@ -105,6 +169,14 @@
 
             const unsub4 = onMessage("systemInfo", (payload) => {
                 systemInfo.set(payload ?? {});
+            });
+
+            const unsubGames = onMessage("discoveredGames", (payload) => {
+                discoveredGames.set(Array.isArray(payload) ? payload : []);
+            });
+
+            const unsubProcs = onMessage("runningProcesses", (payload) => {
+                runningProcesses.set(Array.isArray(payload) ? payload : []);
             });
 
             const unsub5 = onMessage("trafficHistoryAll", (payload) => {
@@ -183,6 +255,12 @@
                 requestTrafficMonths();
             });
 
+            const unsubTelemetry = onMessage("telemetrySnapshot", (payload) => {
+                if (payload && typeof payload === "object") {
+                    telemetrySnapshot.set(payload);
+                }
+            });
+
             const unsubSlot = onMessage("taskbarSlotChanged", (payload) => {
                 if (!payload || typeof payload !== "object") return;
                 const slot = payload;
@@ -201,6 +279,14 @@
                         },
                     };
                 });
+                if (
+                    slot.taskbarSpaceConstrained === true &&
+                    $settings?.overlay?.visible === true &&
+                    !dismissedForConstraint
+                ) {
+                    awaitingConstraintOnEnable = false;
+                    taskbarSpaceModalOpen.set(true);
+                }
                 pristineSettings.update((p) => {
                     if (!p) return p;
                     try {
@@ -227,17 +313,21 @@
             requestSettings();
             requestNics();
             requestSystemInfo();
+            requestDiscoveredGames();
             requestTrafficMonths();
             return () => {
                 unsub1();
                 unsub2();
                 unsub3();
                 unsub4();
+                unsubGames();
+                unsubProcs();
                 unsub5();
                 unsub6();
                 unsub7();
                 unsub8();
                 unsub9();
+                unsubTelemetry();
                 unsubSlot();
             };
         }
@@ -247,6 +337,13 @@
         if (!$settings || saving) return;
         saving = true;
         saveStatus.set("saving");
+        if (saveWatchdog) clearTimeout(saveWatchdog);
+        saveWatchdog = setTimeout(() => {
+            if (saving) {
+                saving = false;
+                saveStatus.set("error");
+            }
+        }, 5000);
         pristineSettings.set(JSON.stringify(deepClone($settings)));
         saveSettings($settings);
     }
@@ -299,12 +396,16 @@
     <Sidebar on:navigate={handleNavigateRequest} />
     <div class="content-wrap">
         <main class="content" id="main-content">
-            {#if $activePage === "general"}
+            {#if $activePage === "dashboard"}
+                <DashboardPage />
+            {:else if $activePage === "general"}
                 <GeneralPage />
             {:else if $activePage === "monitoring"}
                 <MonitoringPage />
             {:else if $activePage === "overlay"}
                 <OverlayPage />
+            {:else if $activePage === "gaming-osd"}
+                <GamingOsdPage />
             {:else if $activePage === "layout"}
                 <LayoutPage />
             {:else if $activePage === "network"}
@@ -354,6 +455,16 @@
             {/if}
         </footer>
     </div>
+
+    <TaskbarSpaceModal
+        open={$taskbarSpaceModalOpen}
+        constrained={Boolean($settings?.overlay?.taskbarSpaceConstrained)}
+        availableSlotWidth={$settings?.overlay?.availableSlotWidth ?? 0}
+        onclose={() => {
+            dismissedForConstraint = true;
+            taskbarSpaceModalOpen.set(false);
+        }}
+    />
 
     {#if showNavModal}
         <div

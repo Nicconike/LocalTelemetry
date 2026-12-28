@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.App.Overlay;
 using LocalTelemetry.App.Win32;
 using LocalTelemetry.Core.Config;
@@ -42,7 +42,7 @@ public class TaskbarOverlayTests
             DiskWriteMbps = 50f,
             NetInterfaceName = "Ethernet"
         };
-        ((bool)method!.Invoke(null, [snap, snap])!).Should().BeFalse();
+        _ = ((bool)method!.Invoke(null, [snap, snap])!).Should().BeFalse();
     }
 
     [Fact]
@@ -50,23 +50,23 @@ public class TaskbarOverlayTests
     {
         MethodInfo? method = typeof(TaskbarOverlay).GetMethod("ValuesChanged", BindingFlags.NonPublic | BindingFlags.Static);
 
-        ((bool)method!.Invoke(null, [new TelemetrySnapshot { CpuUsagePct = 50f }, new TelemetrySnapshot { CpuUsagePct = 55f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { CpuTempPackageC = 50f }, new TelemetrySnapshot { CpuTempPackageC = 60f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { CpuFreqGhz = 3.5f }, new TelemetrySnapshot { CpuFreqGhz = 4.0f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { CpuPackagePowerW = 40f }, new TelemetrySnapshot { CpuPackagePowerW = 60f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { RamUsagePct = 40f }, new TelemetrySnapshot { RamUsagePct = 60f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { RamUsedGb = 8f }, new TelemetrySnapshot { RamUsedGb = 16f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuUsagePct = 40f }, new TelemetrySnapshot { GpuUsagePct = 60f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuTempC = 50f }, new TelemetrySnapshot { GpuTempC = 70f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuVramUsedMb = 2000f }, new TelemetrySnapshot { GpuVramUsedMb = 4000f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuFreqMHz = 1000f }, new TelemetrySnapshot { GpuFreqMHz = 1500f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuPowerW = 50f }, new TelemetrySnapshot { GpuPowerW = 150f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { NetDownBps = 1000 }, new TelemetrySnapshot { NetDownBps = 2000 }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { NetUpBps = 1000 }, new TelemetrySnapshot { NetUpBps = 2000 }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { NetTotalBytes = 100 }, new TelemetrySnapshot { NetTotalBytes = 200 }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { DiskReadMbps = 10f }, new TelemetrySnapshot { DiskReadMbps = 50f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { DiskWriteMbps = 10f }, new TelemetrySnapshot { DiskWriteMbps = 50f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [new TelemetrySnapshot { NetInterfaceName = "eth" }, new TelemetrySnapshot { NetInterfaceName = "wifi" }])!).Should().BeTrue();
+        _ = ((bool)method!.Invoke(null, [new TelemetrySnapshot { CpuUsagePct = 50f }, new TelemetrySnapshot { CpuUsagePct = 55f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { CpuTempPackageC = 50f }, new TelemetrySnapshot { CpuTempPackageC = 60f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { CpuFreqGhz = 3.5f }, new TelemetrySnapshot { CpuFreqGhz = 4.0f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { CpuPackagePowerW = 40f }, new TelemetrySnapshot { CpuPackagePowerW = 60f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { RamUsagePct = 40f }, new TelemetrySnapshot { RamUsagePct = 60f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { RamUsedGb = 8f }, new TelemetrySnapshot { RamUsedGb = 16f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuUsagePct = 40f }, new TelemetrySnapshot { GpuUsagePct = 60f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuTempC = 50f }, new TelemetrySnapshot { GpuTempC = 70f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuVramUsedMb = 2000f }, new TelemetrySnapshot { GpuVramUsedMb = 4000f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuFreqMHz = 1000f }, new TelemetrySnapshot { GpuFreqMHz = 1500f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { GpuPowerW = 50f }, new TelemetrySnapshot { GpuPowerW = 150f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { NetDownBps = 1000 }, new TelemetrySnapshot { NetDownBps = 2000 }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { NetUpBps = 1000 }, new TelemetrySnapshot { NetUpBps = 2000 }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { NetTotalBytes = 100 }, new TelemetrySnapshot { NetTotalBytes = 200 }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { DiskReadMbps = 10f }, new TelemetrySnapshot { DiskReadMbps = 50f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { DiskWriteMbps = 10f }, new TelemetrySnapshot { DiskWriteMbps = 50f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [new TelemetrySnapshot { NetInterfaceName = "eth" }, new TelemetrySnapshot { NetInterfaceName = "wifi" }])!).Should().BeTrue();
     }
 
     [WpfFact]
@@ -112,12 +112,12 @@ public class TaskbarOverlayTests
 
         MethodInfo? drawContent = typeof(TaskbarOverlay).GetMethod("DrawContent", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actDraw1 = () => drawContent!.Invoke(overlay, [g]);
-        actDraw1.Should().NotThrow();
+        _ = actDraw1.Should().NotThrow();
 
         // Toggle flash off
         typeof(TaskbarOverlay).GetField("_flash", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, false);
         Func<object?> actDraw2 = () => drawContent!.Invoke(overlay, [g]);
-        actDraw2.Should().NotThrow();
+        _ = actDraw2.Should().NotThrow();
     }
 
     [Fact]
@@ -134,41 +134,41 @@ public class TaskbarOverlayTests
             EnableDisk = true,
         };
 
-        ((bool)method!.Invoke(null, [Metrics.CpuPct, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.CpuTemp, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.CpuFreq, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.CpuPower, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.RamPct, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.RamUsed, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.GpuPct, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.GpuTemp, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.GpuVram, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.GpuFreq, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.GpuPower, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.NetDown, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.NetUp, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.NetTotal, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.BatteryPct, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.BatteryRate, mc])!).Should().BeTrue();
-        ((bool)method.Invoke(null, ["disk_disk0_read", mc])!).Should().BeTrue();
+        _ = ((bool)method!.Invoke(null, [Metrics.CpuPct, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.CpuTemp, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.CpuFreq, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.CpuPower, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.RamPct, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.RamUsed, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.GpuPct, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.GpuTemp, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.GpuVram, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.GpuFreq, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.GpuPower, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.NetDown, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.NetUp, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.NetTotal, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.BatteryPct, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.BatteryRate, mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, ["disk_disk0_read", mc])!).Should().BeTrue();
 
-        ((bool)method.Invoke(null, [Metrics.CpuPct, new MonitoringConfig { EnableCpu = false }])!).Should().BeFalse();
-        ((bool)method.Invoke(null, [Metrics.RamPct, new MonitoringConfig { EnableRam = false }])!).Should().BeFalse();
-        ((bool)method.Invoke(null, [Metrics.GpuPct, new MonitoringConfig { EnableGpu = false }])!).Should().BeFalse();
-        ((bool)method.Invoke(null, [Metrics.NetDown, new MonitoringConfig { EnableNet = false }])!).Should().BeFalse();
-        ((bool)method.Invoke(null, [Metrics.BatteryPct, new MonitoringConfig { EnableBattery = false }])!).Should().BeFalse();
-        ((bool)method.Invoke(null, ["disk_disk0_read", new MonitoringConfig { EnableDisk = false }])!).Should().BeFalse();
-        ((bool)method.Invoke(null, ["unrecognized_custom_metric", mc])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.CpuPct, new MonitoringConfig { EnableCpu = false }])!).Should().BeFalse();
+        _ = ((bool)method.Invoke(null, [Metrics.RamPct, new MonitoringConfig { EnableRam = false }])!).Should().BeFalse();
+        _ = ((bool)method.Invoke(null, [Metrics.GpuPct, new MonitoringConfig { EnableGpu = false }])!).Should().BeFalse();
+        _ = ((bool)method.Invoke(null, [Metrics.NetDown, new MonitoringConfig { EnableNet = false }])!).Should().BeFalse();
+        _ = ((bool)method.Invoke(null, [Metrics.BatteryPct, new MonitoringConfig { EnableBattery = false }])!).Should().BeFalse();
+        _ = ((bool)method.Invoke(null, ["disk_disk0_read", new MonitoringConfig { EnableDisk = false }])!).Should().BeFalse();
+        _ = ((bool)method.Invoke(null, ["unrecognized_custom_metric", mc])!).Should().BeTrue();
     }
 
     [Fact]
     public void IsMetricAvailable_BatteryOnlyAvailableWhenNonZero()
     {
         MethodInfo? method = typeof(TaskbarOverlay).GetMethod("IsMetricAvailable", BindingFlags.NonPublic | BindingFlags.Static);
-        ((bool)method!.Invoke(null, [Metrics.BatteryPct, new TelemetrySnapshot { BatteryPct = 50f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.BatteryPct, new TelemetrySnapshot { BatteryPct = 0f }])!).Should().BeFalse();
-        ((bool)method.Invoke(null, [Metrics.BatteryRate, new TelemetrySnapshot { BatteryPct = 50f }])!).Should().BeTrue();
-        ((bool)method.Invoke(null, [Metrics.BatteryRate, new TelemetrySnapshot { BatteryPct = 0f }])!).Should().BeFalse();
+        _ = ((bool)method!.Invoke(null, [Metrics.BatteryPct, new TelemetrySnapshot { BatteryPct = 50f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.BatteryPct, new TelemetrySnapshot { BatteryPct = 0f }])!).Should().BeFalse();
+        _ = ((bool)method.Invoke(null, [Metrics.BatteryRate, new TelemetrySnapshot { BatteryPct = 50f }])!).Should().BeTrue();
+        _ = ((bool)method.Invoke(null, [Metrics.BatteryRate, new TelemetrySnapshot { BatteryPct = 0f }])!).Should().BeFalse();
     }
 
     [Fact]
@@ -176,14 +176,14 @@ public class TaskbarOverlayTests
     {
         MethodInfo? method = typeof(TaskbarOverlay).GetMethod("AdjustForTheme", BindingFlags.NonPublic | BindingFlags.Static);
         Color bright = Color.FromArgb(255, 255, 200);
-        ((Color)method!.Invoke(null, [bright, true])!).R.Should().BeLessThan(bright.R);
+        _ = ((Color)method!.Invoke(null, [bright, true])!).R.Should().BeLessThan(bright.R);
 
         Color dark = Color.FromArgb(20, 20, 20);
-        ((Color)method.Invoke(null, [dark, false])!).R.Should().BeGreaterThan(dark.R);
+        _ = ((Color)method.Invoke(null, [dark, false])!).R.Should().BeGreaterThan(dark.R);
 
         // No adjustment needed
-        ((Color)method.Invoke(null, [Color.Black, true])!).Should().Be(Color.Black);
-        ((Color)method.Invoke(null, [Color.White, false])!).Should().Be(Color.White);
+        _ = ((Color)method.Invoke(null, [Color.Black, true])!).Should().Be(Color.Black);
+        _ = ((Color)method.Invoke(null, [Color.White, false])!).Should().Be(Color.White);
     }
 
     [WpfFact]
@@ -197,7 +197,7 @@ public class TaskbarOverlayTests
         SolidBrush brush1 = (SolidBrush)makeBrush!.Invoke(overlay, [Metrics.CpuPct, cfg.Overlay])!;
         SolidBrush brush2 = (SolidBrush)makeBrush.Invoke(overlay, [Metrics.CpuPct, cfg.Overlay])!;
 
-        brush1.Should().BeSameAs(brush2);
+        _ = brush1.Should().BeSameAs(brush2);
     }
 
     [WpfFact]
@@ -207,24 +207,24 @@ public class TaskbarOverlayTests
         TaskbarEmbedder embedder = new(cfg);
         using TaskbarOverlay overlay = new(cfg, embedder);
 
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
 
         MethodInfo? makeBrush = typeof(TaskbarOverlay).GetMethod("MakeValueBrush", BindingFlags.NonPublic | BindingFlags.Instance);
         SolidBrush normalBrush = (SolidBrush)makeBrush!.Invoke(overlay, [Metrics.CpuTemp, cfg.Overlay])!;
 
         overlay.SetAlertActive(Metrics.CpuTemp, true);
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
 
         SolidBrush alertBrush = (SolidBrush)makeBrush.Invoke(overlay, [Metrics.CpuTemp, cfg.Overlay])!;
-        alertBrush.Color.R.Should().Be(255);
-        alertBrush.Color.G.Should().Be(68);
-        alertBrush.Color.B.Should().Be(68);
+        _ = alertBrush.Color.R.Should().Be(255);
+        _ = alertBrush.Color.G.Should().Be(68);
+        _ = alertBrush.Color.B.Should().Be(68);
 
         overlay.SetAlertActive(Metrics.CpuTemp, false);
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
 
         SolidBrush revertedBrush = (SolidBrush)makeBrush.Invoke(overlay, [Metrics.CpuTemp, cfg.Overlay])!;
-        revertedBrush.Color.Should().Be(normalBrush.Color);
+        _ = revertedBrush.Color.Should().Be(normalBrush.Color);
     }
 
     [WpfFact]
@@ -250,7 +250,7 @@ public class TaskbarOverlayTests
         overlay.OnDoubleClick = (act) => clickedAction = act;
 
         overlay.Show();
-        overlay.Visible.Should().BeTrue();
+        _ = overlay.Visible.Should().BeTrue();
 
         TelemetrySnapshot snap = new()
         {
@@ -282,36 +282,36 @@ public class TaskbarOverlayTests
 
         // WndProc messages
         MethodInfo? wndProc = typeof(TaskbarOverlay).GetMethod("WndProc", BindingFlags.NonPublic | BindingFlags.Instance);
-        wndProc!.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_PAINT, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_ERASEBKGND, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_DPICHANGED, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_TABLET_QUERYSYSTEMGESTURESTATUS, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_NCHITTEST, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_LBUTTONDOWN, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_LBUTTONDBLCLK, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc!.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_PAINT, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_ERASEBKGND, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_DPICHANGED, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_TABLET_QUERYSYSTEMGESTURESTATUS, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_NCHITTEST, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_LBUTTONDOWN, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_LBUTTONDBLCLK, IntPtr.Zero, IntPtr.Zero)]);
 
-        clickedAction.Should().Be("settings");
+        _ = clickedAction.Should().Be("settings");
 
         // Reflection invocations for timer handlers & rendering
-        typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [false]);
+        _ = typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [false]);
 
         MethodInfo? posTick = typeof(TaskbarOverlay).GetMethod("PosTick", BindingFlags.NonPublic | BindingFlags.Instance);
-        posTick!.Invoke(overlay, null);
+        _ = posTick!.Invoke(overlay, null);
 
         MethodInfo? watchTick = typeof(TaskbarOverlay).GetMethod("WatchTick", BindingFlags.NonPublic | BindingFlags.Instance);
-        watchTick!.Invoke(overlay, null);
+        _ = watchTick!.Invoke(overlay, null);
 
         MethodInfo? invalidate = typeof(TaskbarOverlay).GetMethod("Invalidate", BindingFlags.NonPublic | BindingFlags.Instance);
-        invalidate!.Invoke(overlay, null);
+        _ = invalidate!.Invoke(overlay, null);
 
         MethodInfo? getDpi = typeof(TaskbarOverlay).GetMethod("GetDpi", BindingFlags.NonPublic | BindingFlags.Instance);
-        ((float)getDpi!.Invoke(overlay, null)!).Should().BeGreaterThan(0f);
+        _ = ((float)getDpi!.Invoke(overlay, null)!).Should().BeGreaterThan(0f);
 
         MethodInfo? screenBounds = typeof(TaskbarOverlay).GetMethod("GetScreenBounds", BindingFlags.NonPublic | BindingFlags.Instance);
-        ((Rectangle)screenBounds!.Invoke(overlay, null)!).Should().NotBeNull();
+        _ = ((Rectangle)screenBounds!.Invoke(overlay, null)!).Should().NotBeNull();
 
         overlay.Hide();
-        overlay.Visible.Should().BeFalse();
+        _ = overlay.Visible.Should().BeFalse();
     }
 
     [WpfFact]
@@ -331,11 +331,11 @@ public class TaskbarOverlayTests
         overlay.Show();
 
         MethodInfo? themeTick = typeof(TaskbarOverlay).GetMethod("ThemeTick", BindingFlags.NonPublic | BindingFlags.Instance);
-        themeTick!.Invoke(overlay, null);
+        _ = themeTick!.Invoke(overlay, null);
 
         MethodInfo? measureSize = typeof(TaskbarOverlay).GetMethod("MeasureSize", BindingFlags.NonPublic | BindingFlags.Instance);
         Size sz = (Size)measureSize!.Invoke(overlay, null)!;
-        sz.Width.Should().BeGreaterThan(0);
+        _ = sz.Width.Should().BeGreaterThan(0);
 
         // Exercise mouse hook procedure
         MethodInfo? mouseProc = typeof(TaskbarOverlay).GetMethod("MouseHookCallback", BindingFlags.NonPublic | BindingFlags.Instance);
@@ -345,12 +345,12 @@ public class TaskbarOverlayTests
             System.Runtime.InteropServices.Marshal.StructureToPtr(new NativeMethods.MsllHookStruct { pt = new NativeMethods.Point { X = 10, Y = 10 } }, structPtr, false);
 
             // WM_RBUTTONDOWN then WM_RBUTTONUP (context menu)
-            mouseProc!.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_RBUTTONDOWN, structPtr]);
-            mouseProc.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_RBUTTONUP, structPtr]);
+            _ = mouseProc!.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_RBUTTONDOWN, structPtr]);
+            _ = mouseProc.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_RBUTTONUP, structPtr]);
 
             // WM_LBUTTONDOWN & WM_LBUTTONDBLCLK
-            mouseProc.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_LBUTTONDOWN, structPtr]);
-            mouseProc.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_LBUTTONDBLCLK, structPtr]);
+            _ = mouseProc.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_LBUTTONDOWN, structPtr]);
+            _ = mouseProc.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_LBUTTONDBLCLK, structPtr]);
         }
         finally
         {
@@ -380,19 +380,19 @@ public class TaskbarOverlayTests
         Size unconstrained = (Size)measureSize.Invoke(overlay, null)!;
 
         // Simulate slot constrained to 200px
-        typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.AvailableSlotWidth))!
+        _ = typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.AvailableSlotWidth))!
             .GetSetMethod(true)!.Invoke(embedder, [200]);
-        typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.IsTaskbarSpaceConstrained))!
+        _ = typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.IsTaskbarSpaceConstrained))!
             .GetSetMethod(true)!.Invoke(embedder, [true]);
 
         Size constrainedSz = (Size)measureSize.Invoke(overlay, null)!;
-        constrainedSz.Width.Should().BeLessThan(unconstrained.Width);
+        _ = constrainedSz.Width.Should().BeLessThan(unconstrained.Width);
 
         // Simulate slot constrained to 0px
-        typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.AvailableSlotWidth))!
+        _ = typeof(TaskbarEmbedder).GetProperty(nameof(TaskbarEmbedder.AvailableSlotWidth))!
             .GetSetMethod(true)!.Invoke(embedder, [0]);
         Size zeroSlotSz = (Size)measureSize.Invoke(overlay, null)!;
-        zeroSlotSz.Width.Should().BeLessThan(unconstrained.Width);
+        _ = zeroSlotSz.Width.Should().BeLessThan(unconstrained.Width);
 
         overlay.Hide();
     }
@@ -419,18 +419,18 @@ public class TaskbarOverlayTests
         typeof(TaskbarOverlay).GetField("_snap", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, snap);
 
         MethodInfo? getDiskLabel = typeof(TaskbarOverlay).GetMethod("GetDiskLabel", BindingFlags.NonPublic | BindingFlags.Instance);
-        getDiskLabel.Should().NotBeNull();
+        _ = getDiskLabel.Should().NotBeNull();
 
         // Disks of same type get numbered
-        ((string)getDiskLabel.Invoke(overlay, ["disk_disk0_read"])!).Should().Be("NVMe1R");
-        ((string)getDiskLabel.Invoke(overlay, ["disk_disk1_write"])!).Should().Be("NVMe2W");
-        ((string)getDiskLabel.Invoke(overlay, ["disk_disk2_read"])!).Should().Be("SATAR");
-        ((string)getDiskLabel.Invoke(overlay, ["disk_disk3_write"])!).Should().Be("HDDW");
-        ((string)getDiskLabel.Invoke(overlay, ["disk_disk4_read"])!).Should().Be("SCSIR");
+        _ = ((string)getDiskLabel.Invoke(overlay, ["disk_disk0_read"])!).Should().Be("NVMe1R");
+        _ = ((string)getDiskLabel.Invoke(overlay, ["disk_disk1_write"])!).Should().Be("NVMe2W");
+        _ = ((string)getDiskLabel.Invoke(overlay, ["disk_disk2_read"])!).Should().Be("SATAR");
+        _ = ((string)getDiskLabel.Invoke(overlay, ["disk_disk3_write"])!).Should().Be("HDDW");
+        _ = ((string)getDiskLabel.Invoke(overlay, ["disk_disk4_read"])!).Should().Be("SCSIR");
 
         // Malformed or invalid indices
-        ((string)getDiskLabel.Invoke(overlay, ["disk_"])!).Should().Be("SSD");
-        ((string)getDiskLabel.Invoke(overlay, ["disk_disk99_read"])!).Should().Be("DISK99R");
+        _ = ((string)getDiskLabel.Invoke(overlay, ["disk_"])!).Should().Be("SSD");
+        _ = ((string)getDiskLabel.Invoke(overlay, ["disk_disk99_read"])!).Should().Be("DISK99R");
     }
 
     [WpfFact]
@@ -454,12 +454,12 @@ public class TaskbarOverlayTests
 
         MethodInfo? drawContent = typeof(TaskbarOverlay).GetMethod("DrawContent", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actDrawSingle = () => drawContent!.Invoke(overlay, [g]);
-        actDrawSingle.Should().NotThrow();
+        _ = actDrawSingle.Should().NotThrow();
 
         // Empty row
         cfg.Overlay.Columns = [];
         Func<object?> actDrawEmpty = () => drawContent!.Invoke(overlay, [g]);
-        actDrawEmpty.Should().NotThrow();
+        _ = actDrawEmpty.Should().NotThrow();
     }
 
     [WpfFact]
@@ -477,28 +477,28 @@ public class TaskbarOverlayTests
         overlay.OnDoubleClick = act => dblClickAction = act;
 
         MethodInfo? handleMouse = typeof(TaskbarOverlay).GetMethod("HandleOverlayMouseMessage", BindingFlags.NonPublic | BindingFlags.Instance);
-        handleMouse.Should().NotBeNull();
+        _ = handleMouse.Should().NotBeNull();
 
         // WM_SETCURSOR / WM_MOUSEMOVE
         object[] setCursorArgs = [NativeMethods.WM_SETCURSOR, IntPtr.Zero];
-        ((bool)handleMouse.Invoke(overlay, setCursorArgs)!).Should().BeFalse();
+        _ = ((bool)handleMouse.Invoke(overlay, setCursorArgs)!).Should().BeFalse();
 
         // WM_RBUTTONDOWN
         object[] rBtnDownArgs = [NativeMethods.WM_RBUTTONDOWN, IntPtr.Zero];
-        ((bool)handleMouse.Invoke(overlay, rBtnDownArgs)!).Should().BeTrue();
-        ((IntPtr)rBtnDownArgs[1]).Should().Be((IntPtr)1);
+        _ = ((bool)handleMouse.Invoke(overlay, rBtnDownArgs)!).Should().BeTrue();
+        _ = ((IntPtr)rBtnDownArgs[1]).Should().Be((IntPtr)1);
 
         // WM_RBUTTONUP
         object[] rBtnUpArgs = [NativeMethods.WM_RBUTTONUP, IntPtr.Zero];
-        ((bool)handleMouse.Invoke(overlay, rBtnUpArgs)!).Should().BeTrue();
+        _ = ((bool)handleMouse.Invoke(overlay, rBtnUpArgs)!).Should().BeTrue();
 
         // WM_LBUTTONDBLCLK
         object[] lBtnDblClkArgs = [NativeMethods.WM_LBUTTONDBLCLK, IntPtr.Zero];
-        ((bool)handleMouse.Invoke(overlay, lBtnDblClkArgs)!).Should().BeTrue();
+        _ = ((bool)handleMouse.Invoke(overlay, lBtnDblClkArgs)!).Should().BeTrue();
 
         // Unhandled
         object[] unhandledArgs = [0x9999, IntPtr.Zero];
-        ((bool)handleMouse.Invoke(overlay, unhandledArgs)!).Should().BeFalse();
+        _ = ((bool)handleMouse.Invoke(overlay, unhandledArgs)!).Should().BeFalse();
     }
 
     [WpfFact]
@@ -510,11 +510,11 @@ public class TaskbarOverlayTests
         overlay.Show();
 
         MethodInfo? method = typeof(TaskbarOverlay).GetMethod("IsOverlayOrTaskbarAtPoint", BindingFlags.NonPublic | BindingFlags.Instance);
-        method.Should().NotBeNull();
+        _ = method.Should().NotBeNull();
 
         // In test mode (SkipEmbedForTesting || SkipShowWindowForTesting), returns true
         bool result = (bool)method.Invoke(overlay, [new NativeMethods.Point { X = 50, Y = 50 }])!;
-        result.Should().BeTrue();
+        _ = result.Should().BeTrue();
     }
 
     [WpfFact]
@@ -526,22 +526,22 @@ public class TaskbarOverlayTests
         TaskbarOverlay overlay = new(cfg, embedder);
 
         overlay.Show();
-        overlay.Visible.Should().BeTrue();
+        _ = overlay.Visible.Should().BeTrue();
 
         // Second show when already visible is a no-op
         overlay.Show();
-        overlay.Visible.Should().BeTrue();
+        _ = overlay.Visible.Should().BeTrue();
 
         // Hide then re-show exercises existing Handle path
         overlay.Hide();
-        overlay.Visible.Should().BeFalse();
+        _ = overlay.Visible.Should().BeFalse();
         overlay.Show();
-        overlay.Visible.Should().BeTrue();
+        _ = overlay.Visible.Should().BeTrue();
 
         // Dispose twice is idempotent and safe
         Action disposeAction = overlay.Dispose;
-        disposeAction.Should().NotThrow();
-        disposeAction.Should().NotThrow();
+        _ = disposeAction.Should().NotThrow();
+        _ = disposeAction.Should().NotThrow();
     }
 
     [WpfFact]
@@ -553,11 +553,11 @@ public class TaskbarOverlayTests
         using TaskbarOverlay overlay = new(cfg, embedder);
 
         Action act = () => overlay.UpdateSnapshot(new TelemetrySnapshot { CpuUsagePct = 50f });
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
 
         overlay.Dispose();
         Action actDisposed = () => overlay.UpdateSnapshot(new TelemetrySnapshot { CpuUsagePct = 50f });
-        actDisposed.Should().NotThrow();
+        _ = actDisposed.Should().NotThrow();
     }
 
     [WpfFact]
@@ -569,26 +569,26 @@ public class TaskbarOverlayTests
         using TaskbarOverlay overlay = new(cfg, embedder);
         overlay.Show();
 
-        typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
+        _ = typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
 
         // Exercise PosTick when IsChildMode is true and DPI changes
         typeof(TaskbarOverlay).GetField("_dpi", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, 0.5f);
         MethodInfo? posTick = typeof(TaskbarOverlay).GetMethod("PosTick", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actPos = () => posTick!.Invoke(overlay, null);
-        actPos.Should().NotThrow();
+        _ = actPos.Should().NotThrow();
 
         // Exercise WatchTick when _lastTrayHwnd differs
         typeof(TaskbarOverlay).GetField("_lastTrayHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, (IntPtr)12345);
         MethodInfo? watchTick = typeof(TaskbarOverlay).GetMethod("WatchTick", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actWatch = () => watchTick!.Invoke(overlay, null);
-        actWatch.Should().NotThrow();
+        _ = actWatch.Should().NotThrow();
 
         // Exercise WndProc DPI changed messages
         MethodInfo? wndProc = typeof(TaskbarOverlay).GetMethod("WndProc", BindingFlags.NonPublic | BindingFlags.Instance);
-        wndProc!.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_DPICHANGED_BEFOREPARENT, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_DPICHANGED_AFTERPARENT, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_CONTEXTMENU, IntPtr.Zero, IntPtr.Zero)]);
-        wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_RBUTTONUP, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc!.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_DPICHANGED_BEFOREPARENT, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_DPICHANGED_AFTERPARENT, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_CONTEXTMENU, IntPtr.Zero, IntPtr.Zero)]);
+        _ = wndProc.Invoke(overlay, [Message.Create(overlay.Handle, NativeMethods.WM_RBUTTONUP, IntPtr.Zero, IntPtr.Zero)]);
 
         overlay.Hide();
     }
@@ -606,12 +606,12 @@ public class TaskbarOverlayTests
         typeof(TaskbarOverlay).GetField("_isLightTheme", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, true);
         MethodInfo? updateKeyColor = typeof(TaskbarOverlay).GetMethod("UpdateKeyColor", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actLight = () => updateKeyColor!.Invoke(overlay, null);
-        actLight.Should().NotThrow();
+        _ = actLight.Should().NotThrow();
 
         // Test with dark theme and invalid hex fallback
         typeof(TaskbarOverlay).GetField("_isLightTheme", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, false);
         Func<object?> actDark = () => updateKeyColor!.Invoke(overlay, null);
-        actDark.Should().NotThrow();
+        _ = actDark.Should().NotThrow();
     }
 
     [WpfFact]
@@ -635,37 +635,37 @@ public class TaskbarOverlayTests
         {
             // 1. RecoverTaskbar with embed and show enabled
             Action actRecover = () => overlay.RecoverTaskbar("unit test recovery");
-            actRecover.Should().NotThrow();
+            _ = actRecover.Should().NotThrow();
 
             // 2. PosTick with DPI mismatch and dimension change
-            typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
+            _ = typeof(TaskbarEmbedder).GetProperty("IsEmbedded", BindingFlags.Public | BindingFlags.Instance)!.GetSetMethod(true)!.Invoke(embedder, [true]);
             typeof(TaskbarOverlay).GetField("_dpi", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, 0.1f);
             MethodInfo? posTick = typeof(TaskbarOverlay).GetMethod("PosTick", BindingFlags.NonPublic | BindingFlags.Instance);
-            posTick!.Invoke(overlay, null);
+            _ = posTick!.Invoke(overlay, null);
             Application.DoEvents();
 
             // PosTick with dimension mismatch
             typeof(TaskbarOverlay).GetField("_overlayWidth", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, 1);
-            posTick.Invoke(overlay, null);
+            _ = posTick.Invoke(overlay, null);
             Application.DoEvents();
 
             // 3. WatchTick with tray window change
             TaskbarEmbedder.ExplorerTrayWndOverride = () => (IntPtr)12345;
             typeof(TaskbarOverlay).GetField("_lastTrayHwnd", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, (IntPtr)999999);
             MethodInfo? watchTick = typeof(TaskbarOverlay).GetMethod("WatchTick", BindingFlags.NonPublic | BindingFlags.Instance);
-            watchTick!.Invoke(overlay, null);
+            _ = watchTick!.Invoke(overlay, null);
             Application.DoEvents();
 
             // 4. ThemeTick with flipped theme flag
             bool currentIsLight = (bool)typeof(TaskbarOverlay).GetField("_isLightTheme", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(overlay)!;
             typeof(TaskbarOverlay).GetField("_isLightTheme", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(overlay, !currentIsLight);
             MethodInfo? themeTick = typeof(TaskbarOverlay).GetMethod("ThemeTick", BindingFlags.NonPublic | BindingFlags.Instance);
-            themeTick!.Invoke(overlay, null);
+            _ = themeTick!.Invoke(overlay, null);
 
             // 5. ApplyOverlayDimensions directly
             MethodInfo? applyDimensions = typeof(TaskbarOverlay).GetMethod("ApplyOverlayDimensions", BindingFlags.NonPublic | BindingFlags.Instance);
             Func<object?> actDimensions = () => applyDimensions!.Invoke(overlay, [new Size(999, 999)]);
-            actDimensions.Should().NotThrow();
+            _ = actDimensions.Should().NotThrow();
 
             // Pump message loop to execute posted delegates
             Application.DoEvents();
@@ -700,9 +700,9 @@ public class TaskbarOverlayTests
         {
             // Click outside the context menu bounds (at 10, 10)
             System.Runtime.InteropServices.Marshal.StructureToPtr(new NativeMethods.MsllHookStruct { pt = new NativeMethods.Point { X = 10, Y = 10 } }, structPtr, false);
-            mouseProc!.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_LBUTTONDOWN, structPtr]);
+            _ = mouseProc!.Invoke(overlay, [0, (IntPtr)NativeMethods.WM_LBUTTONDOWN, structPtr]);
 
-            closeContextMenuCalled.Should().BeTrue();
+            _ = closeContextMenuCalled.Should().BeTrue();
         }
         finally
         {
@@ -736,7 +736,7 @@ public class TaskbarOverlayTests
 
             // 1. Initial Show (creates handle, embeds, hooks, shows)
             overlay.Show();
-            overlay.Visible.Should().BeTrue();
+            _ = overlay.Visible.Should().BeTrue();
 
             // 2. UpdateSnapshot posts to UI thread
             TelemetrySnapshot snap = new() { CpuUsagePct = 45f, RamUsagePct = 65f };
@@ -745,11 +745,11 @@ public class TaskbarOverlayTests
 
             // 3. Hide (unhooks, hides, detaches)
             overlay.Hide();
-            overlay.Visible.Should().BeFalse();
+            _ = overlay.Visible.Should().BeFalse();
 
             // 4. Re-show existing window (hits line 91 branch)
             overlay.Show();
-            overlay.Visible.Should().BeTrue();
+            _ = overlay.Visible.Should().BeTrue();
 
             // 5. Hide again
             overlay.Hide();
@@ -788,47 +788,47 @@ public class TaskbarOverlayTests
 
         // 1. WM_SETCURSOR
         Message msgCursor = Message.Create(handle, NativeMethods.WM_SETCURSOR, IntPtr.Zero, IntPtr.Zero);
-        wndProc!.Invoke(overlay, [msgCursor]);
+        _ = wndProc!.Invoke(overlay, [msgCursor]);
 
         // 2. WM_DESTROY / WM_NCDESTROY
         Message msgDestroy = Message.Create(handle, NativeMethods.WM_DESTROY, IntPtr.Zero, IntPtr.Zero);
-        wndProc.Invoke(overlay, [msgDestroy]);
+        _ = wndProc.Invoke(overlay, [msgDestroy]);
         Message msgNcDestroy = Message.Create(handle, NativeMethods.WM_NCDESTROY, IntPtr.Zero, IntPtr.Zero);
-        wndProc.Invoke(overlay, [msgNcDestroy]);
+        _ = wndProc.Invoke(overlay, [msgNcDestroy]);
 
         // 3. WM_DISPLAYCHANGE
         Message msgDisplay = Message.Create(handle, NativeMethods.WM_DISPLAYCHANGE, IntPtr.Zero, IntPtr.Zero);
-        wndProc.Invoke(overlay, [msgDisplay]);
+        _ = wndProc.Invoke(overlay, [msgDisplay]);
 
         // 4. WM_DEVICECHANGE with DBT_DEVICEARRIVAL
         Message msgDevice = Message.Create(handle, NativeMethods.WM_DEVICECHANGE, (IntPtr)NativeMethods.DBT_DEVICEARRIVAL, IntPtr.Zero);
-        wndProc.Invoke(overlay, [msgDevice]);
+        _ = wndProc.Invoke(overlay, [msgDevice]);
 
         // 5. WM_DPICHANGED
         Message msgDpi = Message.Create(handle, NativeMethods.WM_DPICHANGED, IntPtr.Zero, IntPtr.Zero);
-        wndProc.Invoke(overlay, [msgDpi]);
+        _ = wndProc.Invoke(overlay, [msgDpi]);
 
         // 6. Rapid double click via WM_LBUTTONDOWN
         Message msgClick1 = Message.Create(handle, NativeMethods.WM_LBUTTONDOWN, IntPtr.Zero, IntPtr.Zero);
-        wndProc.Invoke(overlay, [msgClick1]);
+        _ = wndProc.Invoke(overlay, [msgClick1]);
         Message msgClick2 = Message.Create(handle, NativeMethods.WM_LBUTTONDOWN, IntPtr.Zero, IntPtr.Zero);
-        wndProc.Invoke(overlay, [msgClick2]);
-        doubleClickFired.Should().BeTrue();
+        _ = wndProc.Invoke(overlay, [msgClick2]);
+        _ = doubleClickFired.Should().BeTrue();
 
         // 7. WmPaint
         MethodInfo? wmPaint = typeof(TaskbarOverlay).GetMethod("WmPaint", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actPaint = () => wmPaint!.Invoke(overlay, null);
-        actPaint.Should().NotThrow();
+        _ = actPaint.Should().NotThrow();
 
         // 8. ShowOverlayContextMenu when action is null or throws
         overlay.ShowContextMenuAction = null;
         MethodInfo? showMenu = typeof(TaskbarOverlay).GetMethod("ShowOverlayContextMenu", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actNull = () => showMenu!.Invoke(overlay, null);
-        actNull.Should().NotThrow();
+        _ = actNull.Should().NotThrow();
 
         overlay.ShowContextMenuAction = _ => throw new InvalidOperationException("Failed to display context menu");
         Func<object?> actMenu = () => showMenu!.Invoke(overlay, null);
-        actMenu.Should().NotThrow();
+        _ = actMenu.Should().NotThrow();
 
         overlay.Hide();
     }
@@ -843,11 +843,11 @@ public class TaskbarOverlayTests
 
         MethodInfo? handleDpi = typeof(TaskbarOverlay).GetMethod("HandleDpiChanged", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actDpi = () => handleDpi!.Invoke(overlay, null);
-        actDpi.Should().NotThrow();
+        _ = actDpi.Should().NotThrow();
 
         MethodInfo? detectTheme = typeof(TaskbarOverlay).GetMethod("DetectSystemTheme", BindingFlags.NonPublic | BindingFlags.Instance);
         Func<object?> actTheme = () => detectTheme!.Invoke(overlay, null);
-        actTheme.Should().NotThrow();
+        _ = actTheme.Should().NotThrow();
 
         overlay.Hide();
     }
@@ -861,13 +861,13 @@ public class TaskbarOverlayTests
 
         // 1. DeploymentState property getter
         OverlayDeploymentState state = overlay.DeploymentState;
-        state.Should().Be(embedder.State);
+        _ = state.Should().Be(embedder.State);
 
         // 2. TryHandleOverlayClick with null/hidden handle
         MethodInfo tryClickMethod = typeof(TaskbarOverlay).GetMethod("TryHandleOverlayClick", BindingFlags.NonPublic | BindingFlags.Instance)!;
         object[] clickParams = [NativeMethods.WM_LBUTTONDOWN, IntPtr.Zero, IntPtr.Zero];
         bool clicked = (bool)tryClickMethod.Invoke(overlay, clickParams)!;
-        clicked.Should().BeFalse();
+        _ = clicked.Should().BeFalse();
 
         // 3. ThemeTick
         bool origSkipTimers = TaskbarOverlay.SkipTimersForTesting;
@@ -876,7 +876,7 @@ public class TaskbarOverlayTests
             TaskbarOverlay.SkipTimersForTesting = false;
             MethodInfo themeTick = typeof(TaskbarOverlay).GetMethod("ThemeTick", BindingFlags.NonPublic | BindingFlags.Instance)!;
             Func<object?> actThemeTick = () => themeTick.Invoke(overlay, null);
-            actThemeTick.Should().NotThrow();
+            _ = actThemeTick.Should().NotThrow();
         }
         finally
         {
@@ -885,7 +885,7 @@ public class TaskbarOverlayTests
 
         // 4. RecoverTaskbar
         Action actRecover = () => overlay.RecoverTaskbar("Unit test taskbar recovery");
-        actRecover.Should().NotThrow();
+        _ = actRecover.Should().NotThrow();
 
         // 5. Timer initialization with SkipTimersForTesting = false
         bool origSkipTimers2 = TaskbarOverlay.SkipTimersForTesting;
@@ -894,10 +894,10 @@ public class TaskbarOverlayTests
             TaskbarOverlay.SkipTimersForTesting = false;
             cfg.Overlay.FollowWindowsTheme = true;
             MethodInfo startTheme = typeof(TaskbarOverlay).GetMethod("InitializeThemePolling", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            startTheme.Invoke(overlay, null);
+            _ = startTheme.Invoke(overlay, null);
 
             MethodInfo startTimers = typeof(TaskbarOverlay).GetMethod("StartWatchAndPositionTimers", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            startTimers.Invoke(overlay, null);
+            _ = startTimers.Invoke(overlay, null);
         }
         finally
         {
@@ -913,7 +913,7 @@ public class TaskbarOverlayTests
             overlay.Show();
 
             MethodInfo reshowMethod = typeof(TaskbarOverlay).GetMethod("TryReshowExistingWindow", BindingFlags.NonPublic | BindingFlags.Instance)!;
-            reshowMethod.Invoke(overlay, null);
+            _ = reshowMethod.Invoke(overlay, null);
         }
         finally
         {
@@ -941,13 +941,13 @@ public class TaskbarOverlayTests
 
         // Initially _lastReportedSpaceConstrained is false and _lastReportedSlotWidth is -1
         overlay.CheckAndNotifySpaceConstraint();
-        eventCount.Should().Be(1);
-        notifiedConstrained.Should().Be(false);
-        notifiedWidth.Should().Be(0);
+        _ = eventCount.Should().Be(1);
+        _ = notifiedConstrained.Should().Be(false);
+        _ = notifiedWidth.Should().Be(0);
 
         // Calling again without change should not re-fire
         overlay.CheckAndNotifySpaceConstraint();
-        eventCount.Should().Be(1);
+        _ = eventCount.Should().Be(1);
 
         // Simulate change in embedder constraint state
         typeof(TaskbarEmbedder).GetField("<IsTaskbarSpaceConstrained>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -956,9 +956,9 @@ public class TaskbarOverlayTests
             .SetValue(embedder, 180);
 
         overlay.CheckAndNotifySpaceConstraint();
-        eventCount.Should().Be(2);
-        notifiedConstrained.Should().Be(true);
-        notifiedWidth.Should().Be(180);
+        _ = eventCount.Should().Be(2);
+        _ = notifiedConstrained.Should().Be(true);
+        _ = notifiedWidth.Should().Be(180);
 
         // Simulate returning to normal (unconstrained, wider slot)
         typeof(TaskbarEmbedder).GetField("<IsTaskbarSpaceConstrained>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
@@ -967,9 +967,9 @@ public class TaskbarOverlayTests
             .SetValue(embedder, 500);
 
         overlay.CheckAndNotifySpaceConstraint();
-        eventCount.Should().Be(3);
-        notifiedConstrained.Should().Be(false);
-        notifiedWidth.Should().Be(500);
+        _ = eventCount.Should().Be(3);
+        _ = notifiedConstrained.Should().Be(false);
+        _ = notifiedWidth.Should().Be(500);
     }
 
     [WpfFact]
@@ -997,9 +997,9 @@ public class TaskbarOverlayTests
 
         FieldInfo autoScaleField = typeof(TaskbarOverlay).GetField("_autoScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-        measured.Width.Should().BeLessThanOrEqualTo(initialSize.Width);
-        ((float)spacingField.GetValue(overlay)!).Should().Be(0.5f);
-        ((float)autoScaleField.GetValue(overlay)!).Should().Be(1.0f);
+        _ = measured.Width.Should().BeLessThanOrEqualTo(initialSize.Width);
+        _ = ((float)spacingField.GetValue(overlay)!).Should().Be(0.5f);
+        _ = ((float)autoScaleField.GetValue(overlay)!).Should().Be(1.0f);
     }
 
     [WpfFact]
@@ -1024,9 +1024,9 @@ public class TaskbarOverlayTests
         FieldInfo spacingField = typeof(TaskbarOverlay).GetField("_spacingScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
         FieldInfo autoScaleField = typeof(TaskbarOverlay).GetField("_autoScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-        ((float)spacingField.GetValue(overlay)!).Should().Be(0.5f);
-        ((float)autoScaleField.GetValue(overlay)!).Should().BeInRange(0.60f, 0.90f);
-        measured.Width.Should().BeLessThanOrEqualTo(initialSize.Width);
+        _ = ((float)spacingField.GetValue(overlay)!).Should().Be(0.5f);
+        _ = ((float)autoScaleField.GetValue(overlay)!).Should().BeInRange(0.60f, 0.90f);
+        _ = measured.Width.Should().BeLessThanOrEqualTo(initialSize.Width);
     }
 
     [WpfFact]
@@ -1046,8 +1046,8 @@ public class TaskbarOverlayTests
 
         FieldInfo autoScaleField = typeof(TaskbarOverlay).GetField("_autoScaleFactor", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-        ((float)autoScaleField.GetValue(overlay)!).Should().Be(0.60f);
-        measured.Width.Should().BeGreaterThan(0);
+        _ = ((float)autoScaleField.GetValue(overlay)!).Should().Be(0.60f);
+        _ = measured.Width.Should().BeGreaterThan(0);
     }
 
     [WpfFact]
@@ -1069,7 +1069,7 @@ public class TaskbarOverlayTests
         Size szDual = (Size)measureSingle.Invoke(overlayDual, null)!;
 
         // Single metric overlay should be strictly shorter than dual metric overlay
-        szSingle.Height.Should().BeLessThan(szDual.Height);
+        _ = szSingle.Height.Should().BeLessThan(szDual.Height);
     }
 
     [WpfFact]
@@ -1086,7 +1086,7 @@ public class TaskbarOverlayTests
 
         MethodInfo drawContent = typeof(TaskbarOverlay).GetMethod("DrawContent", BindingFlags.NonPublic | BindingFlags.Instance)!;
         Func<object?> act = () => drawContent.Invoke(overlay, [g]);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -1103,7 +1103,7 @@ public class TaskbarOverlayTests
         overlay.SetAlertActive("cpu", false); // duplicate remove
 
         // 2. Mouse hook state and stop
-        overlay.IsMouseHookActive.Should().BeFalse();
+        _ = overlay.IsMouseHookActive.Should().BeFalse();
         overlay.StopMouseHook();
 
         // 3. IsOverlayOrTaskbarAtPoint
@@ -1113,11 +1113,11 @@ public class TaskbarOverlayTests
         try
         {
             TaskbarOverlay.SkipEmbedForTesting = true;
-            overlay.IsOverlayOrTaskbarAtPoint(pt).Should().BeTrue();
+            _ = overlay.IsOverlayOrTaskbarAtPoint(pt).Should().BeTrue();
 
             TaskbarOverlay.SkipEmbedForTesting = false;
             TaskbarOverlay.SkipShowWindowForTesting = false;
-            overlay.IsOverlayOrTaskbarAtPoint(pt).Should().BeFalse();
+            _ = overlay.IsOverlayOrTaskbarAtPoint(pt).Should().BeFalse();
         }
         finally
         {
@@ -1136,21 +1136,21 @@ public class TaskbarOverlayTests
             System.Runtime.InteropServices.Marshal.StructureToPtr(hookStruct, ptr, false);
 
             MethodInfo handleOutside = typeof(TaskbarOverlay).GetMethod("HandleOutsideContextMenuClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            handleOutside.Invoke(overlay, [LocalTelemetry.App.Win32.NativeMethods.WM_LBUTTONDOWN, ptr]);
+            _ = handleOutside.Invoke(overlay, [LocalTelemetry.App.Win32.NativeMethods.WM_LBUTTONDOWN, ptr]);
 
             // With IsContextMenuOpen returning true
             overlay.IsContextMenuOpen = () => true;
             overlay.CloseContextMenuAction = () => { };
             overlay.IsPointInsideContextMenu = _ => false;
-            handleOutside.Invoke(overlay, [LocalTelemetry.App.Win32.NativeMethods.WM_LBUTTONDOWN, ptr]);
+            _ = handleOutside.Invoke(overlay, [LocalTelemetry.App.Win32.NativeMethods.WM_LBUTTONDOWN, ptr]);
 
             MethodInfo tryHandle = typeof(TaskbarOverlay).GetMethod("TryHandleOverlayClick", BindingFlags.Instance | BindingFlags.NonPublic)!;
             object?[] tryArgs = [LocalTelemetry.App.Win32.NativeMethods.WM_MOUSEMOVE, ptr, IntPtr.Zero];
             bool resMove = (bool)tryHandle.Invoke(overlay, tryArgs)!;
-            resMove.Should().BeFalse();
+            _ = resMove.Should().BeFalse();
 
             tryArgs = [LocalTelemetry.App.Win32.NativeMethods.WM_RBUTTONDOWN, ptr, IntPtr.Zero];
-            tryHandle.Invoke(overlay, tryArgs);
+            _ = tryHandle.Invoke(overlay, tryArgs);
         }
         finally
         {
@@ -1160,7 +1160,7 @@ public class TaskbarOverlayTests
         // 5. ThemeTick and DetectSystemTheme
         MethodInfo themeTick = typeof(TaskbarOverlay).GetMethod("ThemeTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Func<object?> actTheme = () => themeTick.Invoke(overlay, null);
-        actTheme.Should().NotThrow();
+        _ = actTheme.Should().NotThrow();
     }
 
     [WpfFact]
@@ -1176,10 +1176,10 @@ public class TaskbarOverlayTests
         {
             TaskbarOverlay.SkipMouseHookForTesting = false;
             MethodInfo startHook = typeof(TaskbarOverlay).GetMethod("StartMouseHook", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            startHook.Invoke(overlay, null);
-            overlay.IsMouseHookActive.Should().BeTrue();
+            _ = startHook.Invoke(overlay, null);
+            _ = overlay.IsMouseHookActive.Should().BeTrue();
             overlay.StopMouseHook();
-            overlay.IsMouseHookActive.Should().BeFalse();
+            _ = overlay.IsMouseHookActive.Should().BeFalse();
         }
         finally
         {
@@ -1196,11 +1196,96 @@ public class TaskbarOverlayTests
 
             MethodInfo posTick = typeof(TaskbarOverlay).GetMethod("PosTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
             Func<object?> actPos = () => posTick.Invoke(overlay, null);
-            actPos.Should().NotThrow();
+            _ = actPos.Should().NotThrow();
         }
         finally
         {
             TaskbarOverlay.SkipTimersForTesting = priorSkipTimers;
+        }
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_IsTargetOrDescendant_And_IsOverlayOrTaskbarAtPoint_HeadlessPaths()
+    {
+        AppSettings cfg = new();
+        TaskbarEmbedder embedder = new(cfg);
+        using TaskbarOverlay overlay = new(cfg, embedder);
+
+        MethodInfo? isTarget = typeof(TaskbarOverlay).GetMethod("IsTargetOrDescendant", BindingFlags.Static | BindingFlags.NonPublic);
+        _ = isTarget.Should().NotBeNull();
+        _ = ((bool)isTarget.Invoke(null, [new IntPtr(0x1234), IntPtr.Zero])!).Should().BeFalse();
+        _ = ((bool)isTarget.Invoke(null, [new IntPtr(0x1234), new IntPtr(0x1234)])!).Should().BeTrue();
+
+        bool origSkipEmbed = TaskbarOverlay.SkipEmbedForTesting;
+        bool origSkipShow = TaskbarOverlay.SkipShowWindowForTesting;
+        try
+        {
+            TaskbarOverlay.SkipEmbedForTesting = false;
+            TaskbarOverlay.SkipShowWindowForTesting = false;
+
+            // Handle is IntPtr.Zero -> returns false without touching any real OS window
+            bool atPt = overlay.IsOverlayOrTaskbarAtPoint(new NativeMethods.Point { X = 10, Y = 10 });
+            _ = atPt.Should().BeFalse();
+        }
+        finally
+        {
+            TaskbarOverlay.SkipEmbedForTesting = origSkipEmbed;
+            TaskbarOverlay.SkipShowWindowForTesting = origSkipShow;
+        }
+
+        // ThemeTick detects theme mismatch and posts RefreshOverlay via _uiCtx
+        bool origSkipTimers = TaskbarOverlay.SkipTimersForTesting;
+        try
+        {
+            TaskbarOverlay.SkipTimersForTesting = false;
+            FieldInfo lightField = typeof(TaskbarOverlay).GetField("_isLightTheme", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            bool currentLight = (bool)lightField.GetValue(overlay)!;
+            lightField.SetValue(overlay, !currentLight);
+
+            MethodInfo themeTick = typeof(TaskbarOverlay).GetMethod("ThemeTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Func<object?> actTheme = () => themeTick.Invoke(overlay, null);
+            _ = actTheme.Should().NotThrow();
+
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                () => { },
+                System.Windows.Threading.DispatcherPriority.Background);
+        }
+        finally
+        {
+            TaskbarOverlay.SkipTimersForTesting = origSkipTimers;
+        }
+    }
+
+    [WpfFact]
+    public void TaskbarOverlay_Timers_Properties_AlertState_And_PosTick()
+    {
+        bool origSkipTimers = TaskbarOverlay.SkipTimersForTesting;
+        try
+        {
+            TaskbarOverlay.SkipTimersForTesting = false;
+            AppSettings cfg = new();
+            TaskbarEmbedder embedder = new(cfg);
+            using TaskbarOverlay overlay = new(cfg, embedder);
+
+            _ = overlay.IsTaskbarSpaceConstrained.Should().BeFalse();
+            _ = overlay.AvailableSlotWidth.Should().Be(0);
+            _ = overlay.IsMouseHookActive.Should().BeFalse();
+
+            overlay.PauseTimers();
+            overlay.ResumeTimers();
+
+            overlay.SetAlertActive("cpu_temp", true);
+            overlay.SetAlertActive("cpu_temp", true); // no-op
+            overlay.SetAlertActive("cpu_temp", false);
+            overlay.SetAlertActive("cpu_temp", false); // no-op
+
+            typeof(TaskbarOverlay).GetProperty("Visible", BindingFlags.Instance | BindingFlags.Public)!.SetValue(overlay, true);
+            MethodInfo posTick = typeof(TaskbarOverlay).GetMethod("PosTick", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            _ = posTick.Invoke(overlay, null);
+        }
+        finally
+        {
+            TaskbarOverlay.SkipTimersForTesting = origSkipTimers;
         }
     }
 }

@@ -7,7 +7,6 @@ LocalTelemetry embeds a high-performance GDI+ render surface directly into nativ
 Taskbar overlay coordination across displays is managed by `TaskbarOverlayManager.cs`, delegating to `TaskbarOverlay.cs` and `TaskbarEmbedder.cs`:
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}, 'flowchart': {'htmlLabels': true, 'nodeSpacing': 35, 'rankSpacing': 36, 'padding': 18, 'curve': 'basis'}}}%%
 flowchart TD
     %% 1. DESKTOP & TASKBAR ROOT
     Desktop["<b>Windows Desktop</b><br/>HWND 0"] --> Tray["<b>Shell_TrayWnd</b><br/>Native Windows Taskbar HWND"]
@@ -39,7 +38,7 @@ flowchart TD
     subgraph OverlayComponent["LocalTelemetry Taskbar Overlay Surface"]
         direction TB
         GdiSurface["<b>GDI+ Render Surface (NativeWindow)</b><br/>Double-Buffered Memory DC Paint"]
-        Watchdog["<b>Heartbeat Watchdog (5s & 200ms)</b><br/>Tracks Taskbar HWND Validity"]
+        Watchdog["<b>Heartbeat Watchdog (5s & 1s)</b><br/>Tracks Taskbar HWND Validity"]
         MouseHook["<b>Low-Level Mouse Hook</b><br/>WH_MOUSE_LL Click & DblClick"]
 
         GdiSurface --> Watchdog
@@ -64,7 +63,6 @@ flowchart TD
 The overlay deployment lifecycle is governed by the `OverlayDeploymentState` state machine, driven by `TaskbarEmbedder.cs` and the heartbeat watchdog:
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': {'fontSize': '13px'}}}%%
 stateDiagram-v2
     direction TB
     [*] --> Uninitialized
@@ -86,10 +84,10 @@ stateDiagram-v2
 1. **Window Identification**: Calls `FindWindow("Shell_TrayWnd", null)` to locate the primary taskbar handle.
 2. **Child Reparenting**: Invokes Win32 `SetParent(overlayHwnd, taskbarHwnd)`. This makes the overlay an authentic child control of the taskbar shell.
 3. **Window Styles**:
-   - `WS_CHILD`: Operates within parent taskbar coordinates.
-   - `WS_EX_TOOLWINDOW`: Hides the overlay from the Windows Alt+Tab task switcher.
-   - `WS_EX_NOACTIVATE`: Prevents the overlay from stealing focus when clicked.
-   - `WS_EX_LAYERED`: Enables GDI+ transparent color keying and alpha blending.
+    - `WS_CHILD`: Operates within parent taskbar coordinates.
+    - `WS_EX_TOOLWINDOW`: Hides the overlay from the Windows Alt+Tab task switcher.
+    - `WS_EX_NOACTIVATE`: Prevents the overlay from stealing focus when clicked.
+    - `WS_EX_LAYERED`: Enables GDI+ transparent color keying and alpha blending.
 4. **TaskBand Space Reservation (Windows 10)**: On classic taskbars, calls `ShrinkTaskBand` to reduce the app band width and reserve space for metrics.
 
 ---
@@ -117,7 +115,7 @@ Because native child windows on the taskbar can have mouse messages intercepted 
 ## :folder-sync: Watchdog & Recovery Loop
 
 - **5-Second Watchdog**: Monitors the taskbar handle. If Explorer restarts (`explorer.exe`), the watchdog detects the new shell handle and re-embeds the overlay.
-- **200 ms Repositioning Loop**: Tracks taskbar dimension changes, screen resolution shifts, and application icon movements to keep the overlay aligned.
+- **1-Second Repositioning Loop**: Tracks taskbar dimension changes, screen resolution shifts, and application icon movements to keep the overlay aligned.
 
 ---
 
@@ -147,12 +145,19 @@ Multi-monitor systems frequently combine displays with different scale factors (
 
 1. **Per-Monitor DPI Discovery**: The overlay queries `GetDpiForWindow(hwnd)` or `GetDpiForMonitor` to determine the exact display scale factor.
 2. **Independent Layout Calculation**: Each `TaskbarOverlay` calculates its font size, metric column spacing, and graph widths independently.
-3. **Virtual Desktop Coordinates**: Secondary taskbars reside at non-zero virtual desktop coordinates (e.g. $X = -1920$ or $X = 2560$). The overlay anchors child coordinates relative to parent taskbar bounds rather than absolute screen origin.
+3. **Virtual Desktop Coordinates**: Secondary taskbars reside at non-zero virtual desktop coordinates (e.g. `X = -1920` or `X = 2560`). The overlay anchors child coordinates relative to parent taskbar bounds rather than absolute screen origin.
 
 ### Display Settings Synchronization
 
 `TaskbarOverlayManager` subscribes to the `SystemEvents.DisplaySettingsChanged` event:
 
 - When you connect or disconnect a monitor, Windows fires this notification.
-- The manager invokes `SyncOverlays("DisplaySettingsChanged notification")`.
-- It discards disposed overlay instances and instantiates new overlays based on user settings (`displayMode: "all"` or specific `enabledDisplays`).
+- The manager marshals the update to the UI `SynchronizationContext` (`_uiCtx`) and invokes `SyncOverlays("DisplaySettingsChanged notification")`, refreshing visible overlays.
+- It discards disposed overlay instances and instantiates new overlays based on user settings (`displayMode: "all"`, `"secondary"`, or `"custom"`). When `"custom"` selects no currently connected displays, `ResolveCustomDisplayIds` falls back to the primary display.
+
+---
+
+## :ruler: Taskbar Space Probing & Shell Controls
+
+- **Non-Embedded Space Probing (`ProbeSpaceConstraint`)**: `TaskbarEmbedder.ProbeSpaceConstraint(Size)` (exposed via `TaskbarOverlay` and `TaskbarOverlayManager`) measures the target taskbar slot width and updates `AvailableSlotWidth` and `IsTaskbarSpaceConstrained` even before the overlay is embedded or shown.
+- **Taskbar Shell Controls (`TaskbarItemsService`)**: When the overlay is visible and space is constrained, **Settings -> Overlay** displays a **Manage Taskbar Items** button that opens the **Free Taskbar Space** modal (`TaskbarSpaceModal.svelte`). `TaskbarItemsService` reads and updates Windows taskbar settings (`Widgets`, `Task View`, `Search` mode, and `Combine taskbar buttons`) directly from the modal.

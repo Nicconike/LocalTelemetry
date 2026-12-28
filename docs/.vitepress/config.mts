@@ -59,7 +59,9 @@ const userGuideSidebar = [
     {
         text: 'Features & Customization',
         items: [
+            { text: 'Live Telemetry Dashboard', link: 'dashboard' },
             { text: 'System Tray & Taskbar Overlay', link: 'tray-and-overlay' },
+            { text: 'Gaming OSD & FPS Overlay', link: 'gaming-osd' },
             { text: 'Telemetry Metrics & Sensors', link: 'metrics-and-sensors' },
             { text: 'Threshold Alerts & Toast Notifications', link: 'alerts-and-notifications' },
             { text: 'Traffic & Network History', link: 'network-history' },
@@ -86,9 +88,10 @@ const developerGuideSidebar = [
     {
         text: 'Technical Deep Dives',
         items: [
-            { text: 'Core Engine & Backend (.NET 10)', link: 'backend-architecture' },
+            { text: 'Core Engine & Backend (.NET 11)', link: 'backend-architecture' },
             { text: 'Hardware Drivers & Sensor Polling', link: 'hardware-drivers' },
             { text: 'Win32 Taskbar Hooking & Overlay', link: 'taskbar-overlay-interop' },
+            { text: 'Gaming OSD & Native Hook', link: 'gaming-osd-hook' },
             { text: 'Svelte 5 Frontend & WebView2 Bridge', link: 'frontend-webview' },
             { text: 'Standalone Notifier IPC Subsystem', link: 'notifier-ipc' }
         ]
@@ -115,7 +118,8 @@ const aboutSidebar = [
     {
         text: 'About LocalTelemetry',
         items: [
-            { text: 'Why I Built LocalTelemetry', link: '' }
+            { text: 'Why I Built LocalTelemetry', link: '' },
+            { text: 'Code Signing, Localization & Support', link: 'support' }
         ]
     }
 ];
@@ -203,9 +207,14 @@ export default defineConfig({
                 activeMatch: String.raw`^/(?:v\d[^/]+/)?developer-guide`
             },
             {
+                text: 'Support',
+                link: '/about/support',
+                activeMatch: String.raw`^/(?:v\d[^/]+/)?about/support`
+            },
+            {
                 text: 'About',
                 link: '/about/',
-                activeMatch: String.raw`^/(?:v\d[^/]+/)?about`
+                activeMatch: String.raw`^/(?:v\d[^/]+/)?about(?!/support)`
             },
             {
                 component: 'VersionNavDropdown'
@@ -245,8 +254,9 @@ export default defineConfig({
         externalLinkIcon: true,
 
         socialLinks: [
+            { icon: 'github', link: 'https://github.com/Nicconike/LocalTelemetry' },
             { icon: 'discord', link: 'https://discord.gg/M2QevSgW3S' },
-            { icon: 'github', link: 'https://github.com/Nicconike/LocalTelemetry' }
+            { icon: 'x', link: 'https://x.com/Nicco_nike' }
         ],
 
         footer: {

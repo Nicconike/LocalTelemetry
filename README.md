@@ -8,6 +8,9 @@
             <a href="https://github.com/Nicconike/LocalTelemetry/releases">
                 <img src="https://img.shields.io/github/v/release/nicconike/LocalTelemetry?include_prereleases&sort=semver&logo=github&logoColor=white&label=Release&color=0DBCBF&labelColor=101318" alt="GitHub Release" />
             </a>
+            <a href="https://www.nuget.org/packages/LocalTelemetry.Core">
+                <img src="https://img.shields.io/nuget/v/LocalTelemetry.Core?logo=nuget&logoColor=white&color=0DBCBF&labelColor=101318&label=NuGet" alt="NuGet" />
+            </a>
             <a href="https://github.com/Nicconike/LocalTelemetry/releases">
                 <img src="https://img.shields.io/github/downloads/nicconike/LocalTelemetry/total?logo=github&logoColor=white&color=0DBCBF&labelColor=101318&label=Downloads" alt="GitHub Downloads" />
             </a>
@@ -67,7 +70,11 @@
     ·
     <a href="https://nicconike.github.io/LocalTelemetry/user-guide/quickstart">Quickstart</a>
     ·
-    <a href="https://nicconike.github.io/LocalTelemetry/user-guide/metrics-and-sensors">Supported Sensors</a>
+    <a href="https://nicconike.github.io/LocalTelemetry/user-guide/dashboard">Dashboard</a>
+    ·
+    <a href="https://nicconike.github.io/LocalTelemetry/user-guide/gaming-osd">Gaming OSD</a>
+    ·
+    <a href="https://nicconike.github.io/LocalTelemetry/user-guide/metrics-and-sensors">Sensors</a>
     ·
     <a href="https://nicconike.github.io/LocalTelemetry/user-guide/customization">Customization</a>
 </p>
@@ -82,34 +89,52 @@ LocalTelemetry provides hardware monitoring in the taskbar: lightweight, native,
 
 ### Feature Comparison
 
-| Capability | LocalTelemetry | Typical Vendor Suites |
+| Capability | LocalTelemetry | Typical Hardware Monitors |
 | :--- | :---: | :---: |
-| **Windows 11 Taskbar Integration** | Embedded next to clock (no floating windows) | Floating overlay or tray tooltip only |
-| **Background Memory Footprint** | **~15–20 MB RAM** (~40–60 MB when Settings window is active) | 400–100 MB RAM across helper processes |
-| **Low-Level Hardware Access** | Direct Intel MSR & AMD SMN registers via PawnIO | Proprietary services or high-latency queries |
-| **Layout Customization** | 8 curated presets with column swapping & drag-and-drop ordering | Fixed vendor window layouts |
-| **Network Traffic Accounting** | Daily upload & download history with calendar heatmap | None |
-| **Privacy & Connectivity** | 100% offline with zero telemetry or tracking | Mandatory accounts & cloud telemetry |
-| **Game-Safe Alerts** | Non-focus-stealing toasts with 10°C thermal hysteresis | Minimizes or interrupts full-screen games |
+| **Windows 11 Taskbar Docking** | Native taskbar overlay (no Explorer patches) | Floating widgets or tray icons only |
+| **Taskbar + Gaming OSD + Dashboard** | All 3 built into one lightweight app | Separate apps or no taskbar support |
+| **Background RAM Usage** | **~15–30 MB** (~40–60 MB with Settings open) | 300–800+ MB across background services |
+| **In-Game FPS & Frame Pacing** | Live FPS, 1% / 0.1% lows & frame-time graph | Basic FPS counter or heavy overlay suite |
+| **Network Traffic History** | Daily calendar + OS history backfill | Session counter only or none |
+| **Privacy & Telemetry** | 100% offline, zero accounts, zero tracking | Cloud logins, ads, or usage telemetry |
+| **Game-Safe Alerts** | Non-focus-stealing toasts & taskbar highlights | Popups that can steal window focus |
 
 ---
 
 ## Key Features
 
-- **Native Taskbar Overlay**: Embeds live metrics next to your clock. Automatically supports both centered and left-aligned Windows 11 taskbars.
-- **Overlay Layout Presets**: Switch instantly between 8 curated presets (Default, Gaming, Compact, Micro, Thermals, Workstation, Network, Full Telemetry) or build custom arrangements with interactive column swapping, live preview, and drag-and-drop ordering.
-- **Deep Kernel Telemetry**: Direct CPU clocks, wattage, and thermals via Intel MSR and AMD SMN registers with ACPI fallback. Full support for NVIDIA (NVML), AMD (ADL), and Intel (IGCL) GPUs, including shared memory and package thermal fallbacks for integrated graphics.
-- **Real-Time Network Speed & History**: Track live upload and download speeds with local daily history logging, JSONL backup imports, and Windows network usage backfilling.
-- **Adaptive OEM Brand Themes**: Detects installed hardware vendors (Intel, AMD, NVIDIA, Samsung, Corsair) and applies authentic manufacturer color palettes.
-- **100% Offline & Private**: Zero telemetry collection, zero trackers, and zero cloud calls. All metrics stay strictly on your local PC.
-- **Smart Game-Safe Alerts**: Anti-spike sustained breach filtering, 10°C thermal hysteresis, taskbar warning highlights, and non-intrusive focus-safe desktop toasts.
+- **Native Taskbar Telemetry - No Explorer Hacks**: Embeds live CPU, GPU, RAM, disk, network, and battery stats directly next to your clock across multiple monitors, supporting centered/left-aligned Windows 11 taskbars and a one-click **Free Taskbar Space** helper.
+- **Built-In Gaming OSD & Frame-Time Graphs**: Tracks real-time FPS, 1% / 0.1% lows, present mode, and frame-time graphs with 7 built-in presets (plus custom), global hotkeys, borderless rendering, RTSS support, and an optional exclusive fullscreen hook.
+- **Live Hardware Dashboard**: Inspect real-time sparklines, per-drive SMART health & TBW, laptop fan speeds, and active GPU-consuming processes in one clean view.
+- **Instant Layout Presets & Drag-and-Drop Builder**: Switch between 11 curated taskbar presets or customize columns with live preview, column swapping, and drag-and-drop ordering.
+- **Low-Level Hardware Sensors**: Reads true CPU clocks, package wattage, and temperatures from hardware registers, alongside GPU load, VRAM, clocks, power, and fans.
+- **Gapless Daily Network History**: Logs daily upload and download totals locally, visualizes them on a monthly heatmap, and backfills past usage straight from Windows history.
+- **18 Themes + Adaptive Hardware Colors**: Automatically applies matching manufacturer colors for your hardware alongside 18 dark and light themes.
+- **Alerts That Never Interrupt Games**: Uses sustained breach filtering, hysteresis, taskbar warning highlights, and non-activating desktop toasts.
+- **100% Offline, Private & Diagnostic-Ready**: Zero cloud calls, zero trackers, one-click sanitized diagnostic reports for troubleshooting, and `--demo` mode for hardware-free previews.
 
 ---
 
 ## Visual Overview
 
-<p align="center">
+### Taskbar Overlay & Settings
+<p>
     <img src="docs/public/videos/LocalTelemetry.gif" alt="LocalTelemetry Application Walkthrough" style="border-radius: 8px; max-width: 85%;" />
+</p>
+
+### Live Hardware Dashboard
+<p>
+    <img src="docs/public/videos/dashboard.gif" alt="Live Hardware Dashboard Walkthrough" style="border-radius: 8px; max-width: 85%;" />
+</p>
+
+### Gaming OSD & Live In-Game Overlay
+<p>
+    <img src="docs/public/images/gaming-osd-settings.png" alt="Gaming OSD Configuration" style="border-radius: 8px; max-width: 85%;" />
+</p>
+<p>
+    <img src="docs/public/videos/gaming-osd-ingame.gif" alt="Gaming OSD Live In-Game Overlay" style="border-radius: 8px; max-width: 65%;" />
+    <br />
+    <sub>Captured in Counter-Strike 2 (exclusive fullscreen) with <strong>Exclusive Fullscreen Hook</strong> enabled and the <code>-allow_third_party_software</code> launch flag.</sub>
 </p>
 
 ---
@@ -131,57 +156,29 @@ scoop install localtelemetry
 
 ### Option 3: Portable ZIP
 
-1. Ensure the required runtimes are installed:
-   - [**Microsoft .NET 11 Desktop Runtime (x64)**](https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe)
-   - [**Microsoft Edge WebView2 Runtime (x64)**](https://go.microsoft.com/fwlink/p/?LinkId=2124703) *(pre-installed on Windows 11)*
+The Portable ZIP bundles the sensor driver (`PawnIO_setup.exe`). Windows 11 already includes WebView2. You only need the runtime below if it is not already installed on your PC:
+
+1. Ensure the [**Microsoft .NET 11 Desktop Runtime (x64)**](https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe) is installed (Windows 10 users also need [Microsoft Edge WebView2 Runtime](https://go.microsoft.com/fwlink/p/?LinkId=2124703) if missing).
 2. Download `LocalTelemetry-win-x64.zip` from [**GitHub Releases**](https://github.com/Nicconike/LocalTelemetry/releases).
-3. Extract and run `LocalTelemetry.exe` as Administrator.
+3. Extract to a writable folder and launch `LocalTelemetry.exe` (accept the UAC prompt so it can automatically install the bundled `PawnIO_setup.exe` sensor driver).
+
+---
+
+## For .NET Developers (NuGet Library)
+
+Use LocalTelemetry's offline hardware sensing engine in your own .NET 11 Windows project via [`LocalTelemetry.Core`](https://www.nuget.org/packages/LocalTelemetry.Core):
+
+```powershell
+dotnet add package LocalTelemetry.Core
+```
+
+See [src/LocalTelemetry.Core/README.md](src/LocalTelemetry.Core/README.md) for usage examples and requirements.
 
 ---
 
 ## Verifying Downloads & Checksums
 
-Every GitHub Release includes cryptographic SHA-256 hashes (`checksums.txt`), Sigstore Cosign signature bundles (`.sigstore.json`), and SLSA build provenance attestations.
-
-### 1. SHA-256 Checksum Verification
-
-Download `checksums.txt` and your binary into the same folder. Compute the file hash in PowerShell:
-
-```powershell
-Get-FileHash .\LocalTelemetrySetup.exe -Algorithm SHA256
-```
-
-Or verify all release binaries automatically against `checksums.txt`:
-
-```powershell
-Get-Content .\checksums.txt | ForEach-Object {
-    $expectedHash, $filename = -split $_
-    if (Test-Path $filename) {
-        $actualHash = (Get-FileHash $filename -Algorithm SHA256).Hash
-        [PSCustomObject]@{ File = $filename; Valid = ($actualHash -eq $expectedHash) }
-    }
-}
-```
-
-### 2. Sigstore Cosign Keyless Signatures
-
-Verify release binaries using keyless OpenID Connect (OIDC) signatures:
-
-```powershell
-cosign verify-blob --bundle .\LocalTelemetrySetup.exe.sigstore.json `
-    --certificate-identity-regexp "https://github.com/Nicconike/LocalTelemetry/.*" `
-    --certificate-oidc-issuer "https://token.actions.githubusercontent.com" `
-    .\LocalTelemetrySetup.exe
-```
-
-### 3. SLSA Build Provenance
-
-Verify supply chain build attestations using the GitHub CLI:
-
-```powershell
-gh attestation verify .\LocalTelemetrySetup.exe --repo Nicconike/LocalTelemetry
-gh attestation verify .\LocalTelemetry-win-x64.zip --repo Nicconike/LocalTelemetry
-```
+Every GitHub Release includes SHA-256 hashes (`checksums.txt`), Sigstore Cosign signature bundles (`.sigstore.json`), and SLSA build provenance attestations. See the [Verification Guide](https://nicconike.github.io/LocalTelemetry/user-guide/installation#shield-check-verifying-release-binaries) for PowerShell verification commands.
 
 ---
 
@@ -190,22 +187,33 @@ gh attestation verify .\LocalTelemetry-win-x64.zip --repo Nicconike/LocalTelemet
 | Requirement | Specification |
 | :--- | :--- |
 | **Operating System** | **Windows 10** (64-bit, v2004+ / build 19041) or **Windows 11** (64-bit, v22H2+) |
-| **Architecture** | **x86-64 / AMD64** (Intel / AMD) |
-| **Permissions** | **Administrator** *(Required for PawnIO MSR kernel driver)* |
-| **System RAM** | **2 GB RAM** minimum (**4 GB RAM or higher** recommended) |
-| **App Footprint** | **~15–30 MB RAM** (background taskbar monitoring) / **~40–60 MB RAM** (when Settings window is active) |
-| **Runtimes** | **.NET 11 Desktop Runtime** & **WebView2** |
+| **Architecture** | **x86-64 / AMD64** |
+| **Permissions** | **Administrator** *(Required for hardware sensor driver)* |
+| **Runtimes** | **.NET 11 Desktop Runtime** & **WebView2** *(pre-installed on Windows 11)* |
 
 ---
 
-## Support & Community
+## Code Signing, Localization & Community Support
 
-If LocalTelemetry makes your desktop experience better, here is how you can support the project:
+LocalTelemetry is free and open-source. Kernel sensor access is already handled by the signed **PawnIO** driver, and `LocalTelemetry.OsdHook.dll` hooks DirectX 9–12, OpenGL, and Vulkan in user mode for exclusive fullscreen games (alongside borderless windowed mode and RTSS integration). I am working toward an **Individual Open Source Code Signing Certificate** under my own developer identity:
 
-- **Star the Repository**: Star [**LocalTelemetry on GitHub**](https://github.com/Nicconike/LocalTelemetry) to help other users discover it.
-- **Join the Discord Community**: Chat with the developer and get help on [**Discord**](https://discord.gg/M2QevSgW3S).
-- **Suggest Features**: Share ideas or feature suggestions on [**GitHub Discussions**](https://github.com/Nicconike/LocalTelemetry/discussions).
-- **Report Issues**: Found a bug or driver error? Open an issue on [**GitHub Issues**](https://github.com/Nicconike/LocalTelemetry/issues).
+- **Signed Binaries & SmartScreen Trust**: Signs the installer, taskbar overlay, notifier, and `LocalTelemetry.OsdHook.dll` to remove antivirus false positives and build Windows SmartScreen reputation.
+- **Practical Solo-Developer Path**: Works for all non-anti-cheat exclusive fullscreen games with zero company registration overhead (games with strict kernel anti-cheats require vendor allowlisting regardless of certificate, so borderless mode or RTSS is used there).
+- **100% Donation Transparency**: Community donations dedicated to code signing go strictly toward the open-source certificate and renewal costs.
+- **Multi-Language Localization**: Community contributors are welcome to help translate both the **documentation** and the **application UI** into native languages.
+
+<p>
+    <a href="https://github.com/sponsors/nicconike">
+        <img src="docs/public/images/signing-goal.svg" alt="Code Signing Goal Progress" width="760" style="max-width: 100%; height: auto;" />
+    </a>
+</p>
+
+### Connect & Contribute
+
+- **Star the Repository**: Star [**LocalTelemetry**](https://github.com/Nicconike/LocalTelemetry) to help other users discover it.
+- **Suggest Signing Options, Translate, or Discuss Features**: Share ideas on [**GitHub Discussions**](https://github.com/Nicconike/LocalTelemetry/discussions).
+- **Join Discord**: Chat live and get help on [**Discord**](https://discord.gg/M2QevSgW3S).
+- **Report Issues**: Open a bug report on [**GitHub Issues**](https://github.com/Nicconike/LocalTelemetry/issues).
 - **Upvote on AlternativeTo**: Recommend [**LocalTelemetry on AlternativeTo**](https://alternativeto.net/software/localtelemetry/about/?utm_source=badge&utm_medium=referral).
 
 ---

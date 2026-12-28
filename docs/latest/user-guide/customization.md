@@ -2,6 +2,8 @@
 
 LocalTelemetry features a modern settings interface built with **Svelte 5 Runes**, **TypeScript**, and **Vite** rendered inside a native Microsoft **WebView2** window.
 
+The sidebar organizes settings across 12 pages: **Dashboard**, **General**, **Overlay**, **Gaming OSD**, **Monitoring**, **Layout**, **Network**, **Traffic**, **Alerts**, **System**, **Appearance**, and **About**.
+
 ## :mouse-pointer-click: Opening the Settings Window
 
 - Double-click the **System Tray Icon**.
@@ -19,13 +21,16 @@ In the **Layout** tab, you can customize which metrics appear on your taskbar an
 
 ### Layout Presets
 
-Select from 8 curated layout presets or build a custom arrangement:
+Select from 11 curated layout presets or build a custom arrangement:
 
 - **Default**: Balanced 5-column layout tracking core utilization, temperatures, memory, and network throughput.
 - **Gaming**: CPU metrics on top paired with GPU metrics on the bottom, alongside RAM and network speeds.
 - **Compact**: Minimalist single-row layout displaying core load percentages and network speed.
 - **Micro**: Ultra-compact 2-column strip for narrow taskbars.
-- **Thermals & Power**: Dedicated diagnostics for CPU/GPU temperatures, wattage, and clocks.
+- **Thermals & Power**: Dedicated diagnostics for CPU/GPU temperatures, fan speeds, wattage, and clocks.
+- **Cooling & Fans**: Focuses on CPU/GPU temperatures and fan RPM alongside core load.
+- **Laptop & Battery**: Tracks battery charge %, wattage, time remaining, and core CPU/GPU/RAM metrics.
+- **Storage & I/O**: Highlights NVMe/SATA drive throughput alongside CPU, GPU, memory, and network stats.
 - **Workstation**: Highlights compute load, RAM usage, network, and storage drive I/O.
 - **Network & Traffic**: Emphasizes live transfer rates and cumulative bandwidth.
 - **Full Telemetry**: Expanded layout displaying all available hardware metrics.
@@ -45,9 +50,10 @@ Select from 8 curated layout presets or build a custom arrangement:
 In the **Appearance** tab, choose your preferred window theme and customize taskbar metric colors:
 
 <video controls autoplay loop muted playsinline style="width: 100%; max-width: 732px; border-radius: 8px; margin: 16px 0;">
-  <source src="/videos/customization.mp4" type="video/mp4" />
-  <img src="/videos/customization.gif" alt="Appearance and Theme Customization Walkthrough" />
+    <source src="/videos/customization.mp4" type="video/mp4" />
+    <img src="/videos/customization.gif" alt="Appearance and Theme Customization Walkthrough" />
 </video>
+
 *Select from 18 dark and light themes and customize metric accent colors.*
 
 ### Available Window Themes
@@ -96,6 +102,7 @@ The **System** tab displays a comprehensive diagnostic overview of your hardware
 - **Graphics (GPU)**: Detected graphics adapters (Dedicated/Integrated), VRAM capacity, driver version, and board power limit.
 - **Storage Drives**: Discovered physical drives with bus badges (`[NVMe]`, `[SATA]`), health status, remaining endurance %, and lifetime writes (TBW).
 - **Battery (Laptops)**: Battery manufacturer, designed capacity, full charge capacity, health %, and charge cycle count.
+- **Compatibility Matrix & Diagnostics**: Displays active sensor backend status (`Active`, `Fallback`, `Unavailable`) and lets you copy a sanitized Markdown diagnostic report for GitHub issues.
 
 ---
 
@@ -110,7 +117,7 @@ The **General** and **About** tabs manage application lifecycle, updates, and di
 *View application version, check for updates, and open data folders.*
 
 - **Start with Windows**: Registers an elevated Windows Task Scheduler task for silent launch at login without UAC prompts.
-- **Polling Interval**: Adjust sensor refresh rates from `1 s` to `5 s`.
+- **Polling Interval**: Switch sensor refresh rates between `1 s` and `5 s`.
 - **Temperature Scale**: Switch between Celsius (`°C`) and Fahrenheit (`°F`).
 - **Software Updates**: Check for new releases on GitHub on demand or configure automatic weekly/monthly checks.
 - **Directory Shortcuts**: Direct "→" buttons open the Installation, Settings Data, and Logs folders in Windows File Explorer.
@@ -121,7 +128,9 @@ The **General** and **About** tabs manage application lifecycle, updates, and di
 
 For in-depth configuration of functional tabs, see the dedicated guides:
 
+- **Live Telemetry Dashboard**: [Live Telemetry Dashboard Guide](./dashboard.md)
 - **Overlay Placement & Multi-Monitor**: [System Tray & Taskbar Overlay Guide](./tray-and-overlay.md)
+- **Gaming OSD & FPS Overlay**: [Gaming OSD & FPS Overlay Guide](./gaming-osd.md)
 - **Sensor Calculation Modes**: [Telemetry Metrics & Sensors Guide](./metrics-and-sensors.md)
 - **Warning Thresholds & Desktop Alerts**: [Threshold Alerts & Toast Notifications Guide](./alerts-and-notifications.md)
 - **Network Adapters & Bandwidth Tracking**: [Traffic & Network History Guide](./network-history.md)

@@ -48,11 +48,17 @@ public sealed class HardwareLifecycleManager : IHardwareLifecycleManager
     /// <summary>Gets the shared default instance of <see cref="HardwareLifecycleManager"/>.</summary>
     public static HardwareLifecycleManager Instance => _instance.Value;
 
+    /// <summary>Occurs when display configuration or graphics drivers change.</summary>
     public event Action? DisplayOrDriverChanged;
+    /// <summary>Occurs when the system enters sleep or hibernation.</summary>
     public event Action? PowerSuspended;
+    /// <summary>Occurs when the system resumes from sleep or hibernation.</summary>
     public event Action? PowerResumed;
+    /// <summary>Occurs when network adapter topology changes.</summary>
     public event Action? NetworkTopologyChanged;
+    /// <summary>Occurs when a Plug and Play hardware device changes.</summary>
     public event Action? DevicePnPChanged;
+    /// <summary>Occurs when the Windows session lock state changes.</summary>
     public event Action<bool>? SessionLockStateChanged;
 
     private static event Action<bool>? GlobalSessionLockStateChanged;

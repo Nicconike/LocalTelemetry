@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Diagnostics;
 using Xunit;
 

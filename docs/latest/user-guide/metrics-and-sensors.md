@@ -19,15 +19,16 @@ Processor vitals monitor workload, package temperature, operating clock frequenc
 | **CPU Temp** | `CPU` | `65°C` / `149°F` | CPU package temperature from on-die thermal sensors |
 | **CPU Frequency** | `CPU` | `4.35GHz` | Operating clock speed (effective frequency) |
 | **CPU Package Power** | `CPU` | `65W` | Real-time processor power consumption in Watts |
+| **CPU Fan** | `CPU` | `1800RPM` | Processor cooling fan speed in RPM (when supported) |
 
 ### CPU Calculation Modes (Settings -> Monitoring)
 
 - **Clock Mode**:
-  - `Average`: Displays the mean clock speed across all active processor cores.
-  - `Max Active Core`: Displays the peak frequency of the highest clocked core.
+    - `Average`: Displays the mean clock speed across all active processor cores.
+    - `Max Active Core`: Displays the peak frequency of the highest clocked core.
 - **Usage Source**:
-  - `Overall (Task Manager)`: Global average utilization across all logical threads.
-  - `Max Thread (Gaming)`: Utilization of the single highest loaded thread (useful for spotting single-core game bottlenecks).
+    - `Overall (Task Manager)`: Global average utilization across all logical threads.
+    - `Max Thread (Gaming)`: Utilization of the single highest loaded thread (useful for spotting single-core game bottlenecks).
 
 ---
 
@@ -42,12 +43,13 @@ Graphics card telemetry tracks GPU core utilization, video memory consumption, c
 | **GPU VRAM Usage** | `GPU` | `4120MB` | Dedicated video memory (VRAM) currently in use |
 | **GPU Frequency** | `GPU` | `2150MHz` | Current graphics core clock speed |
 | **GPU Power** | `GPU` | `120W` | Total graphics card power draw in Watts |
+| **GPU Fan** | `GPU` | `1450RPM` | Graphics card fan speed in RPM (falls back to `%` if the driver omits RPM) |
 
 ### GPU Calculation Modes (Settings -> Monitoring)
 
 - **GPU Usage Source**:
-  - `Driver (NVML/ADL)`: Queries vendor driver APIs for kernel engine busy time (matches MSI Afterburner).
-  - `WDDM (Task Manager)`: Queries the Windows graphics engine scheduler (matches Windows Task Manager).
+    - `Driver (NVML/ADL)`: Queries vendor driver APIs for kernel engine busy time (matches MSI Afterburner).
+    - `WDDM (Task Manager)`: Queries the Windows graphics engine scheduler (matches Windows Task Manager).
 
 ### Integrated Graphics (iGPU) Telemetry
 
@@ -117,3 +119,11 @@ On portable devices, LocalTelemetry provides real-time battery power analytics:
 - **Fully Charged**: Displays `Full` once the battery reaches 100% capacity.
 - **Discharging on Battery**: Displays real-time power consumption with a minus sign (e.g. `-18.5W`).
 - **Desktop Systems**: Battery metrics are automatically hidden when no physical battery is detected.
+
+---
+
+## :fan: Laptop Fan Speeds, GPU Processes & Gaming Metrics
+
+- **Laptop Fan Speeds**: Displays CPU and GPU fan speeds (RPM) on supported laptops.
+- **Active GPU Processes**: Lists running applications using your discrete GPU with process name, PID, and VRAM usage.
+- **FPS & Frame Times**: Measures live FPS, 1% low, 0.1% low, min/max/avg FPS, frame time (ms), and present mode for the Gaming OSD.

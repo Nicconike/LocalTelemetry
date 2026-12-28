@@ -1,7 +1,10 @@
-<script>
+<script lang="ts">
+    import { onMount } from "svelte";
     import { systemInfo } from "../../lib/store.ts";
+    import { copyDiagnosticReport, onMessage } from "../../lib/bridge.ts";
+    import type { DiagnosticReportResultPayload } from "../../lib/types.ts";
 
-    function busTypeToLabel(t) {
+    function busTypeToLabel(t: string) {
         if (!t) return "DISK";
         t = t.toUpperCase();
         if (t.startsWith("BUSTYPE") || t === "DISK" || t === "SCSI")
@@ -10,6 +13,18 @@
     }
 
     let info = $derived($systemInfo);
+    let reportStatus = $state<"idle" | "copied" | "error">("idle");
+
+    onMount(() => {
+        const cleanup = onMessage("diagnosticReportResult", (payload) => {
+            const res = (payload ?? {}) as DiagnosticReportResultPayload;
+            reportStatus = res.success ? "copied" : "error";
+            setTimeout(() => {
+                reportStatus = "idle";
+            }, 3000);
+        });
+        return cleanup;
+    });
 </script>
 
 <div class="page">
@@ -146,7 +161,12 @@
                 {#if info.cpuTdpWatts}
                     <div class="hw-row">
                         <span class="hw-label">TDP</span>
-                        <span class="hw-value">{info.cpuTdpWatts} W</span>
+                        <span class="hw-value"
+                            >{info.cpuTdpWatts} W{info.cpuPl2Watts &&
+                            info.cpuPl2Watts > info.cpuTdpWatts
+                                ? ` (${info.cpuPl2Watts} W Max)`
+                                : ""}</span
+                        >
                     </div>
                 {/if}
 
@@ -220,7 +240,7 @@
                         {/if}
                         {#if gpu.tdpW}
                             <div class="hw-row">
-                                <span class="hw-label">TDP</span>
+                                <span class="hw-label">TGP</span>
                                 <span class="hw-value">{gpu.tdpW}</span>
                             </div>
                         {/if}
@@ -256,30 +276,6 @@
                                 </span>
                                 {#if disk.health || disk.remainingLifePercent != null || disk.totalWrittenTb != null || disk.totalReadTb != null}
                                     <div class="disk-meta">
-                                        {#if disk.health || disk.remainingLifePercent != null}
-                                            <div class="disk-meta-line">
-                                                {#if disk.health}
-                                                    <span
-                                                        class="health-badge"
-                                                        class:warn={disk.health ===
-                                                            "Warning"}
-                                                        class:bad={disk.health ===
-                                                            "Unhealthy"}
-                                                    >
-                                                        {disk.health}
-                                                    </span>
-                                                {/if}
-                                                {#if disk.remainingLifePercent != null}
-                                                    <span class="disk-sub">
-                                                        <span
-                                                            class="disk-sub-val"
-                                                        >
-                                                            {disk.remainingLifePercent}%
-                                                        </span> life
-                                                    </span>
-                                                {/if}
-                                            </div>
-                                        {/if}
                                         {#if disk.totalWrittenTb != null || disk.totalReadTb != null}
                                             <div class="disk-meta-line">
                                                 {#if disk.totalWrittenTb != null}
@@ -314,6 +310,30 @@
                                                         >
                                                             {disk.totalReadTb} TBR
                                                         </span>
+                                                    </span>
+                                                {/if}
+                                            </div>
+                                        {/if}
+                                        {#if disk.health || disk.remainingLifePercent != null}
+                                            <div class="disk-meta-line">
+                                                {#if disk.health}
+                                                    <span
+                                                        class="health-badge"
+                                                        class:warn={disk.health ===
+                                                            "Warning"}
+                                                        class:bad={disk.health ===
+                                                            "Unhealthy"}
+                                                    >
+                                                        {disk.health}
+                                                    </span>
+                                                {/if}
+                                                {#if disk.remainingLifePercent != null}
+                                                    <span class="disk-sub">
+                                                        <span
+                                                            class="disk-sub-val"
+                                                        >
+                                                            {disk.remainingLifePercent}%
+                                                        </span> life
                                                     </span>
                                                 {/if}
                                             </div>
@@ -410,6 +430,57 @@
                 {/if}
             </div>
         </div>
+
+        {#if info.compatibility && info.compatibility.length > 0}
+            <div class="hw-card">
+                <div class="hw-body">
+                    <div class="compat-header">
+                        <div class="sec-header">Telemetry Compatibility</div>
+                        <button
+                            type="button"
+                            class="compat-copy-btn"
+                            onclick={() => copyDiagnosticReport()}
+                        >
+                            {#if reportStatus === "copied"}
+                                Copied Sanitized Report
+                            {:else if reportStatus === "error"}
+                                Export Failed
+                            {:else}
+                                Copy Sanitized Report
+                            {/if}
+                        </button>
+                    </div>
+                    <div class="compat-list">
+                        {#each info.compatibility as cap}
+                            <div class="compat-item">
+                                <div class="compat-item-main">
+                                    <div class="compat-item-title">
+                                        <span class="compat-name">
+                                            {cap.name}
+                                        </span>
+                                        <span class="compat-provider">
+                                            {cap.provider}
+                                        </span>
+                                    </div>
+                                    <span class="compat-reason">
+                                        {cap.reason}
+                                    </span>
+                                </div>
+                                <span
+                                    class="compat-badge"
+                                    class:active={cap.state === "Active"}
+                                    class:fallback={cap.state === "Fallback"}
+                                    class:unavailable={cap.state ===
+                                        "Unavailable"}
+                                >
+                                    {cap.state}
+                                </span>
+                            </div>
+                        {/each}
+                    </div>
+                </div>
+            </div>
+        {/if}
     {:else}
         <div class="loading">
             <p>Detecting hardware&hellip;</p>
@@ -545,5 +616,94 @@
         font-size: 10px;
         color: var(--color-text-muted, #94a3b8);
         opacity: 0.8;
+    }
+    .compat-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-3);
+        padding: var(--space-2) 0 var(--space-1);
+    }
+    .compat-header .sec-header {
+        padding: 0;
+    }
+    .compat-copy-btn {
+        background: var(--color-surface-elevated, rgba(255, 255, 255, 0.06));
+        color: var(--color-text);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        padding: 4px 10px;
+        font-size: var(--text-xs);
+        font-weight: 500;
+        cursor: pointer;
+    }
+    .compat-copy-btn:hover {
+        border-color: var(--color-accent);
+    }
+    .compat-list {
+        display: flex;
+        flex-direction: column;
+    }
+    .compat-item {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: var(--space-3);
+        padding: 10px 0;
+        border-top: 1px solid
+            var(--color-border-subtle, rgba(255, 255, 255, 0.06));
+    }
+    .compat-item:first-child {
+        border-top: none;
+    }
+    .compat-item-main {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+    }
+    .compat-item-title {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .compat-name {
+        font-size: var(--text-sm);
+        font-weight: 500;
+        color: var(--color-text);
+    }
+    .compat-badge {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+        letter-spacing: 0.02em;
+        min-width: 82px;
+        text-align: center;
+    }
+    .compat-badge.active {
+        background: rgba(34, 197, 94, 0.15);
+        color: #22c55e;
+    }
+    .compat-badge.fallback {
+        background: rgba(234, 179, 8, 0.15);
+        color: #eab308;
+    }
+    .compat-badge.unavailable {
+        background: rgba(148, 163, 184, 0.14);
+        color: var(--color-text-muted, #94a3b8);
+    }
+    .compat-provider {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: var(--color-surface-elevated, rgba(255, 255, 255, 0.06));
+        color: var(--color-text-secondary, #cbd5e1);
+    }
+    .compat-reason {
+        font-size: var(--text-xs);
+        color: var(--color-text-muted, #94a3b8);
     }
 </style>

@@ -5,6 +5,7 @@
         label = "",
         id = "sel-" + Math.random().toString(36).slice(2),
         onchange,
+        onfocus,
         inline = false,
     } = $props();
 </script>
@@ -14,9 +15,9 @@
         <label for={id} class="lbl">{label}</label>
     {/if}
     <div class="sel-outer">
-        <select {id} bind:value {onchange}>
+        <select {id} bind:value {onchange} {onfocus}>
             {#each options as opt}
-                <option value={opt.value}>{opt.label}</option>
+                <option value={opt.value} disabled={opt.disabled ?? false}>{opt.label}</option>
             {/each}
         </select>
         <svg class="arrow" viewBox="0 0 16 16" fill="none" aria-hidden="true">

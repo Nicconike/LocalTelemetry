@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware;
 using NSubstitute;
 using Xunit;
@@ -257,5 +257,43 @@ public sealed class HardwareInventoryTests : IDisposable
 
         Func<object?> act = () => method.Invoke(null, [prev, curr, "NVMe", 2]);
         act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void SaveCachedGpuDetailsIfMissing_PersistsAndPreservesTdpW()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"lt_hw_gpu_{Guid.NewGuid():N}.json");
+        try
+        {
+            ISystemInfo sysInfo = Substitute.For<ISystemInfo>();
+            sysInfo.GetCpuName().Returns("Intel Core i7-14700HX");
+            sysInfo.GetCpuVendor().Returns("Intel");
+            sysInfo.GetCpuCoreCount().Returns(20);
+            sysInfo.GetCpuThreadCount().Returns(28);
+            sysInfo.GetGpus().Returns([("RTX 5060", "NVIDIA", true, 8L * 1024 * 1024 * 1024, "32.0.15.7640")]);
+            sysInfo.GetNics().Returns([("Ethernet", "Realtek")]);
+            sysInfo.GetAllDisks().Returns([]);
+            sysInfo.GetRamModules().Returns([]);
+
+            HardwareState state = HardwareInventory.LogHardwareConfiguration(sysInfo, path);
+            state.CpuVendor.Should().Be("Intel");
+            state.Nics.Should().Contain("Ethernet");
+            state.GpuDetails.Should().ContainSingle(g => g.Name == "RTX 5060" && g.Driver == "32.0.15.7640");
+
+            HardwareInventory.SaveCachedGpuDetailsIfMissing(path, [
+                new CachedGpuSpec("RTX 5060", "NVIDIA", true, "8.0", "32.0.15.7640", "100 W (115 W Max)")
+            ]);
+
+            HardwareState? reloaded = HardwareInventory.ReadPreviousState(path);
+            reloaded.Should().NotBeNull();
+            reloaded.GpuDetails.Should().ContainSingle(g => g.TdpW == "100 W (115 W Max)");
+        }
+        finally
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
     }
 }

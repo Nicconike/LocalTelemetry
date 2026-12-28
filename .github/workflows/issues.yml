@@ -1,0 +1,129 @@
+name: Issues
+
+on:
+    push:
+        branches: [develop]
+    issues:
+        types: [edited, reopened]
+    issue_comment:
+        types: [created, edited]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    issues: write
+
+jobs:
+    close-on-push:
+        name: Close on Develop Push
+        if: github.event_name == 'push'
+        runs-on: ubuntu-latest
+        steps:
+            - name: Close referenced issues
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+              with:
+                  script: |
+                      const commits = context.payload.commits || [];
+                      const closingClausePattern = /\b(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved):?\s+#\d+(?:\s*(?:,|and)\s*#\d+)*/gi;
+                      const issueNumberPattern = /#(\d+)/g;
+                      const commitByIssueNumber = new Map();
+
+                      for (const commit of commits) {
+                          const message = commit.message || "";
+                          const closingClauses = message.match(closingClausePattern);
+                          if (!closingClauses) continue;
+
+                          for (const clause of closingClauses) {
+                              for (const match of clause.matchAll(issueNumberPattern)) {
+                                  const issueNumber = Number.parseInt(match[1], 10);
+                                  if (issueNumber > 0) {
+                                      commitByIssueNumber.set(issueNumber, commit);
+                                  }
+                              }
+                          }
+                      }
+
+                      if (commitByIssueNumber.size === 0) {
+                          core.info("No closing issue keywords found in push commits.");
+                          return;
+                      }
+
+                      for (const [issueNumber, commit] of commitByIssueNumber) {
+                          try {
+                              const { data: issue } = await github.rest.issues.get({
+                                  owner: context.repo.owner,
+                                  repo: context.repo.repo,
+                                  issue_number: issueNumber
+                              });
+
+                              if (issue.pull_request) {
+                                  core.info(`Skipping #${issueNumber} because it is a pull request.`);
+                                  continue;
+                              }
+
+                              if (issue.state !== "open") {
+                                  core.info(`Skipping #${issueNumber} because it is already ${issue.state}.`);
+                                  continue;
+                              }
+
+                              const commitHeadline = (commit.message || "").split(/\r?\n/)[0];
+                              await github.rest.issues.createComment({
+                                  owner: context.repo.owner,
+                                  repo: context.repo.repo,
+                                  issue_number: issueNumber,
+                                  body: `Closed via commit ${commit.id} on \`develop\`:\n> ${commitHeadline}`
+                              });
+
+                              await github.rest.issues.update({
+                                  owner: context.repo.owner,
+                                  repo: context.repo.repo,
+                                  issue_number: issueNumber,
+                                  state: "closed",
+                                  state_reason: "completed"
+                              });
+
+                              core.info(`Closed issue #${issueNumber} via ${commit.id}.`);
+                          } catch (error) {
+                              core.warning(`Failed to process #${issueNumber}: ${error.message}`);
+                          }
+                      }
+
+    clear-feedback:
+        name: Clear Feedback Label
+        if: >-
+            (github.event_name == 'issue_comment' && github.event.issue.user.login == github.event.comment.user.login) ||
+            (github.event_name == 'issues' && github.event.issue.user.login == github.event.sender.login)
+        runs-on: ubuntu-latest
+        steps:
+            - name: Remove feedback label
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+              with:
+                  script: |
+                      const hasLabel = context.payload.issue.labels.some(l => l.name === 'Needs-Author-Feedback');
+                      if (!hasLabel) return;
+                      await github.rest.issues.removeLabel({
+                          owner: context.repo.owner,
+                          repo: context.repo.repo,
+                          issue_number: context.payload.issue.number,
+                          name: 'Needs-Author-Feedback'
+                      }).catch(() => {});
+
+    close-stale:
+        name: Close Stale Issues
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        runs-on: ubuntu-latest
+        steps:
+            - name: Stale inactive feedback issues
+              uses: actions/stale@5bef64f19d7facfb25b37b414482c7164d639639 # v9
+              with:
+                  repo-token: ${{ secrets.GITHUB_TOKEN }}
+                  only-issue-labels: "Needs-Author-Feedback"
+                  days-before-issue-stale: 10
+                  days-before-issue-close: 4
+                  close-issue-reason: "not_planned"
+                  stale-issue-message: >
+                      This issue is waiting for more information (`Needs-Author-Feedback`).
+                      It will be closed automatically in 4 days if no further details are provided.
+                  close-issue-message: >
+                      Closing due to inactivity while waiting for author feedback.
+                      Feel free to reopen or comment with the requested details.

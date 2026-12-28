@@ -1,9 +1,11 @@
-using FluentAssertions;
+using AwesomeAssertions;
+using LocalTelemetry.Core.Hardware;
 using LocalTelemetry.Core.Models;
 using Xunit;
 
 namespace LocalTelemetry.Core.Tests.Models;
 
+[Collection("SystemInfo")]
 public class BrandColorDefaultsTests
 {
     [Fact]
@@ -86,5 +88,38 @@ public class BrandColorDefaultsTests
         });
 
         emptyDisk["disk"].Should().Be("#AAAAAA");
+    }
+
+    [Fact]
+    public void DetectBatteryColor_CoversDirectAliasOemAndUnknownPaths()
+    {
+        bool? origHasBat = SystemInfo.HasBatteryOverride;
+        Func<string, string, string>? origWmi = SystemInfo.QueryRootWmiStringOverride;
+        try
+        {
+            SystemInfo.HasBatteryOverride = true;
+
+            SystemInfo.ResetCaches();
+            SystemInfo.QueryRootWmiStringOverride = (_, _) => "Sunwoda";
+            BrandColorDefaults.DetectBatteryColor().Should().Be("#005691");
+
+            SystemInfo.ResetCaches();
+            SystemInfo.QueryRootWmiStringOverride = (_, _) => "LGC";
+            BrandColorDefaults.DetectBatteryColor().Should().Be("#E6007E");
+
+            SystemInfo.ResetCaches();
+            SystemInfo.QueryRootWmiStringOverride = (_, _) => "Lenovo";
+            BrandColorDefaults.DetectBatteryColor().Should().Be("#E2231A");
+
+            SystemInfo.ResetCaches();
+            SystemInfo.QueryRootWmiStringOverride = (_, _) => "UnknownMfr";
+            BrandColorDefaults.DetectBatteryColor().Should().BeEmpty();
+        }
+        finally
+        {
+            SystemInfo.HasBatteryOverride = origHasBat;
+            SystemInfo.QueryRootWmiStringOverride = origWmi;
+            SystemInfo.ResetCaches();
+        }
     }
 }

@@ -46,13 +46,22 @@ public static class DiskQuery
 {
     private const uint IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x00560000;
     private const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
+    private const uint IOCTL_ATA_PASS_THROUGH = 0x0004D02C;
+    private const uint IOCTL_SCSI_PASS_THROUGH = 0x0004D004;
+    private const uint SMART_RCV_DRIVE_DATA = 0x0007C088;
 
     private const uint StorageAdapterProtocolSpecificProperty = 49;
-    private const uint ProtocolTypeAta = 1;
+    private const uint StorageDeviceTemperatureProperty = 53;
     private const uint ProtocolTypeNvme = 3;
     private const uint NvmeDataTypeLogPage = 2;
     private const uint NvmeLogPageHealthInfo = 2;
-    private const uint AtaDataTypeLogPage = 2;
+
+    private const ushort AtaFlagsDataIn = 0x02;
+    private const byte ScsiIoctlDataIn = 0x01;
+    private const byte AtaSmartCmd = 0xB0;
+    private const byte AtaSmartReadData = 0xD0;
+    private const byte AtaSmartCylLow = 0x4F;
+    private const byte AtaSmartCylHigh = 0xC2;
 
     private static readonly Lazy<ConcurrentDictionary<int, string>> _busTypeIoctlCache = new(() => new());
 
@@ -337,7 +346,7 @@ public static class DiskQuery
                     msftHealthStatuses.TryGetValue(idx.ToString(System.Globalization.CultureInfo.InvariantCulture), out string? defaultHealth);
                     defaultHealth ??= "Healthy";
 
-                    SmartTelemetry smart = QuerySmartTelemetry(idx, defaultHealth);
+                    SmartTelemetry smart = QuerySmartTelemetry(idx, defaultHealth, busType);
 
                     results.Add(new DiskInfo
                     {
@@ -530,28 +539,79 @@ public static class DiskQuery
         double? TotalWrittenTb,
         double? TotalReadTb);
 
-    internal static SmartTelemetry QuerySmartTelemetry(int diskIndex, string defaultHealth)
+    internal static SmartTelemetry QuerySmartTelemetry(int diskIndex, string defaultHealth, string busType = "")
+    {
+        if (busType.Contains("NVMe", StringComparison.OrdinalIgnoreCase))
+        {
+            return QueryNvmeTelemetry(diskIndex, defaultHealth)
+                ?? new SmartTelemetry(defaultHealth, null, null, null, null);
+        }
+
+        SmartTelemetry? result = busType.Contains("SATA", StringComparison.OrdinalIgnoreCase)
+            || busType.Equals("ATA", StringComparison.OrdinalIgnoreCase)
+            || busType.Equals("IDE", StringComparison.OrdinalIgnoreCase)
+            ? QuerySataTelemetry(diskIndex, defaultHealth)
+            : QueryNvmeTelemetry(diskIndex, defaultHealth) ?? QuerySataTelemetry(diskIndex, defaultHealth);
+
+        return result ?? new SmartTelemetry(defaultHealth, null, null, null, null);
+    }
+
+    private static SafeFileHandle? OpenDiskHandle(int diskIndex, uint desiredAccess)
     {
         string path = $@"\\.\PhysicalDrive{diskIndex}";
-        using SafeFileHandle? handle = CreateFileOverride != null
+        return CreateFileOverride != null
             ? CreateFileOverride(path)
-            : NativeMethods.CreateFile(path, 0,
+            : NativeMethods.CreateFile(path, desiredAccess,
                 NativeMethods.FILE_SHARE_READ | NativeMethods.FILE_SHARE_WRITE,
                 IntPtr.Zero, NativeMethods.OPEN_EXISTING, 0, IntPtr.Zero);
+    }
 
-        if (handle is null || handle.IsInvalid)
+    private static SmartTelemetry? QueryNvmeTelemetry(int diskIndex, string defaultHealth)
+    {
+        using SafeFileHandle? handle = OpenDiskHandle(diskIndex, 0);
+        return handle is null || handle.IsInvalid ? null : QueryNvmeSmart(handle, defaultHealth);
+    }
+
+    private static SmartTelemetry? QuerySataTelemetry(int diskIndex, string defaultHealth)
+    {
+        using (SafeFileHandle? rwHandle = OpenDiskHandle(diskIndex, NativeMethods.GENERIC_READ | NativeMethods.GENERIC_WRITE))
         {
-            return new SmartTelemetry(defaultHealth, null, null, null, null);
+            if (rwHandle is not null && !rwHandle.IsInvalid)
+            {
+                SmartTelemetry? ataPassThrough = QueryAtaPassThroughSmart(rwHandle, defaultHealth);
+                if (ataPassThrough.HasValue)
+                {
+                    return ataPassThrough.Value;
+                }
+
+                SmartTelemetry? smartRcv = QuerySmartRcvDriveData(rwHandle, diskIndex, defaultHealth);
+                if (smartRcv.HasValue)
+                {
+                    return smartRcv.Value;
+                }
+
+                SmartTelemetry? sat = QuerySatScsiPassThroughSmart(rwHandle, defaultHealth);
+                if (sat.HasValue)
+                {
+                    return sat.Value;
+                }
+            }
         }
 
-        SmartTelemetry? nvme = QueryNvmeSmart(handle, defaultHealth);
-        if (nvme.HasValue)
+        using (SafeFileHandle? queryHandle = OpenDiskHandle(diskIndex, 0))
         {
-            return nvme.Value;
+            if (queryHandle is not null && !queryHandle.IsInvalid)
+            {
+                SmartTelemetry? devTemp = QueryStorageDeviceTemperature(queryHandle, defaultHealth);
+                if (devTemp.HasValue)
+                {
+                    return devTemp.Value;
+                }
+            }
         }
 
-        SmartTelemetry? ata = QueryAtaSmart(handle, defaultHealth);
-        return ata ?? new SmartTelemetry(defaultHealth, null, null, null, null);
+        return QueryWmiAtaSmart(diskIndex, defaultHealth)
+            ?? QueryMsftStorageReliabilityTemperature(diskIndex, defaultHealth);
     }
 
     internal static SmartTelemetry? QueryNvmeSmart(SafeFileHandle handle, string defaultHealth)
@@ -606,42 +666,248 @@ public static class DiskQuery
         return new SmartTelemetry(health, tempC, remainingLife, totalWrittenTb, totalReadTb);
     }
 
-    internal static SmartTelemetry? QueryAtaSmart(SafeFileHandle handle, string defaultHealth)
+    internal static SmartTelemetry? QueryAtaPassThroughSmart(SafeFileHandle handle, string defaultHealth)
     {
-        const int queryHeaderSize = 8;
-        const int protocolDataSize = 40;
         const int payloadSize = 512;
-        int totalBufferSize = queryHeaderSize + protocolDataSize + payloadSize;
+        int headerSize = Marshal.SizeOf<AtaPassThroughEx>();
+        int totalBufferSize = headerSize + payloadSize;
 
-        byte[] inBuffer = BuildAtaSmartQueryBuffer(totalBufferSize, protocolDataSize, payloadSize);
-        byte[] outBuffer = new byte[totalBufferSize];
+        AtaPassThroughEx header = new()
+        {
+            Length = (ushort)headerSize,
+            AtaFlags = AtaFlagsDataIn,
+            DataTransferLength = payloadSize,
+            TimeOutValue = 5,
+            DataBufferOffset = (nuint)headerSize,
+            PreviousTaskFile = new byte[8],
+            CurrentTaskFile =
+            [
+                AtaSmartReadData,
+                1,
+                1,
+                AtaSmartCylLow,
+                AtaSmartCylHigh,
+                0xA0,
+                AtaSmartCmd,
+                0,
+            ],
+        };
+
+        byte[] buffer = new byte[totalBufferSize];
+        StructToBytes(header).CopyTo(buffer, 0);
+
+        bool success = DeviceIoControlOverride != null
+            ? DeviceIoControlOverride(handle, IOCTL_ATA_PASS_THROUGH, buffer, buffer)
+            : NativeMethods.DeviceIoControl(handle, IOCTL_ATA_PASS_THROUGH,
+                buffer, (uint)totalBufferSize, buffer, (uint)totalBufferSize, out uint _, IntPtr.Zero);
+
+        return !success || headerSize + payloadSize > buffer.Length
+            ? null
+            : ParseAtaSmartPayload(buffer, headerSize, payloadSize, defaultHealth);
+    }
+
+    internal static SmartTelemetry? QuerySmartRcvDriveData(SafeFileHandle handle, int diskIndex, string defaultHealth)
+    {
+        const int payloadSize = 512;
+        const int outHeaderSize = 16; // cBufferSize (4) + DRIVERSTATUS (12)
+        int inSize = Marshal.SizeOf<SendCmdInParams>();
+        byte[] inBuffer = new byte[inSize];
+        byte[] outBuffer = new byte[outHeaderSize + payloadSize];
+
+        SendCmdInParams cmdIn = new()
+        {
+            cBufferSize = payloadSize,
+            bFeaturesReg = AtaSmartReadData,
+            bSectorCountReg = 1,
+            bSectorNumberReg = 1,
+            bCylLowReg = AtaSmartCylLow,
+            bCylHighReg = AtaSmartCylHigh,
+            bDriveHeadReg = 0xA0,
+            bCommandReg = AtaSmartCmd,
+            bDriveNumber = (byte)diskIndex,
+            bReserved = new byte[3],
+            dwReserved = new uint[4],
+            bBuffer = new byte[1],
+        };
+        StructToBytes(cmdIn).CopyTo(inBuffer, 0);
+
+        bool success = DeviceIoControlOverride != null
+            ? DeviceIoControlOverride(handle, SMART_RCV_DRIVE_DATA, inBuffer, outBuffer)
+            : NativeMethods.DeviceIoControl(handle, SMART_RCV_DRIVE_DATA,
+                inBuffer, (uint)inBuffer.Length, outBuffer, (uint)outBuffer.Length, out uint _, IntPtr.Zero);
+
+        return !success || outHeaderSize + payloadSize > outBuffer.Length
+            ? null
+            : ParseAtaSmartPayload(outBuffer, outHeaderSize, payloadSize, defaultHealth);
+    }
+
+    internal static SmartTelemetry? QuerySatScsiPassThroughSmart(SafeFileHandle handle, string defaultHealth)
+    {
+        const int payloadSize = 512;
+        int headerSize = Marshal.SizeOf<ScsiPassThrough>();
+        int totalBufferSize = headerSize + payloadSize;
+
+        byte[] cdb = new byte[16];
+        cdb[0] = 0x85; // ATA PASS-THROUGH (16)
+        cdb[1] = 0x08; // PIO Data-In
+        cdb[2] = 0x0E; // T_DIR=1 (from device), BYT_BLOK=1, T_LENGTH=2 (sector count)
+        cdb[4] = AtaSmartReadData;
+        cdb[6] = 1;
+        cdb[8] = 1;
+        cdb[10] = AtaSmartCylLow;
+        cdb[12] = AtaSmartCylHigh;
+        cdb[13] = 0xA0;
+        cdb[14] = AtaSmartCmd;
+
+        ScsiPassThrough header = new()
+        {
+            Length = (ushort)headerSize,
+            CdbLength = 16,
+            DataIn = ScsiIoctlDataIn,
+            DataTransferLength = payloadSize,
+            TimeOutValue = 5,
+            DataBufferOffset = (nuint)headerSize,
+            Cdb = cdb,
+        };
+
+        byte[] buffer = new byte[totalBufferSize];
+        StructToBytes(header).CopyTo(buffer, 0);
+
+        bool success = DeviceIoControlOverride != null
+            ? DeviceIoControlOverride(handle, IOCTL_SCSI_PASS_THROUGH, buffer, buffer)
+            : NativeMethods.DeviceIoControl(handle, IOCTL_SCSI_PASS_THROUGH,
+                buffer, (uint)totalBufferSize, buffer, (uint)totalBufferSize, out uint _, IntPtr.Zero);
+
+        return !success || headerSize + payloadSize > buffer.Length
+            ? null
+            : ParseAtaSmartPayload(buffer, headerSize, payloadSize, defaultHealth);
+    }
+
+    internal static SmartTelemetry? QueryStorageDeviceTemperature(SafeFileHandle handle, string defaultHealth)
+    {
+        StoragePropertyQuery query = new()
+        {
+            PropertyId = StorageDeviceTemperatureProperty,
+            QueryType = 0,
+            AdditionalParameters = [0],
+        };
+        byte[] inBuffer = StructToBytes(query);
+        byte[] outBuffer = new byte[128];
 
         bool success = DeviceIoControlOverride != null
             ? DeviceIoControlOverride(handle, IOCTL_STORAGE_QUERY_PROPERTY, inBuffer, outBuffer)
             : NativeMethods.DeviceIoControl(handle, IOCTL_STORAGE_QUERY_PROPERTY,
-                inBuffer, (uint)totalBufferSize, outBuffer, (uint)totalBufferSize, out uint _, IntPtr.Zero);
+                inBuffer, (uint)inBuffer.Length, outBuffer, (uint)outBuffer.Length, out uint _, IntPtr.Zero);
 
-        if (!success)
+        if (!success || outBuffer.Length < 28)
         {
             return null;
         }
 
-        int payload = queryHeaderSize + protocolDataSize;
-        return payload + payloadSize > outBuffer.Length ? null : ParseAtaSmartPayload(outBuffer, payload, payloadSize, defaultHealth);
+        ushort infoCount = BitConverter.ToUInt16(outBuffer, 12);
+        if (infoCount == 0)
+        {
+            return null;
+        }
+
+        short tempC = BitConverter.ToInt16(outBuffer, 26);
+        return tempC is > 0 and < 120
+            ? new SmartTelemetry(defaultHealth, tempC, null, null, null)
+            : null;
     }
 
-    private static byte[] BuildAtaSmartQueryBuffer(int totalBufferSize, int protocolDataSize, int payloadSize)
-    {
-        byte[] inBuffer = new byte[totalBufferSize];
-        BitConverter.GetBytes(StorageAdapterProtocolSpecificProperty).CopyTo(inBuffer, 0);
-        BitConverter.GetBytes(0u).CopyTo(inBuffer, 4);
+    internal static Func<int, byte[]?>? WmiAtaSmartOverride { get; set; }
 
-        BitConverter.GetBytes(ProtocolTypeAta).CopyTo(inBuffer, 8);
-        BitConverter.GetBytes(AtaDataTypeLogPage).CopyTo(inBuffer, 12);
-        BitConverter.GetBytes(0x30u).CopyTo(inBuffer, 16);
-        BitConverter.GetBytes((uint)protocolDataSize).CopyTo(inBuffer, 24);
-        BitConverter.GetBytes((uint)payloadSize).CopyTo(inBuffer, 28);
-        return inBuffer;
+    internal static SmartTelemetry? QueryWmiAtaSmart(int diskIndex, string defaultHealth)
+    {
+        if (WmiAtaSmartOverride is not null)
+        {
+            byte[]? overridden = WmiAtaSmartOverride(diskIndex);
+            return overridden is { Length: >= 362 }
+                ? ParseAtaSmartPayload(overridden, 0, overridden.Length, defaultHealth)
+                : null;
+        }
+
+        try
+        {
+            string? pnpPrefix = null;
+            using (ManagementObjectSearcher diskSearcher = new(
+                $"SELECT PNPDeviceID FROM Win32_DiskDrive WHERE Index = {diskIndex}"))
+            {
+                using ManagementObjectCollection diskColl = diskSearcher.Get();
+                using ManagementBaseObject? firstDisk = diskColl.Cast<ManagementBaseObject>().FirstOrDefault();
+                pnpPrefix = firstDisk?["PNPDeviceID"]?.ToString();
+            }
+
+            if (string.IsNullOrEmpty(pnpPrefix))
+            {
+                return null;
+            }
+
+            using ManagementObjectSearcher smartSearcher = new(
+                @"root\wmi",
+                "SELECT InstanceName, VendorSpecific FROM MSStorageDriver_ATAPISmartData");
+            using ManagementObjectCollection smartColl = smartSearcher.Get();
+            foreach (ManagementBaseObject mo in smartColl)
+            {
+                using (mo)
+                {
+                    string instanceName = mo["InstanceName"]?.ToString() ?? string.Empty;
+                    if (!instanceName.StartsWith(pnpPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (mo["VendorSpecific"] is byte[] vendorSpecific && vendorSpecific.Length >= 362)
+                    {
+                        return ParseAtaSmartPayload(vendorSpecific, 0, vendorSpecific.Length, defaultHealth);
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Log.Debug(ex, $"WMI MSStorageDriver_ATAPISmartData query failed for disk {diskIndex}");
+        }
+
+        return null;
+    }
+
+    internal static Func<int, int?>? WmiReliabilityTempOverride { get; set; }
+
+    internal static SmartTelemetry? QueryMsftStorageReliabilityTemperature(int diskIndex, string defaultHealth)
+    {
+        if (WmiReliabilityTempOverride is not null)
+        {
+            int? overriddenTemp = WmiReliabilityTempOverride(diskIndex);
+            return overriddenTemp is > 0 and < 120
+                ? new SmartTelemetry(defaultHealth, overriddenTemp, null, null, null)
+                : null;
+        }
+
+        try
+        {
+            string devIdStr = diskIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            using ManagementObjectSearcher searcher = new(
+                @"root\Microsoft\Windows\Storage",
+                $"SELECT DeviceId, Temperature FROM MSFT_StorageReliabilityCounter WHERE DeviceId = '{devIdStr}'");
+            using ManagementObjectCollection coll = searcher.Get();
+            using ManagementBaseObject? first = coll.Cast<ManagementBaseObject>().FirstOrDefault();
+            if (first?["Temperature"] is { } rawTemp)
+            {
+                int tempC = Convert.ToInt32(rawTemp, System.Globalization.CultureInfo.InvariantCulture);
+                if (tempC is > 0 and < 120)
+                {
+                    return new SmartTelemetry(defaultHealth, tempC, null, null, null);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Log.Debug(ex, $"WMI MSFT_StorageReliabilityCounter query failed for disk {diskIndex}");
+        }
+
+        return null;
     }
 
     private struct AtaSmartAccumulator(string health)
@@ -766,6 +1032,65 @@ public static class DiskQuery
         public uint BusMinorVersion;
         public uint SrbType;
         public uint AddressType;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AtaPassThroughEx
+    {
+        public ushort Length;
+        public ushort AtaFlags;
+        public byte PathId;
+        public byte TargetId;
+        public byte Lun;
+        public byte ReservedAsUchar;
+        public uint DataTransferLength;
+        public uint TimeOutValue;
+        public uint ReservedAsUlong;
+        public nuint DataBufferOffset;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)]
+        public byte[] PreviousTaskFile;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)]
+        public byte[] CurrentTaskFile;
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct SendCmdInParams
+    {
+        public uint cBufferSize;
+        public byte bFeaturesReg;
+        public byte bSectorCountReg;
+        public byte bSectorNumberReg;
+        public byte bCylLowReg;
+        public byte bCylHighReg;
+        public byte bDriveHeadReg;
+        public byte bCommandReg;
+        public byte bReservedCommand;
+        public byte bDriveNumber;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)]
+        public byte[] bReserved;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 4)]
+        public uint[] dwReserved;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 1)]
+        public byte[] bBuffer;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScsiPassThrough
+    {
+        public ushort Length;
+        public byte ScsiStatus;
+        public byte PathId;
+        public byte TargetId;
+        public byte Lun;
+        public byte CdbLength;
+        public byte SenseInfoLength;
+        public byte DataIn;
+        public uint DataTransferLength;
+        public uint TimeOutValue;
+        public nuint DataBufferOffset;
+        public uint SenseInfoOffset;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 16)]
+        public byte[] Cdb;
     }
 
     internal static string? SystemVolumePathOverride { get; set; }

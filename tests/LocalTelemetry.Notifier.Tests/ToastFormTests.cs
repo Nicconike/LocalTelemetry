@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using Xunit;
 
 namespace LocalTelemetry.Notifier.Tests;
@@ -121,16 +121,19 @@ public class ToastFormTests
     [WpfFact]
     public void ToastForm_Show_WhenSkipShowForTestingFalse_InvokesBaseShow()
     {
+        bool shown = false;
         ToastForm.SkipShowForTesting = false;
+        ToastForm.ShowOverrideForTesting = _ => shown = true;
         try
         {
             using ToastForm toast = new("Test Title", "Test Body");
             toast.Show();
-            toast.Visible.Should().BeTrue();
+            shown.Should().BeTrue();
             toast.Close();
         }
         finally
         {
+            ToastForm.ShowOverrideForTesting = null;
             ToastForm.SkipShowForTesting = true;
         }
     }

@@ -6,6 +6,8 @@
         step = 1,
         label = "",
         unit = "",
+        defaultValue = undefined,
+        oninput,
         onchange,
     } = $props();
 </script>
@@ -14,24 +16,38 @@
     {#if label}
         <div class="slider-header">
             <span class="lbl">{label}</span>
-            <span class="val">{value}{unit}</span>
+            <span class="val-group">
+                {#if defaultValue !== undefined && value !== defaultValue}
+                    <button
+                        type="button"
+                        class="reset-btn"
+                        title="Reset to {defaultValue}{unit}"
+                        aria-label="Reset {label}"
+                        onclick={() => {
+                            value = defaultValue;
+                            oninput?.({ currentTarget: { value: String(defaultValue) } });
+                            onchange?.({ currentTarget: { value: String(defaultValue) } });
+                        }}
+                    >
+                        ↺
+                    </button>
+                {/if}
+                <span class="val">{value}{unit}</span>
+            </span>
         </div>
     {/if}
     <input
         type="range"
-        {value}
         {min}
         {max}
         {step}
+        bind:value
         aria-label={label}
         aria-valuemin={min}
         aria-valuemax={max}
         aria-valuenow={value}
         oninput={(e) => {
-            const n = Number(e.currentTarget.value);
-            if (!isNaN(n)) {
-                value = n;
-            }
+            oninput?.(e);
         }}
         {onchange}
     />
@@ -50,6 +66,25 @@
     .lbl {
         font-size: var(--text-sm);
         color: var(--color-text-muted);
+    }
+    .val-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+    .reset-btn {
+        background: transparent;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        color: var(--color-text-muted);
+        cursor: pointer;
+        font-size: 11px;
+        line-height: 1;
+        padding: 1px 5px;
+    }
+    .reset-btn:hover {
+        color: var(--color-text);
+        border-color: var(--color-primary);
     }
     .val {
         font-size: var(--text-sm);

@@ -10,6 +10,7 @@ using Microsoft.Win32;
 
 namespace LocalTelemetry.Core.Hardware;
 
+/// <summary>Provides static hardware, OS, and vendor telemetry discovery helpers for Windows.</summary>
 [SupportedOSPlatform("windows")]
 public static class SystemInfo
 {
@@ -1248,6 +1249,10 @@ public static class SystemInfo
         }
 
         (long? vram, string? driver) = GetGpuRegistryData(name);
+        if (vendor == NvidiaVendor)
+        {
+            driver = FormatNvidiaWddmDriverVersion(driver);
+        }
         results.Add((name, vendor, dedicated, vram, driver));
     }
 
@@ -1268,9 +1273,35 @@ public static class SystemInfo
             if (!results.Any(r => r.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
             {
                 (long? vram, string? driver) = GetGpuRegistryData(name);
+                if (vendor == NvidiaVendor)
+                {
+                    driver = FormatNvidiaWddmDriverVersion(driver);
+                }
                 results.Add((name, vendor, true, vram, driver));
             }
         }
+    }
+
+    /// <summary>Converts an NVIDIA WDDM registry driver string (e.g. "32.0.16.1692") to GeForce format ("616.92").</summary>
+    public static string? FormatNvidiaWddmDriverVersion(string? rawVersion)
+    {
+        if (string.IsNullOrWhiteSpace(rawVersion))
+        {
+            return rawVersion;
+        }
+
+        string[] parts = rawVersion.Split('.');
+        if (parts.Length == 4
+            && parts[2].Length >= 1
+            && parts[3].Length == 4
+            && parts[2].All(char.IsAsciiDigit)
+            && parts[3].All(char.IsAsciiDigit))
+        {
+            char majorHundreds = parts[2][^1];
+            return $"{majorHundreds}{parts[3][..2]}.{parts[3][2..]}";
+        }
+
+        return rawVersion;
     }
 
     private static string ResolveGpuVendorFromLabel(string label, string fallbackVendor)
@@ -1319,7 +1350,10 @@ public static class SystemInfo
                     vram = BitConverter.ToInt64(qwordBytes, 0);
                 }
 
-                string? driverVer = sub.GetValue("DriverVersion") as string;
+                string? radeonVer = sub.GetValue("RadeonSoftwareVersion") as string;
+                string? driverVer = !string.IsNullOrWhiteSpace(radeonVer)
+                    ? radeonVer.Trim()
+                    : sub.GetValue("DriverVersion") as string;
                 if (string.IsNullOrEmpty(driverVer))
                 {
                     driverVer = null;

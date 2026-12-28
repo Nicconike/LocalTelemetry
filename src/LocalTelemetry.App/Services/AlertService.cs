@@ -225,6 +225,17 @@ public sealed class AlertService(
                 EscalationDelta = 20f
             });
         }
+
+        if (_cfg.Alerts.AlertGpuAwakeOnBattery)
+        {
+            bool awakeOnBattery = !snap.IsOnACPower && snap.BatteryPct > 0 && snap.GpuProcesses.Count > 0;
+            float procCount = awakeOnBattery ? snap.GpuProcesses.Count : 0f;
+            string topProc = awakeOnBattery ? snap.GpuProcesses[0].Name : "none";
+            EvaluateThreshold(new("gpu_awake_battery", "dGPU Awake on Battery", procCount, 0.5f,
+                unit: " proc(s)",
+                displayValue: $"{procCount:F0} ({topProc})",
+                displayThreshold: "0 (idle)"));
+        }
     }
 
     private void EvaluateRamAndMiscAlerts(TelemetrySnapshot snap)

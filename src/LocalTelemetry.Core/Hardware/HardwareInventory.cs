@@ -9,22 +9,110 @@ using LocalTelemetry.Core.Diagnostics;
 
 namespace LocalTelemetry.Core.Hardware;
 
+/// <summary>Cached static disk specification stored in <c>hardware_state.json</c>.</summary>
+public sealed record CachedDiskSpec(
+    string Model,
+    string Vendor,
+    string BusType,
+    string MediaType,
+    string DisplayType,
+    string FormattedSize,
+    long? SizeBytes,
+    int DiskIndex,
+    bool IsBootDrive);
+
+/// <summary>Cached GPU specification and power limit stored in <c>hardware_state.json</c>.</summary>
+public sealed record CachedGpuSpec(
+    string Name,
+    string Vendor,
+    bool Dedicated,
+    string? VramGb,
+    string? Driver,
+    string? TdpW);
+
 /// <summary>
 /// Persisted hardware configuration model stored in <c>hardware_state.json</c>.
 /// </summary>
 public sealed class HardwareState
 {
+    /// <summary>Deterministic hash of detected hardware components.</summary>
     public string Fingerprint { get; set; } = string.Empty;
+    /// <summary>UTC timestamp of the last hardware inventory scan.</summary>
     public DateTime LastDetectedUtc { get; set; }
+    /// <summary>System manufacturer and model name.</summary>
     public string SystemModel { get; set; } = string.Empty;
+    /// <summary>Raw system product/model label.</summary>
+    public string? SystemModelName { get; set; }
+    /// <summary>Windows OS edition and build version.</summary>
     public string OsVersion { get; set; } = string.Empty;
+    /// <summary>Detected chassis form factor (e.g., Desktop or Laptop).</summary>
     public string FormFactor { get; set; } = string.Empty;
+    /// <summary>Motherboard manufacturer and product name.</summary>
     public string Motherboard { get; set; } = string.Empty;
+    /// <summary>Motherboard manufacturer name.</summary>
+    public string? MotherboardMfr { get; set; }
+    /// <summary>Motherboard product model name.</summary>
+    public string? MotherboardModel { get; set; }
+    /// <summary>Motherboard hardware revision.</summary>
+    public string? MotherboardVersion { get; set; }
+    /// <summary>Motherboard serial number.</summary>
+    public string? MotherboardSerial { get; set; }
+    /// <summary>BIOS/UEFI firmware version string.</summary>
+    public string? BiosVersion { get; set; }
+    /// <summary>Whether the system booted in UEFI mode.</summary>
+    public bool? BiosUefi { get; set; }
+    /// <summary>CPU model and topology summary.</summary>
     public string Processor { get; set; } = string.Empty;
+    /// <summary>CPU display name.</summary>
+    public string? CpuName { get; set; }
+    /// <summary>CPU vendor identifier.</summary>
+    public string? CpuVendor { get; set; }
+    /// <summary>Physical CPU core count.</summary>
+    public int? CpuCores { get; set; }
+    /// <summary>Logical CPU thread count.</summary>
+    public int? CpuThreads { get; set; }
+    /// <summary>CPU base clock in MHz.</summary>
+    public int? CpuBaseSpeedMhz { get; set; }
+    /// <summary>CPU max boost clock in MHz.</summary>
+    public int? CpuMaxSpeedMhz { get; set; }
+    /// <summary>CPU socket designation.</summary>
+    public string? CpuSocket { get; set; }
+    /// <summary>List of detected GPU adapter descriptions.</summary>
     public List<string> Graphics { get; set; } = [];
+    /// <summary>Structured GPU details including cached TGP/Max TGP.</summary>
+    public List<CachedGpuSpec>? GpuDetails { get; set; }
+    /// <summary>List of detected storage drive descriptions.</summary>
     public List<string> Storage { get; set; } = [];
+    /// <summary>Cached static disk metadata.</summary>
+    public List<CachedDiskSpec>? StaticDisks { get; set; }
+    /// <summary>Installed physical memory summary.</summary>
     public string Memory { get; set; } = string.Empty;
+    /// <summary>Installed physical RAM in GB.</summary>
+    public double? InstalledRamGb { get; set; }
+    /// <summary>Total physical RAM in bytes.</summary>
+    public long? RamTotalBytes { get; set; }
+    /// <summary>Memory type label (e.g., DDR5).</summary>
+    public string? RamType { get; set; }
+    /// <summary>Memory module manufacturer.</summary>
+    public string? RamMfr { get; set; }
+    /// <summary>Configured memory speed label.</summary>
+    public string? RamSpeed { get; set; }
+    /// <summary>Number of populated memory DIMM slots.</summary>
+    public int? RamSlots { get; set; }
+    /// <summary>Detailed per-slot RAM module metadata.</summary>
+    public List<Dictionary<string, object?>>? RamModules { get; set; }
+    /// <summary>Detected network adapter names.</summary>
+    public List<string>? Nics { get; set; }
+    /// <summary>Detected battery summary, if present.</summary>
     public string Battery { get; set; } = string.Empty;
+    /// <summary>Cached CPU TDP in watts, persisted once on first detection.</summary>
+    public int? CpuTdpWatts { get; set; }
+    /// <summary>Cached CPU Max Turbo Power (PL2) in watts, persisted once on first detection.</summary>
+    public int? CpuPl2Watts { get; set; }
+    /// <summary>Cached discrete GPU base TGP/TDP in watts, persisted once on first detection.</summary>
+    public float? GpuTdpWatts { get; set; }
+    /// <summary>Cached discrete GPU maximum graphics power (with Dynamic Boost) in watts.</summary>
+    public float? GpuMaxTdpWatts { get; set; }
 }
 
 /// <summary>
@@ -67,20 +155,19 @@ public static class HardwareInventory
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(rawFingerprintData));
         string fingerprint = Convert.ToHexString(hash);
 
-        HardwareState currentState = new()
-        {
-            Fingerprint = fingerprint,
-            LastDetectedUtc = DateTime.UtcNow,
-            SystemModel = systemLine,
-            OsVersion = osVersion,
-            FormFactor = formFactor,
-            Motherboard = motherboardLine,
-            Processor = processorLine,
-            Graphics = gpuLines,
-            Storage = diskLines,
-            Memory = memoryLine,
-            Battery = batteryLine
-        };
+        HardwareState currentState = BuildCurrentState(
+            sysInfo,
+            previousState,
+            fingerprint,
+            systemLine,
+            osVersion,
+            formFactor,
+            motherboardLine,
+            processorLine,
+            gpuLines,
+            diskLines,
+            memoryLine,
+            batteryLine);
 
         bool unchanged = !forceFull
             && previousState is not null
@@ -342,7 +429,8 @@ public static class HardwareInventory
         return (batteryLine, batteryFingerprint);
     }
 
-    internal static HardwareState? ReadPreviousState(string? stateFilePath = null)
+    /// <summary>Reads the cached <see cref="HardwareState"/> from <c>hardware_state.json</c> if present.</summary>
+    public static HardwareState? ReadPreviousState(string? stateFilePath = null)
     {
         stateFilePath ??= AppSettings.HardwareStatePath;
         if (string.IsNullOrEmpty(stateFilePath) || !File.Exists(stateFilePath))
@@ -460,6 +548,172 @@ public static class HardwareInventory
         }
 
         Log.Info(sb.ToString().TrimEnd());
+    }
+
+    /// <summary>Loads cached CPU TDP/PL2 and GPU TGP/Max limits from <c>hardware_state.json</c>.</summary>
+    public static (int? CpuTdpWatts, int? CpuPl2Watts, float? GpuTdpWatts, float? GpuMaxTdpWatts) LoadCachedPowerLimits(string stateFilePath)
+    {
+        HardwareState? state = ReadPreviousState(stateFilePath);
+        return (state?.CpuTdpWatts, state?.CpuPl2Watts, state?.GpuTdpWatts, state?.GpuMaxTdpWatts);
+    }
+
+    /// <summary>Persists CPU TDP/PL2 and GPU TGP/Max limits into <c>hardware_state.json</c> once when not yet cached.</summary>
+    public static void SaveCachedPowerLimitsIfMissing(
+        string stateFilePath,
+        int? cpuTdpWatts,
+        int? cpuPl2Watts,
+        float? gpuTdpWatts,
+        float? gpuMaxTdpWatts)
+    {
+        if (string.IsNullOrEmpty(stateFilePath))
+        {
+            return;
+        }
+
+        HardwareState? state = ReadPreviousState(stateFilePath);
+        if (state is null)
+        {
+            return;
+        }
+
+        bool changed = false;
+        if ((!state.CpuTdpWatts.HasValue || state.CpuTdpWatts.Value <= 0) && cpuTdpWatts > 0)
+        {
+            state.CpuTdpWatts = cpuTdpWatts;
+            changed = true;
+        }
+
+        if ((!state.CpuPl2Watts.HasValue || state.CpuPl2Watts.Value <= 0) && cpuPl2Watts > 0)
+        {
+            state.CpuPl2Watts = cpuPl2Watts;
+            changed = true;
+        }
+
+        if ((!state.GpuTdpWatts.HasValue || state.GpuTdpWatts.Value <= 0) && gpuTdpWatts > 0)
+        {
+            state.GpuTdpWatts = gpuTdpWatts;
+            changed = true;
+        }
+
+        if ((!state.GpuMaxTdpWatts.HasValue || state.GpuMaxTdpWatts.Value <= 0) && gpuMaxTdpWatts > 0)
+        {
+            state.GpuMaxTdpWatts = gpuMaxTdpWatts;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            SaveStateQuietly(stateFilePath, state);
+        }
+    }
+
+    /// <summary>Persists structured GPU details (including TGP) into <c>hardware_state.json</c> when missing.</summary>
+    public static void SaveCachedGpuDetailsIfMissing(string stateFilePath, List<CachedGpuSpec> gpuDetails)
+    {
+        if (string.IsNullOrEmpty(stateFilePath) || gpuDetails.Count == 0)
+        {
+            return;
+        }
+
+        HardwareState? state = ReadPreviousState(stateFilePath);
+        if (state is null)
+        {
+            return;
+        }
+
+        bool needsSave = state.GpuDetails is null || state.GpuDetails.Count == 0
+            || state.GpuDetails.Any(existing => string.IsNullOrEmpty(existing.TdpW)
+                && gpuDetails.Any(g => g.Name.Equals(existing.Name, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(g.TdpW)));
+
+        if (!needsSave)
+        {
+            return;
+        }
+
+        state.GpuDetails = gpuDetails;
+        SaveStateQuietly(stateFilePath, state);
+    }
+
+    private static HardwareState BuildCurrentState(
+        ISystemInfo sysInfo,
+        HardwareState? previousState,
+        string fingerprint,
+        string systemLine,
+        string osVersion,
+        string formFactor,
+        string motherboardLine,
+        string processorLine,
+        List<string> gpuLines,
+        List<string> diskLines,
+        string memoryLine,
+        string batteryLine)
+    {
+        List<DiskInfo>? rawDisks = sysInfo.GetAllDisks();
+        List<CachedDiskSpec>? staticDisks = rawDisks?.Select(static d => new CachedDiskSpec(
+            d.Model,
+            d.Vendor,
+            d.BusType,
+            d.MediaType,
+            d.DisplayType,
+            d.FormattedSize,
+            d.SizeBytes,
+            d.DiskIndex,
+            d.IsBootDrive)).ToList();
+
+        (string Name, string Manufacturer)[]? rawNics = sysInfo.GetNics();
+        List<string>? nics = rawNics?.Select(static n => n.Name).ToList();
+
+        (string Name, string Vendor, bool IsDedicated, long? VramBytes, string? DriverVersion)[]? rawGpus = sysInfo.GetGpus();
+        List<CachedGpuSpec>? gpuDetails = rawGpus?.Select(g =>
+        {
+            string? vramGb = g.VramBytes is > 0 ? $"{g.VramBytes.Value / (1024.0 * 1024.0 * 1024.0):F1}" : null;
+            string? cachedTdp = previousState?.GpuDetails?
+                .FirstOrDefault(p => p.Name.Equals(g.Name, StringComparison.OrdinalIgnoreCase))?.TdpW;
+            return new CachedGpuSpec(g.Name, g.Vendor, g.IsDedicated, vramGb, g.DriverVersion, cachedTdp);
+        }).ToList();
+
+        return new HardwareState
+        {
+            Fingerprint = fingerprint,
+            LastDetectedUtc = DateTime.UtcNow,
+            SystemModel = systemLine,
+            SystemModelName = sysInfo.GetSystemModel(),
+            OsVersion = osVersion,
+            FormFactor = formFactor,
+            Motherboard = motherboardLine,
+            MotherboardMfr = sysInfo.GetMotherboardManufacturer(),
+            MotherboardModel = sysInfo.GetMotherboardProductName(),
+            MotherboardVersion = sysInfo.GetMotherboardVersion(),
+            MotherboardSerial = sysInfo.GetMotherboardSerial(),
+            BiosVersion = sysInfo.GetBiosVersion(),
+            BiosUefi = sysInfo.GetBiosIsUefi(),
+            Processor = processorLine,
+            CpuName = sysInfo.GetCpuName(),
+            CpuVendor = sysInfo.GetCpuVendor(),
+            CpuCores = sysInfo.GetCpuCoreCount(),
+            CpuThreads = sysInfo.GetCpuThreadCount(),
+            CpuBaseSpeedMhz = sysInfo.GetCpuBaseSpeedMhz(),
+            CpuMaxSpeedMhz = sysInfo.GetCpuMaxSpeedMhz(),
+            CpuSocket = sysInfo.GetCpuSocket(),
+            Graphics = gpuLines,
+            GpuDetails = gpuDetails,
+            Storage = diskLines,
+            StaticDisks = staticDisks,
+            Memory = memoryLine,
+            InstalledRamGb = sysInfo.GetInstalledRamGb(),
+            RamTotalBytes = sysInfo.GetTotalRamBytes(),
+            RamType = sysInfo.GetRamType(),
+            RamMfr = sysInfo.GetRamManufacturer(),
+            RamSpeed = sysInfo.GetRamSpeed(),
+            RamSlots = sysInfo.GetRamModuleCount(),
+            RamModules = sysInfo.GetRamModules(),
+            Nics = nics,
+            Battery = batteryLine,
+            CpuTdpWatts = previousState?.CpuTdpWatts,
+            CpuPl2Watts = previousState?.CpuPl2Watts,
+            GpuTdpWatts = previousState?.GpuTdpWatts,
+            GpuMaxTdpWatts = previousState?.GpuMaxTdpWatts,
+        };
     }
 
     private static void SaveStateQuietly(string? path, HardwareState state)

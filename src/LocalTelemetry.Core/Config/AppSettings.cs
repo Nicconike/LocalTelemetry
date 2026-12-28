@@ -188,6 +188,7 @@ public sealed class AppSettings
         Alerts = other.Alerts;
         NetUsage = other.NetUsage;
         Updates = other.Updates;
+        GamingOsd = other.GamingOsd;
     }
 
     /// <summary>Whether the app is registered to run automatically at user logon.</summary>
@@ -213,6 +214,8 @@ public sealed class AppSettings
     public NetUsageConfig NetUsage { get; set; } = new();
     /// <summary>Update checking configuration.</summary>
     public UpdateConfig Updates { get; set; } = new();
+    /// <summary>In-game Gaming OSD overlay configuration.</summary>
+    public GamingOsdConfig GamingOsd { get; set; } = new();
     /// <summary>Themes the settings window (<c>"default"</c>, <c>"dark"</c>, etc.).</summary>
     public string WindowTheme { get; set; } = "default";
 
@@ -334,10 +337,10 @@ public sealed class OverlayConfig
 
     /// <summary>Column list where each column contains 1 or 2 metric IDs (top and optional bottom row).</summary>
     public List<List<string>> Columns { get; set; } = [
-        [Metrics.CpuPct, Metrics.CpuTemp],
-        [Metrics.GpuPct, Metrics.GpuTemp],
-        [Metrics.GpuVram, Metrics.NetTotal],
+        [Metrics.CpuPct, Metrics.GpuPct],
+        [Metrics.CpuTemp, Metrics.GpuTemp],
         [Metrics.RamPct, Metrics.RamUsed],
+        [Metrics.GpuVram, Metrics.NetTotal],
         [Metrics.NetDown, Metrics.NetUp]
     ];
 }
@@ -374,6 +377,8 @@ public sealed class AlertConfig
     public bool AlertGpuFreq { get; set; }
     /// <summary>Alert when GPU power exceeds <see cref="GpuPowerMaxW"/>.</summary>
     public bool AlertGpuPower { get; set; }
+    /// <summary>Alert when discrete GPU processes stay active while running on battery.</summary>
+    public bool AlertGpuAwakeOnBattery { get; set; }
     /// <summary>Alert when today's network usage exceeds <see cref="NetDailyMaxGb"/>.</summary>
     public bool AlertNetDaily { get; set; }
     /// <summary>Alert when current month's network usage exceeds <see cref="NetMonthlyMaxGb"/>.</summary>
@@ -476,4 +481,255 @@ public sealed class UpdateConfig
 
     /// <summary>UTC timestamp of the last update check.</summary>
     public DateTime LastCheckUtc { get; set; } = DateTime.MinValue;
+}
+
+// Gaming OSD Config
+/// <summary>In-game On-Screen Display (OSD) overlay configuration.</summary>
+public sealed class GamingOsdConfig
+{
+    /// <summary>Whether the On-Screen Display (OSD) is enabled.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Whether to show the OSD automatically when an active game is detected.</summary>
+    public bool AutoShowInGames { get; set; } = true;
+
+    /// <summary>Whether to show the OSD on the desktop and non-game apps for live previewing.</summary>
+    public bool PreviewOnDesktop { get; set; }
+
+    /// <summary>Active OSD preset (<c>"minimal"</c>, <c>"compact"</c>, <c>"enthusiast"</c>, <c>"benchmark"</c>, or <c>"custom"</c>).</summary>
+    public string Preset { get; set; } = "compact";
+
+    /// <summary>Independent OSD refresh interval in milliseconds (250, 500, or 1000).</summary>
+    public int RefreshIntervalMs { get; set; } = 1000;
+
+    /// <summary>Optional specific target process name (empty = Auto Foreground).</summary>
+    public string TargetProcessName { get; set; } = string.Empty;
+
+    /// <summary>Whether to auto-discover installed games from Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA, and Registry.</summary>
+    public bool AutoDetectInstalledGames { get; set; } = true;
+
+    /// <summary>Whether to also detect unknown fullscreen/borderless 3D apps presenting frames via ETW.</summary>
+    public bool DetectFullscreen3DApps { get; set; } = true;
+
+    /// <summary>Custom user-specified directories to scan for game executables.</summary>
+    public List<string> CustomGameFolders { get; set; } = [];
+
+    /// <summary>Process names explicitly included for OSD display.</summary>
+    public List<string> IncludedProcesses { get; set; } = [];
+
+    /// <summary>Process names explicitly excluded from OSD display.</summary>
+    public List<string> ExcludedProcesses { get; set; } = [];
+
+    /// <summary>Screen corner placement: <c>"top-left"</c>, <c>"top-right"</c>, <c>"bottom-left"</c>, or <c>"bottom-right"</c>.</summary>
+    public string Corner { get; set; } = "top-left";
+
+    /// <summary>Horizontal margin/offset in pixels from the chosen corner.</summary>
+    public int OffsetX { get; set; }
+
+    /// <summary>Vertical margin/offset in pixels from the chosen corner.</summary>
+    public int OffsetY { get; set; }
+
+    /// <summary>OSD layout direction: <c>"vertical"</c>, <c>"horizontal"</c>, or <c>"compact-grid"</c>.</summary>
+    public string Layout { get; set; } = "vertical";
+
+    /// <summary>UI scale factor (0.75 to 1.75).</summary>
+    public float Scale { get; set; } = 1.0f;
+
+    /// <summary>Card internal padding in pixels (0 to 24).</summary>
+    public int PaddingPx { get; set; }
+
+    /// <summary>Card corner radius in pixels (0 to 20).</summary>
+    public int CornerRadiusPx { get; set; } = 8;
+
+    /// <summary>OSD font family name.</summary>
+    public string FontFamily { get; set; } = "Segoe UI";
+
+    /// <summary>Base font size in points (8 to 18).</summary>
+    public float FontSizePt { get; set; } = 11.0f;
+
+    /// <summary>Whether to render OSD text in bold.</summary>
+    public bool FontBold { get; set; } = true;
+
+    /// <summary>Whether to draw a crisp drop shadow behind OSD text for readability.</summary>
+    public bool TextShadow { get; set; } = true;
+
+    /// <summary>Background hex color (e.g. <c>"#0E1117"</c>).</summary>
+    public string BackgroundColor { get; set; } = "#0E1117";
+
+    /// <summary>Background opacity (0.0 to 1.0). Default 0.0 (transparent, text-only).</summary>
+    public float BackgroundOpacity { get; set; }
+
+    /// <summary>Card border opacity (0.0 to 1.0). Default 0.0 (no border).</summary>
+    public float BorderOpacity { get; set; }
+
+    /// <summary>Metric label hex color.</summary>
+    public string LabelColor { get; set; } = "#FFFFFF";
+
+    /// <summary>Default metric value hex color.</summary>
+    public string ValueColor { get; set; } = "#E2E8F0";
+
+    /// <summary>Optional per-group OSD color overrides (<c>cpu</c>, <c>gpu</c>, <c>ram</c>, <c>network</c>, <c>battery</c>, <c>fps</c>, <c>frametime</c>).</summary>
+    public Dictionary<string, string> GroupColors { get; set; } = [with(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Global toggle hotkey string (e.g. <c>"Ctrl+Shift+O"</c>).</summary>
+    public string ToggleHotkey { get; set; } = "Ctrl+Shift+O";
+
+    /// <summary>Global preset-cycle hotkey string (e.g. <c>"Ctrl+Shift+P"</c>).</summary>
+    public string CyclePresetHotkey { get; set; } = "Ctrl+Shift+P";
+
+    /// <summary>Global reset-benchmark-stats hotkey string (e.g. <c>"Ctrl+Shift+R"</c>).</summary>
+    public string ResetStatsHotkey { get; set; } = "Ctrl+Shift+R";
+
+    /// <summary>Global toggle-benchmark-recording hotkey string (e.g. <c>"Ctrl+Shift+B"</c>).</summary>
+    public string ToggleBenchmarkHotkey { get; set; } = "Ctrl+Shift+B";
+
+    /// <summary>Whether to dynamically color-code temperatures, load, and FPS dips.</summary>
+    public bool UseThresholdColors { get; set; } = true;
+
+    /// <summary>FPS value below which the warning color is used (default 40).</summary>
+    public int FpsWarningThreshold { get; set; } = 40;
+
+    /// <summary>FPS value below which the critical color is used (default 30).</summary>
+    public int FpsCriticalThreshold { get; set; } = 30;
+
+    /// <summary>Threshold color for good/healthy values (default green).</summary>
+    public string ThresholdGoodColor { get; set; } = "#4ADE80";
+
+    /// <summary>Threshold color for warning values (default yellow).</summary>
+    public string ThresholdWarningColor { get; set; } = "#FACC15";
+
+    /// <summary>Threshold color for critical values (default red).</summary>
+    public string ThresholdCriticalColor { get; set; } = "#F87171";
+
+    /// <summary>Whether to display the active target process name in the OSD.</summary>
+    public bool ShowTargetProcess { get; set; }
+
+    /// <summary>Whether to draw compact inline progress bars for percentage metrics.</summary>
+    public bool ShowInlineBars { get; set; }
+
+    /// <summary>Whether to display current FPS.</summary>
+    public bool ShowFps { get; set; } = true;
+
+    /// <summary>Whether to display 1% Low FPS.</summary>
+    public bool ShowOnePercentLow { get; set; }
+
+    /// <summary>Whether to display 0.1% Low FPS.</summary>
+    public bool ShowZeroPointOnePercentLow { get; set; }
+
+    /// <summary>Whether to display session Min FPS.</summary>
+    public bool ShowMinFps { get; set; }
+
+    /// <summary>Whether to display session Avg FPS.</summary>
+    public bool ShowAvgFps { get; set; }
+
+    /// <summary>Whether to display session Max FPS.</summary>
+    public bool ShowMaxFps { get; set; }
+
+    /// <summary>Whether to display the active graphics presentation API (<c>DXGI</c>, <c>DxgKrnl</c>, <c>D3D9</c>).</summary>
+    public bool ShowPresentMode { get; set; }
+
+    /// <summary>Whether to display average frame time in milliseconds.</summary>
+    public bool ShowFrameTimeMs { get; set; }
+
+    /// <summary>Whether to display the real-time frame-time sparkline graph.</summary>
+    public bool ShowFrameTimeGraph { get; set; }
+
+    /// <summary>Frame-time sparkline height in pixels (20 to 64).</summary>
+    public int GraphHeightPx { get; set; } = 32;
+
+    /// <summary>Whether to draw a shaded background behind the frame-time sparkline.</summary>
+    public bool ShowGraphBackground { get; set; } = true;
+
+    /// <summary>Frame-time sparkline line hex color.</summary>
+    public string GraphColor { get; set; } = "#4ADE80";
+
+    /// <summary>Frame-time sparkline background hex color.</summary>
+    public string GraphBackgroundColor { get; set; } = "#000000";
+
+    /// <summary>Whether to display GPU core utilization percentage.</summary>
+    public bool ShowGpuUsage { get; set; } = true;
+
+    /// <summary>Whether to display GPU temperature.</summary>
+    public bool ShowGpuTemp { get; set; } = true;
+
+    /// <summary>Whether to display GPU core clock frequency.</summary>
+    public bool ShowGpuClock { get; set; }
+
+    /// <summary>Whether to display GPU memory clock frequency.</summary>
+    public bool ShowGpuMemClock { get; set; }
+
+    /// <summary>Whether to display GPU power draw in watts.</summary>
+    public bool ShowGpuPower { get; set; } = true;
+
+    /// <summary>Whether to display GPU VRAM usage in GB/MB.</summary>
+    public bool ShowVram { get; set; }
+
+    /// <summary>Whether to display GPU VRAM usage percentage.</summary>
+    public bool ShowVramPct { get; set; }
+
+    /// <summary>Whether to display GPU fan speed in RPM.</summary>
+    public bool ShowGpuFan { get; set; }
+
+    /// <summary>Whether to display GPU fan speed percentage.</summary>
+    public bool ShowGpuFanPct { get; set; }
+
+    /// <summary>Whether to display CPU total utilization percentage.</summary>
+    public bool ShowCpuUsage { get; set; } = true;
+
+    /// <summary>Whether to display CPU package temperature.</summary>
+    public bool ShowCpuTemp { get; set; } = true;
+
+    /// <summary>Whether to display CPU frequency in GHz.</summary>
+    public bool ShowCpuClock { get; set; }
+
+    /// <summary>Whether to display CPU package power draw in watts.</summary>
+    public bool ShowCpuPower { get; set; } = true;
+
+    /// <summary>Whether to display CPU fan speed in RPM (when supported by OEM firmware).</summary>
+    public bool ShowCpuFan { get; set; }
+
+    /// <summary>Whether to display system RAM used in GB.</summary>
+    public bool ShowRamUsed { get; set; } = true;
+
+    /// <summary>Whether to display system RAM utilization percentage.</summary>
+    public bool ShowRamPct { get; set; } = true;
+
+    /// <summary>Whether to display Windows commit charge (physical RAM + pagefile) used in GB.</summary>
+    public bool ShowCommitUsed { get; set; }
+
+    /// <summary>Whether to display disk read/write throughput in MB/s.</summary>
+    public bool ShowDiskIo { get; set; }
+
+    /// <summary>Whether to display primary/hottest storage drive temperature.</summary>
+    public bool ShowDiskTemp { get; set; }
+
+    /// <summary>Whether to display network download rate.</summary>
+    public bool ShowNetDown { get; set; }
+
+    /// <summary>Whether to display network upload rate.</summary>
+    public bool ShowNetUp { get; set; }
+
+    /// <summary>Whether to display battery percentage.</summary>
+    public bool ShowBatteryPct { get; set; }
+
+    /// <summary>Whether to display battery charge/discharge wattage.</summary>
+    public bool ShowBatteryPower { get; set; }
+
+    /// <summary>Whether to display the current system clock.</summary>
+    public bool ShowSystemClock { get; set; }
+
+    /// <summary>Clock format: "system" (Windows default), "24h", or "12h".</summary>
+    public string ClockFormat { get; set; } = "system";
+
+    /// <summary>Whether to display short hardware model names instead of generic GPU/CPU/RAM labels.</summary>
+    public bool ShowHardwareNames { get; set; }
+
+    /// <summary>Whether to display CPU/GPU thermal, power, and voltage throttle indicators (<c>THRM</c>, <c>PWR</c>, <c>VLT</c>).</summary>
+    public bool ShowLimitIndicators { get; set; }
+
+    /// <summary>Whether to inject <c>LocalTelemetry.OsdHook.dll</c> into Exclusive Fullscreen games (experimental).</summary>
+    public bool EnableExclusiveFullscreenHook { get; set; }
+
+    /// <summary>Whether to exclude the OSD from screenshots and screen capture.</summary>
+    public bool HideFromScreenshots { get; set; }
 }

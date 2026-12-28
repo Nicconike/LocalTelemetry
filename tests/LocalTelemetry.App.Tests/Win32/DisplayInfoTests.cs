@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.App.Win32;
 using LocalTelemetry.Core.Config;
 using Xunit;
@@ -63,18 +63,18 @@ public sealed class DisplayInfoTests : IDisposable
         DisplayInfo.EnumerateDisplaysOverride = () => mockDisplays;
 
         List<DisplayInfo> result = DisplayInfo.EnumerateDisplays();
-        result.Should().HaveCount(3);
-        result[0].IsPrimary.Should().BeTrue();
-        result[0].Id.Should().Be("primary");
-        result[0].TaskbarHwnd.Should().Be(new IntPtr(0x1001));
+        _ = result.Should().HaveCount(3);
+        _ = result[0].IsPrimary.Should().BeTrue();
+        _ = result[0].Id.Should().Be("primary");
+        _ = result[0].TaskbarHwnd.Should().Be(new IntPtr(0x1001));
 
-        result[1].IsPrimary.Should().BeFalse();
-        result[1].Id.Should().Be("display_2");
-        result[1].TaskbarHwnd.Should().Be(new IntPtr(0x2002));
+        _ = result[1].IsPrimary.Should().BeFalse();
+        _ = result[1].Id.Should().Be("display_2");
+        _ = result[1].TaskbarHwnd.Should().Be(new IntPtr(0x2002));
 
-        result[2].IsPrimary.Should().BeFalse();
-        result[2].Id.Should().Be("display_3");
-        result[2].HasTaskbar.Should().BeFalse();
+        _ = result[2].IsPrimary.Should().BeFalse();
+        _ = result[2].Id.Should().Be("display_3");
+        _ = result[2].HasTaskbar.Should().BeFalse();
     }
 
     [Fact]
@@ -90,8 +90,8 @@ public sealed class DisplayInfoTests : IDisposable
         };
 
         TaskbarEmbedder embedder = new(cfg, secDisplay);
-        embedder.TargetDisplay.Should().Be(secDisplay);
-        embedder.GetTargetTrayWnd().Should().Be(new IntPtr(0x5555));
+        _ = embedder.TargetDisplay.Should().Be(secDisplay);
+        _ = embedder.GetTargetTrayWnd().Should().Be(new IntPtr(0x5555));
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class DisplayInfoTests : IDisposable
     {
         DisplayInfo.SkipIsWindowCheckForTesting = false;
         DisplayInfo d = new() { TaskbarHwnd = new IntPtr(0x123456) };
-        d.HasTaskbar.Should().BeFalse();
+        _ = d.HasTaskbar.Should().BeFalse();
     }
 
     [Fact]
@@ -113,12 +113,12 @@ public sealed class DisplayInfoTests : IDisposable
         TaskbarEmbedder.ExplorerSecondaryTrayWndsOverride = () => [dummyTray.Handle];
 
         List<DisplayInfo> list = DisplayInfo.EnumerateDisplays();
-        list.Should().NotBeEmpty();
-        list[0].IsPrimary.Should().BeTrue();
+        _ = list.Should().NotBeEmpty();
+        _ = list[0].IsPrimary.Should().BeTrue();
 
         // Catch path when ExplorerTrayWndOverride throws
         TaskbarEmbedder.ExplorerTrayWndOverride = () => throw new InvalidOperationException("Simulated display error");
         List<DisplayInfo> emptyOnError = DisplayInfo.EnumerateDisplays();
-        emptyOnError.Should().BeEmpty();
+        _ = emptyOnError.Should().BeEmpty();
     }
 }

@@ -1,6 +1,7 @@
 <script>
     import { settings, systemInfo } from "../../lib/store.ts";
     import { deepClone } from "../../lib/utils.ts";
+    import { compactMetrics, microMetrics, toColumns } from "../../lib/presets.ts";
 
     function busTypeToLabel(t) {
         if (!t) return "DISK";
@@ -15,11 +16,13 @@
         { id: "cpu_temp", label: "CPU Temperature" },
         { id: "cpu_freq", label: "CPU Clock" },
         { id: "cpu_power", label: "CPU Power" },
+        { id: "cpu_fan", label: "CPU Fan" },
         { id: "gpu_pct", label: "GPU Usage" },
         { id: "gpu_temp", label: "GPU Temperature" },
         { id: "gpu_vram", label: "GPU VRAM" },
         { id: "gpu_freq", label: "GPU Clock" },
         { id: "gpu_power", label: "GPU Power" },
+        { id: "gpu_fan", label: "GPU Fan" },
         { id: "ram_pct", label: "RAM Usage" },
         { id: "ram_used", label: "RAM Used" },
         { id: "net_down", label: "Download Speed" },
@@ -61,13 +64,13 @@
 
     const defaultMetrics = [
         "cpu_pct",
-        "cpu_temp",
         "gpu_pct",
+        "cpu_temp",
         "gpu_temp",
-        "gpu_vram",
-        "net_total",
         "ram_pct",
         "ram_used",
+        "gpu_vram",
+        "net_total",
         "net_down",
         "net_up",
     ];
@@ -87,38 +90,80 @@
         "net_up",
     ];
 
-    const compactMetrics = [
-        "cpu_pct",
-        "gpu_pct",
-        "ram_pct",
-        "gpu_vram",
-        "net_down",
-        "net_up",
-    ];
-
     const thermalsMetrics = [
         "cpu_pct",
-        "cpu_temp",
-        "cpu_freq",
-        "cpu_power",
         "gpu_pct",
+        "cpu_temp",
         "gpu_temp",
+        "cpu_freq",
         "gpu_freq",
+        "cpu_power",
+        "gpu_power",
+        "cpu_fan",
+        "gpu_fan",
+    ];
+
+    const coolingMetrics = [
+        "cpu_temp",
+        "gpu_temp",
+        "cpu_fan",
+        "gpu_fan",
+        "cpu_power",
         "gpu_power",
     ];
 
-    function getWorkstationMetrics() {
-        const readId = diskMetrics[0]?.id || "disk_disk0_read";
-        const writeId = diskMetrics[1]?.id || "disk_disk0_write";
+    function getLaptopMetrics() {
+        const battIds = $settings?.monitoring?.hasBattery
+            ? ["battery_pct", "battery_rate"]
+            : [];
         return [
             "cpu_pct",
+            "gpu_pct",
             "cpu_temp",
+            "gpu_temp",
+            "ram_pct",
+            "ram_used",
+            ...battIds,
+            "net_down",
+            "net_up",
+        ];
+    }
+
+    function getIoMetrics() {
+        const ioDisks = diskMetrics.filter(
+            (d) => d.id.endsWith("_read") || d.id.endsWith("_write"),
+        );
+        const diskIds =
+            ioDisks.length > 0
+                ? ioDisks.map((d) => d.id)
+                : ["disk_disk0_read", "disk_disk0_write"];
+        return [
+            "cpu_pct",
+            "ram_pct",
+            "net_down",
+            "net_up",
+            ...diskIds,
+        ];
+    }
+
+    function getWorkstationMetrics() {
+        const ioDisks = diskMetrics.filter(
+            (d) => d.id.endsWith("_read") || d.id.endsWith("_write"),
+        );
+        const diskIds =
+            ioDisks.length > 0
+                ? ioDisks.map((d) => d.id)
+                : ["disk_disk0_read", "disk_disk0_write"];
+        return [
+            "cpu_pct",
+            "gpu_pct",
+            "cpu_temp",
+            "gpu_temp",
             "ram_pct",
             "ram_used",
             "net_down",
             "net_up",
-            readId,
-            writeId,
+            ...diskIds,
         ];
     }
 
@@ -131,18 +176,18 @@
         "ram_used",
     ];
 
-    const microMetrics = ["cpu_pct", "gpu_pct", "ram_pct", "net_down"];
-
     function getFullMetrics() {
         const base = [
             "cpu_pct",
-            "cpu_temp",
-            "cpu_freq",
-            "cpu_power",
             "gpu_pct",
+            "cpu_temp",
             "gpu_temp",
+            "cpu_freq",
             "gpu_freq",
+            "cpu_power",
             "gpu_power",
+            "cpu_fan",
+            "gpu_fan",
             "ram_pct",
             "ram_used",
             "gpu_vram",
@@ -189,15 +234,36 @@
             id: "thermals",
             label: "Thermals & Power",
             tooltip:
-                "Dual-column CPU and GPU thermal, wattage, and clock diagnostics",
+                "Dual-column CPU and GPU thermal, fan, wattage, and clock diagnostics",
             count: thermalsMetrics.length,
+        },
+        {
+            id: "cooling",
+            label: "Cooling & Fans",
+            tooltip:
+                "Focused CPU and GPU temperature, fan RPM, and power draw",
+            count: coolingMetrics.length,
+        },
+        {
+            id: "laptop",
+            label: "Laptop & Battery",
+            tooltip:
+                "Balanced mobile view with CPU/GPU pairing, battery percentage, charge rate, and network",
+            getCount: () => getLaptopMetrics().length,
+        },
+        {
+            id: "io",
+            label: "Storage & I/O",
+            tooltip:
+                "CPU, memory, network speeds, and read/write throughput for all detected drives",
+            getCount: () => getIoMetrics().length,
         },
         {
             id: "workstation",
             label: "Workstation",
             tooltip:
-                "Productivity pairing: CPU compute, RAM pool, live network, and primary drive I/O",
-            count: getWorkstationMetrics().length,
+                "Productivity pairing: CPU/GPU compute, RAM pool, network, and all detected drive I/O",
+            getCount: () => getWorkstationMetrics().length,
         },
         {
             id: "network",
@@ -225,6 +291,12 @@
                 return [...microMetrics];
             case "thermals":
                 return [...thermalsMetrics];
+            case "cooling":
+                return [...coolingMetrics];
+            case "laptop":
+                return getLaptopMetrics();
+            case "io":
+                return getIoMetrics();
             case "workstation":
                 return getWorkstationMetrics();
             case "network":
@@ -235,18 +307,6 @@
             default:
                 return [...defaultMetrics];
         }
-    }
-
-    function toColumns(flatList) {
-        const cols = [];
-        for (let i = 0; i < flatList.length; i += 2) {
-            if (i + 1 < flatList.length) {
-                cols.push([flatList[i], flatList[i + 1]]);
-            } else {
-                cols.push([flatList[i]]);
-            }
-        }
-        return cols;
     }
 
     function serializeColumns(cols) {
@@ -274,8 +334,8 @@
 
     let items = $derived(currentCols.flatMap((c) => c));
 
-    let activePreset = $derived.by(() => {
-        const cur = serializeColumns(currentCols);
+    function detectPreset(cols) {
+        const cur = serializeColumns(cols);
         if (cur === serializeColumns(toColumns(defaultMetrics)))
             return "default";
         if (cur === serializeColumns(toColumns(gamingMetrics))) return "gaming";
@@ -284,6 +344,11 @@
         if (cur === serializeColumns(toColumns(microMetrics))) return "micro";
         if (cur === serializeColumns(toColumns(thermalsMetrics)))
             return "thermals";
+        if (cur === serializeColumns(toColumns(coolingMetrics)))
+            return "cooling";
+        if (cur === serializeColumns(toColumns(getLaptopMetrics())))
+            return "laptop";
+        if (cur === serializeColumns(toColumns(getIoMetrics()))) return "io";
         if (cur === serializeColumns(toColumns(getWorkstationMetrics())))
             return "workstation";
         if (cur === serializeColumns(toColumns(networkMetrics)))
@@ -291,7 +356,9 @@
         if (cur === serializeColumns(toColumns(getFullMetrics())))
             return "full";
         return "custom";
-    });
+    }
+
+    let activePreset = $derived(detectPreset(currentCols));
 
     let columns = $derived.by(() => {
         const cols = [];
@@ -327,28 +394,7 @@
         if (presetId) {
             next.overlay.layoutPreset = presetId;
         } else {
-            const cur = serializeColumns(validCols);
-            if (cur === serializeColumns(toColumns(defaultMetrics)))
-                next.overlay.layoutPreset = "default";
-            else if (cur === serializeColumns(toColumns(gamingMetrics)))
-                next.overlay.layoutPreset = "gaming";
-            else if (cur === serializeColumns(toColumns(compactMetrics)))
-                next.overlay.layoutPreset = "compact";
-            else if (cur === serializeColumns(toColumns(microMetrics)))
-                next.overlay.layoutPreset = "micro";
-            else if (cur === serializeColumns(toColumns(thermalsMetrics)))
-                next.overlay.layoutPreset = "thermals";
-            else if (
-                cur === serializeColumns(toColumns(getWorkstationMetrics()))
-            )
-                next.overlay.layoutPreset = "workstation";
-            else if (cur === serializeColumns(toColumns(networkMetrics)))
-                next.overlay.layoutPreset = "network";
-            else if (
-                cur === serializeColumns(toColumns(getPresetMetrics("full")))
-            )
-                next.overlay.layoutPreset = "full";
-            else next.overlay.layoutPreset = "custom";
+            next.overlay.layoutPreset = detectPreset(validCols);
         }
         swapSourceCol = -1;
         settings.set(next);

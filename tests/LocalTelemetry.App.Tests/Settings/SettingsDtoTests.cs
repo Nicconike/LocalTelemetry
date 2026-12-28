@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.App.Settings;
 using LocalTelemetry.App.Win32;
 using LocalTelemetry.Core.Config;
@@ -62,35 +62,35 @@ public class SettingsDtoTests
 
         SettingsDto dto = SettingsDtoMapping.ToDto(src);
 
-        dto.RunAtStartup.Should().BeTrue();
-        dto.ShowSystemTrayIcon.Should().BeTrue();
-        dto.EnableFileLogging.Should().BeFalse();
-        dto.WindowTheme.Should().Be("dark");
+        _ = dto.RunAtStartup.Should().BeTrue();
+        _ = dto.ShowSystemTrayIcon.Should().BeTrue();
+        _ = dto.EnableFileLogging.Should().BeFalse();
+        _ = dto.WindowTheme.Should().Be("dark");
 
-        dto.Monitoring.IntervalMs.Should().Be(500);
-        dto.Monitoring.UseFahrenheit.Should().BeTrue();
-        dto.Monitoring.UseNetBits.Should().BeTrue();
-        dto.Monitoring.PreferredNic.Should().Be("Ethernet");
-        dto.Monitoring.TrackCpu.Should().BeFalse();
-        dto.Monitoring.TrackGpu.Should().BeTrue();
-        dto.Monitoring.GpuUsageSource.Should().Be("wddm");
+        _ = dto.Monitoring.IntervalMs.Should().Be(500);
+        _ = dto.Monitoring.UseFahrenheit.Should().BeTrue();
+        _ = dto.Monitoring.UseNetBits.Should().BeTrue();
+        _ = dto.Monitoring.PreferredNic.Should().Be("Ethernet");
+        _ = dto.Monitoring.TrackCpu.Should().BeFalse();
+        _ = dto.Monitoring.TrackGpu.Should().BeTrue();
+        _ = dto.Monitoring.GpuUsageSource.Should().Be("wddm");
 
-        dto.Overlay.Visible.Should().BeTrue();
-        dto.Overlay.DoubleClickAction.Should().Be("taskmanager");
-        dto.Overlay.Position.Should().Be("right");
-        dto.Overlay.OffsetX.Should().Be(15);
-        dto.Overlay.Opacity.Should().Be(80);
-        dto.Overlay.Scale.Should().Be(110);
-        dto.Overlay.FontSizePx.Should().Be(16f);
-        dto.Overlay.FontBold.Should().BeTrue();
+        _ = dto.Overlay.Visible.Should().BeTrue();
+        _ = dto.Overlay.DoubleClickAction.Should().Be("taskmanager");
+        _ = dto.Overlay.Position.Should().Be("right");
+        _ = dto.Overlay.OffsetX.Should().Be(15);
+        _ = dto.Overlay.Opacity.Should().Be(80);
+        _ = dto.Overlay.Scale.Should().Be(110);
+        _ = dto.Overlay.FontSizePx.Should().Be(16f);
+        _ = dto.Overlay.FontBold.Should().BeTrue();
 
-        dto.Alerts.Enabled.Should().BeTrue();
-        dto.Alerts.AlertCpuTemp.Should().BeTrue();
-        dto.Alerts.CpuTempMaxC.Should().Be(95f);
-        dto.Alerts.AlertDiskTemp.Should().BeTrue();
-        dto.Alerts.DiskTempMaxC.Should().Be(75);
-        dto.Alerts.CooldownSecs.Should().Be(120);
-        dto.Alerts.SustainedSecs.Should().Be(3);
+        _ = dto.Alerts.Enabled.Should().BeTrue();
+        _ = dto.Alerts.AlertCpuTemp.Should().BeTrue();
+        _ = dto.Alerts.CpuTempMaxC.Should().Be(95f);
+        _ = dto.Alerts.AlertDiskTemp.Should().BeTrue();
+        _ = dto.Alerts.DiskTempMaxC.Should().Be(75);
+        _ = dto.Alerts.CooldownSecs.Should().Be(120);
+        _ = dto.Alerts.SustainedSecs.Should().Be(3);
     }
 
     [Fact]
@@ -99,15 +99,15 @@ public class SettingsDtoTests
         AppSettings src = new();
         src.Overlay.GroupColors["cpu"] = "#FF0000";
         src.Overlay.GroupColors["gpu"] = "#00FF00";
-        src.Overlay.UserCustomizedGroupColors.Add("cpu");
-        src.Overlay.UserCustomizedGroupColors.Add("gpu");
+        _ = src.Overlay.UserCustomizedGroupColors.Add("cpu");
+        _ = src.Overlay.UserCustomizedGroupColors.Add("gpu");
 
         SettingsDto dto = SettingsDtoMapping.ToDto(src);
 
-        dto.Overlay.GroupColors.Should().Contain("cpu", "#FF0000");
-        dto.Overlay.GroupColors.Should().Contain("gpu", "#00FF00");
-        dto.Overlay.UserCustomizedGroupColors.Should().Contain("cpu");
-        dto.Overlay.UserCustomizedGroupColors.Should().Contain("gpu");
+        _ = dto.Overlay.GroupColors.Should().Contain("cpu", "#FF0000");
+        _ = dto.Overlay.GroupColors.Should().Contain("gpu", "#00FF00");
+        _ = dto.Overlay.UserCustomizedGroupColors.Should().Contain("cpu");
+        _ = dto.Overlay.UserCustomizedGroupColors.Should().Contain("gpu");
     }
 
     [Fact]
@@ -129,9 +129,9 @@ public class SettingsDtoTests
 
         SettingsDtoMapping.ApplyTo(target, dto);
 
-        target.Overlay.GroupColors.Should().Contain("cpu", "#FF0000");
-        target.Overlay.GroupColors.Should().Contain("gpu", "#00FF00");
-        target.Overlay.UserCustomizedGroupColors.Should().Equal("cpu");
+        _ = target.Overlay.GroupColors.Should().Contain("cpu", "#FF0000");
+        _ = target.Overlay.GroupColors.Should().Contain("gpu", "#00FF00");
+        _ = target.Overlay.UserCustomizedGroupColors.Should().Equal("cpu");
     }
 
     [Fact]
@@ -187,24 +187,24 @@ public class SettingsDtoTests
 
         SettingsDtoMapping.ApplyTo(target, dto);
 
-        target.RunAtStartup.Should().BeTrue();
-        target.ShowSystemTrayIcon.Should().BeTrue();
-        target.WindowTheme.Should().Be("custom");
+        _ = target.RunAtStartup.Should().BeTrue();
+        _ = target.ShowSystemTrayIcon.Should().BeTrue();
+        _ = target.WindowTheme.Should().Be("custom");
 
-        target.Monitoring.PollIntervalMs.Should().Be(2000);
-        target.Monitoring.UseFahrenheit.Should().BeTrue();
-        target.Monitoring.PreferredNic.Should().Be("WiFi");
-        target.Monitoring.EnableGpu.Should().BeFalse();
+        _ = target.Monitoring.PollIntervalMs.Should().Be(2000);
+        _ = target.Monitoring.UseFahrenheit.Should().BeTrue();
+        _ = target.Monitoring.PreferredNic.Should().Be("WiFi");
+        _ = target.Monitoring.EnableGpu.Should().BeFalse();
 
-        target.Overlay.Visible.Should().BeTrue();
-        target.Overlay.Placement.Should().Be("right");
-        target.Overlay.PlacementOffset.Should().Be(50);
-        target.Overlay.Columns.SelectMany(c => c).Should().Contain("ram_pct");
+        _ = target.Overlay.Visible.Should().BeTrue();
+        _ = target.Overlay.Placement.Should().Be("right");
+        _ = target.Overlay.PlacementOffset.Should().Be(50);
+        _ = target.Overlay.Columns.SelectMany(c => c).Should().Contain("ram_pct");
 
-        target.Alerts.Enabled.Should().BeTrue();
-        target.Alerts.AlertRamUsage.Should().BeTrue();
-        target.Alerts.RamUsageMaxPct.Should().Be(88f);
-        target.Alerts.SustainedSecs.Should().Be(5);
+        _ = target.Alerts.Enabled.Should().BeTrue();
+        _ = target.Alerts.AlertRamUsage.Should().BeTrue();
+        _ = target.Alerts.RamUsageMaxPct.Should().Be(88f);
+        _ = target.Alerts.SustainedSecs.Should().Be(5);
     }
 
     [Fact]
@@ -219,8 +219,8 @@ public class SettingsDtoTests
 
         SettingsDtoMapping.ApplyTo(target, dto);
 
-        target.ShowSystemTrayIcon.Should().BeTrue("at least one entry point must remain enabled to prevent lockout");
-        target.Overlay.Visible.Should().BeFalse();
+        _ = target.ShowSystemTrayIcon.Should().BeTrue("at least one entry point must remain enabled to prevent lockout");
+        _ = target.Overlay.Visible.Should().BeFalse();
     }
 
     [Fact]
@@ -229,12 +229,12 @@ public class SettingsDtoTests
         AppSettings src1 = new();
         src1.Overlay.Placement = "center";
         SettingsDto dto1 = SettingsDtoMapping.ToDto(src1);
-        dto1.Overlay.Position.Should().Be("left");
+        _ = dto1.Overlay.Position.Should().Be("left");
 
         AppSettings src2 = new();
         src2.Overlay.Placement = "unknown";
         SettingsDto dto2 = SettingsDtoMapping.ToDto(src2);
-        dto2.Overlay.Position.Should().Be("right");
+        _ = dto2.Overlay.Position.Should().Be("right");
     }
 
     [Fact]
@@ -247,16 +247,55 @@ public class SettingsDtoTests
         try
         {
             SettingsDto dto = SettingsDtoMapping.ToDto(src);
-            dto.Overlay.Position.Should().Be("left");
-            dto.Overlay.TaskbarAlignment.Should().Be("left");
+            _ = dto.Overlay.Position.Should().Be("left");
+            _ = dto.Overlay.TaskbarAlignment.Should().Be("left");
 
             AppSettings target = new();
             SettingsDtoMapping.ApplyTo(target, dto);
-            target.Overlay.Placement.Should().Be("left");
+            _ = target.Overlay.Placement.Should().Be("left");
         }
         finally
         {
             TaskbarEmbedder.IsTaskbarCenteredOverride = null;
         }
+    }
+
+    [Fact]
+    public void SettingsDtoMapping_ApplyTo_CoversNullCollectionsFallbacksAndUpdates()
+    {
+        AppSettings target = new();
+        target.Updates.IncludePrereleases = false;
+
+        SettingsDto dto = SettingsDtoMapping.ToDto(target);
+        dto.Overlay.Position = "beside_apps";
+        dto.Overlay.LayoutPreset = "";
+        dto.Overlay.DisplayMode = "";
+        dto.Overlay.MetricColors = [];
+        dto.Overlay.GroupColors = [];
+        dto.Overlay.UserCustomizedMetricColors = [];
+        dto.Overlay.UserCustomizedGroupColors = [];
+        dto.Overlay.DefaultMetricColors = [];
+        dto.Overlay.Columns = null!;
+        dto.Overlay.EnabledDisplays = [];
+        dto.Alerts.SustainedSecs = 0;
+        dto.Alerts.NetMonthlyMaxGb = 0;
+        dto.Alerts.AlertNetMonthly = true;
+        dto.Updates = new UpdateConfigDto { CheckFrequency = null!, IncludePrereleases = true };
+
+        SettingsDtoMapping.ApplyTo(target, dto);
+
+        _ = target.Overlay.Placement.Should().Be("left");
+        _ = target.Overlay.DisplayMode.Should().Be("primary");
+        _ = target.Overlay.EnabledDisplays.Should().ContainSingle().Which.Should().Be("primary");
+        _ = target.Alerts.SustainedSecs.Should().Be(3);
+        _ = target.Alerts.AlertNetMonthly.Should().BeFalse();
+        _ = target.Updates.CheckFrequency.Should().Be("weekly");
+        _ = target.Updates.IncludePrereleases.Should().BeTrue();
+        _ = target.Updates.UserExplicitlySetIncludePrereleases.Should().BeTrue();
+
+        // Null Updates DTO is handled gracefully
+        dto.Updates = null!;
+        SettingsDtoMapping.ApplyTo(target, dto);
+        _ = target.Updates.IncludePrereleases.Should().BeTrue();
     }
 }

@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware;
 using Xunit;
 
@@ -164,6 +164,39 @@ public class TrafficHistoryFileTests
             history.Find(2026, 8, 4, "Dat File")!.Value.Source.Should().Be("DatImport");
             history.Find(2026, 8, 5, "Ethernet")!.Value.Source.Should().Be("WindowsImport");
             history.Find(2026, 8, 6, "Dat File")!.Value.Source.Should().Be("DatImport");
+        }
+        finally
+        {
+            try { if (File.Exists(tempFile)) { File.Delete(tempFile); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
+    }
+
+    [Fact]
+    public void ReloadIfChangedOnDisk_ReloadsExternalUpdates_AndSkipsWhenCleanOrDirty()
+    {
+        string tempFile = Path.Combine(Path.GetTempPath(), $"th_reload_{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            TrafficHistoryFile history = new(tempFile);
+            history.Load();
+            history.ReloadIfChangedOnDisk().Should().BeFalse();
+
+            // Simulate another process writing the file after initial empty load
+            File.WriteAllLines(tempFile,
+            [
+                "{\"date\":\"20-10-2026\",\"download_bytes\":1000,\"upload_bytes\":200,\"total_bytes\":1200,\"interface\":\"Ethernet\",\"source\":\"WindowsImport\"}"
+            ]);
+            File.SetLastWriteTimeUtc(tempFile, DateTime.UtcNow.AddSeconds(2));
+
+            history.ReloadIfChangedOnDisk().Should().BeTrue();
+            history.Count.Should().Be(1);
+            history.ReloadIfChangedOnDisk().Should().BeFalse();
+
+            // Dirty in-memory edits must not be overwritten by disk reload
+            history.SetDay(2026, 10, 21, 500, 100, "Ethernet", "LocalTelemetry");
+            File.SetLastWriteTimeUtc(tempFile, DateTime.UtcNow.AddSeconds(4));
+            history.ReloadIfChangedOnDisk().Should().BeFalse();
+            history.Count.Should().Be(2);
         }
         finally
         {

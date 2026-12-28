@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware.PawnIo;
 using Microsoft.Win32.SafeHandles;
 using Xunit;

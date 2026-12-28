@@ -24,6 +24,14 @@ features:
       title: Native Taskbar Embedding
       details: Renders live metrics directly on your Windows 10 and 11 taskbar with high-DPI scaling and ClearType typography.
 
+    - icon: ":gamepad-2:"
+      title: Gaming OSD & FPS Overlay
+      details: Displays live FPS, 1% / 0.1% lows, frame-time graphs, and hardware metrics in games with presets and global hotkeys.
+
+    - icon: ":activity:"
+      title: Live Telemetry Dashboard
+      details: Shows real-time CPU, GPU, RAM, storage, network, and battery cards with 40-point sparklines and active GPU processes.
+
     - icon: ":wifi-sync:"
       title: Gapless Network History
       details: Imports daily bandwidth from Windows SRUM back to your OS install date, alongside live speed metering.
@@ -31,14 +39,6 @@ features:
     - icon: ":sun-snow:"
       title: Kernel Hardware Sensors
       details: Direct kernel polling for Intel, AMD, and NVIDIA. Tracks temperatures, wattage, clocks, VRAM, disk I/O, and battery.
-
-    - icon: ":swatch-book:"
-      title: Hardware Brand Colors
-      details: Detects installed hardware and applies authentic vendor brand colors to each metric automatically.
-
-    - icon: ":bell-ring:"
-      title: Non-Intrusive Alerts
-      details: Visual taskbar flashing and desktop toast notifications alert on thermal limits without interrupting full-screen games.
 
     - icon: ":shield-check:"
       title: 100% Private & Local
@@ -49,7 +49,7 @@ features:
     <div class="home-cta-left">
         <span class="home-cta-badge"><span class="home-cta-dot"></span> Shape the Future</span>
         <p class="home-cta-text">Join the community and help shape LocalTelemetry! <br>
-            Share your feedback, suggest new hardware features, report bugs, and chat live with me.</p>
+            Share your feedback, suggest new features, report bugs, or <a href="/about/support">support the project</a>.</p>
     </div>
     <div class="home-cta-actions">
         <a href="https://discord.gg/M2QevSgW3S" target="_blank" rel="noreferrer"

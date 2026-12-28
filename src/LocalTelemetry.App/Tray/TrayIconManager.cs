@@ -19,6 +19,7 @@ public sealed class TrayIconManager : IDisposable
     private readonly HiddenMenuOwnerForm _menuOwner;
 
     private ToolStripMenuItem? _trayOverlayToggleItem;
+    private ToolStripMenuItem? _trayGamingOsdToggleItem;
     private ToolStripMenuItem? _overlayOverlayToggleItem;
     private ContextMenuStrip? _overlayContextMenu;
     private IntPtr _mouseHook = IntPtr.Zero;
@@ -28,6 +29,7 @@ public sealed class TrayIconManager : IDisposable
     public event Action? OpenSettingsRequested;
     public event Action? QuitRequested;
     public event Action? ToggleOverlayRequested;
+    public event Action? ToggleGamingOsdRequested;
     public event Action? TaskManagerRequested;
     public event Action? TaskbarCreated;
     public event Action? OverlayContextMenuClosed;
@@ -37,6 +39,7 @@ public sealed class TrayIconManager : IDisposable
     }
 
     internal static bool SkipUiForTesting { get; set; }
+    internal static bool SkipForegroundForTesting { get; set; }
 
     // Constructor
     public TrayIconManager()
@@ -96,7 +99,10 @@ public sealed class TrayIconManager : IDisposable
                 {
                     _overlayContextMenu.Close();
                 }
-                NativeMethods.SetForegroundWindow(_menuOwner.Handle);
+                if (!SkipForegroundForTesting)
+                {
+                    NativeMethods.SetForegroundWindow(_menuOwner.Handle);
+                }
                 _overlayContextMenu.Show(screenPos);
             }
         }
@@ -176,6 +182,17 @@ public sealed class TrayIconManager : IDisposable
         }
     }
 
+    /// <summary>Updates the checked state and visibility of the 'Show/Hide Gaming OSD' menu item.</summary>
+    public void SetGamingOsdVisible(bool enabled)
+    {
+        if (_trayGamingOsdToggleItem is not null)
+        {
+            _trayGamingOsdToggleItem.Visible = enabled;
+            _trayGamingOsdToggleItem.Checked = enabled;
+            _trayGamingOsdToggleItem.Text = enabled ? "Hide Gaming OSD" : "Show Gaming OSD";
+        }
+    }
+
     private void BuildTrayContextMenu()
     {
         ContextMenuStrip ctx = CreateBaseContextMenu();
@@ -194,6 +211,17 @@ public sealed class TrayIconManager : IDisposable
         })
         {
             Checked = true,
+            CheckOnClick = false,
+            ForeColor = Color.White
+        };
+
+        _trayGamingOsdToggleItem = new ToolStripMenuItem("Show Gaming OSD", null, (_, _) =>
+        {
+            Log.Info("User toggled Gaming OSD visibility from tray menu");
+            ToggleGamingOsdRequested?.Invoke();
+        })
+        {
+            Checked = false,
             CheckOnClick = false,
             ForeColor = Color.White
         };
@@ -219,6 +247,7 @@ public sealed class TrayIconManager : IDisposable
         ctx.Items.Add(statusHeader);
         ctx.Items.Add(new ToolStripSeparator());
         ctx.Items.Add(_trayOverlayToggleItem);
+        ctx.Items.Add(_trayGamingOsdToggleItem);
         ctx.Items.Add(settingsItem);
         ctx.Items.Add(new ToolStripSeparator());
         ctx.Items.Add(quitItem);
@@ -475,12 +504,20 @@ public sealed class TrayIconManager : IDisposable
         return text.Length > 63 ? text[..63] : text;
     }
 
+    internal Action<int, string, string, ToolTipIcon>? BalloonTipOverride { get; set; }
+
     /// <summary>Displays a notification balloon tip from the system tray icon.</summary>
     /// <param name="title">Notification title.</param>
     /// <param name="text">Notification message text.</param>
     /// <param name="icon">Icon style to display.</param>
     public void ShowBalloonTip(string title, string text, ToolTipIcon icon = ToolTipIcon.Warning)
     {
+        if (BalloonTipOverride is not null)
+        {
+            BalloonTipOverride(4000, title, text, icon);
+            return;
+        }
+
         if (SkipUiForTesting || !_tray.Visible)
         {
             return;

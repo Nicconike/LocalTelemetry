@@ -2,11 +2,12 @@ name: Project Automation
 
 on:
     issues:
-        types: [opened, closed, reopened, assigned, unassigned]
+        types: [opened, edited, closed, reopened, assigned, unassigned]
     pull_request_target:
         types:
             [
                 opened,
+                edited,
                 synchronize,
                 reopened,
                 closed,
@@ -20,8 +21,270 @@ permissions:
     contents: read
 
 jobs:
+    audit:
+        name: Prerequisites & Audit
+        runs-on: ubuntu-latest
+        permissions:
+            issues: write
+            pull-requests: write
+        outputs:
+            passed: ${{ steps.audit.outputs.passed }}
+
+        steps:
+            - name: Audit Prerequisites
+              id: audit
+              uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+              with:
+                  script: |
+                      const action = context.payload.action;
+                      const isIssue = !!context.payload.issue;
+                      const item = isIssue ? context.payload.issue : context.payload.pull_request;
+
+                      // Skip prerequisite gating on workflow_dispatch or closed events
+                      if (!item || action === 'closed') {
+                          core.setOutput('passed', 'true');
+                          console.log('Audit skipped for lifecycle event.');
+                          return;
+                      }
+
+                      const number = item.number;
+                      const itemLabel = `#${number}`;
+                      const author = item.user ? item.user.login : '';
+                      const title = (item.title || '').trim();
+                      const rawBody = item.body || '';
+                      const existingLabels = (item.labels || []).map(l => (typeof l === 'string' ? l : l.name || ''));
+                      const isBot = author === 'dependabot[bot]' || author === 'renovate[bot]' || author.endsWith('[bot]');
+
+                      const AUDIT_MARKER = '<!-- localtelemetry-audit -->';
+                      const NEEDS_FEEDBACK_LABEL = 'Needs-Author-Feedback';
+
+                      const upsertAuditComment = async (bodyText) => {
+                          try {
+                              const { data: comments } = await github.rest.issues.listComments({
+                                  owner: context.repo.owner,
+                                  repo: context.repo.repo,
+                                  issue_number: number,
+                                  per_page: 50
+                              });
+                              const existing = comments.find(c => c.body && c.body.includes(AUDIT_MARKER));
+                              if (existing) {
+                                  await github.rest.issues.updateComment({
+                                      owner: context.repo.owner,
+                                      repo: context.repo.repo,
+                                      comment_id: existing.id,
+                                      body: `${AUDIT_MARKER}\n${bodyText}`
+                                  });
+                              } else {
+                                  await github.rest.issues.createComment({
+                                      owner: context.repo.owner,
+                                      repo: context.repo.repo,
+                                      issue_number: number,
+                                      body: `${AUDIT_MARKER}\n${bodyText}`
+                                  });
+                              }
+                              return !!existing;
+                          } catch {
+                              console.warn(`Skipped audit comment update for ${itemLabel}.`);
+                              return false;
+                          }
+                      };
+
+                      const findExistingAuditComment = async () => {
+                          try {
+                              const { data: comments } = await github.rest.issues.listComments({
+                                  owner: context.repo.owner,
+                                  repo: context.repo.repo,
+                                  issue_number: number,
+                                  per_page: 50
+                              });
+                              return comments.find(c => c.body && c.body.includes(AUDIT_MARKER)) || null;
+                          } catch {
+                              return null;
+                          }
+                      };
+
+                      const checks = [];
+                      const failures = [];
+
+                      if (isBot) {
+                          checks.push({ name: 'Automated Author', ok: true, detail: 'Verified bot submission' });
+                      } else if (isIssue) {
+                          // --- ISSUE PREREQUISITES & AUDIT ---
+                          const cleanTitle = title.replace(/^\[(bug|feature|compat|hardware)\]:\s*/i, '').trim();
+                          const genericTitles = new Set(['bug', 'issue', 'help', 'test', 'error', 'crash', 'ssd', 'cpu', 'gpu', 'feature', 'fix']);
+                          const titleOk = cleanTitle.length >= 6 && !genericTitles.has(cleanTitle.toLowerCase());
+                          checks.push({
+                              name: 'Descriptive Title',
+                              ok: titleOk,
+                              detail: titleOk ? 'Clear summary provided' : 'Provide a descriptive title (at least 6 characters, not a single generic word).'
+                          });
+                          if (!titleOk) failures.push('Descriptive title is missing or too generic.');
+
+                          // Parse template sections (### Heading)
+                          const sections = new Map();
+                          const sectionRegex = /^###\s+(.+?)\s*\r?\n([\s\S]*?)(?=^###\s+|(?![\s\S]))/gm;
+                          let match;
+                          while ((match = sectionRegex.exec(rawBody)) !== null) {
+                              const heading = match[1].trim().toLowerCase();
+                              const content = match[2]
+                                  .replace(/_No response_/gi, '')
+                                  .replace(/<!--[\s\S]*?-->/g, '')
+                                  .trim();
+                              sections.set(heading, content);
+                          }
+
+                          const hasTemplateSections = sections.size > 0;
+                          const bodyWithoutComments = rawBody.replace(/<!--[\s\S]*?-->/g, '').replace(/_No response_/gi, '').trim();
+                          const bodyOk = hasTemplateSections
+                              ? Array.from(sections.values()).some(v => v.length >= 10)
+                              : bodyWithoutComments.length >= 20;
+                          checks.push({
+                              name: 'Issue Details',
+                              ok: bodyOk,
+                              detail: bodyOk ? 'Description provided' : 'Fill out the issue description with clear details.'
+                          });
+                          if (!bodyOk) failures.push('Issue description is missing or incomplete.');
+
+                          // Validate version/environment fields when using Bug, Compat, or Hardware templates
+                          const requiresVersion = sections.has('localtelemetry version');
+                          if (requiresVersion) {
+                              const versionVal = sections.get('localtelemetry version') || '';
+                              const versionOk = versionVal.length > 0;
+                              checks.push({
+                                  name: 'Application Version',
+                                  ok: versionOk,
+                                  detail: versionOk ? 'Version specified' : 'Specify your LocalTelemetry version (for example, v1.3.0).'
+                              });
+                              if (!versionOk) failures.push('LocalTelemetry version is required.');
+                          }
+
+                          const requiresOs = sections.has('windows version & os build');
+                          if (requiresOs) {
+                              const osVal = sections.get('windows version & os build') || '';
+                              const osOk = osVal.length > 0;
+                              checks.push({
+                                  name: 'Windows Version',
+                                  ok: osOk,
+                                  detail: osOk ? 'OS build specified' : 'Specify your Windows edition and OS build.'
+                              });
+                              if (!osOk) failures.push('Windows version and OS build are required.');
+                          }
+                      } else {
+                          // --- PULL REQUEST PREREQUISITES & AUDIT ---
+                          const ccRegex = /^(feat|fix|perf|refactor|test|docs|build|ci|chore|style|revert)(\([a-z0-9_-]+\))?!?: .+/;
+                          const titleLengthOk = title.length > 0 && title.length <= 150;
+                          const ccMatch = ccRegex.test(title);
+                          const subjectPart = title.includes(': ') ? title.split(': ').slice(1).join(': ').trim() : '';
+                          const notUpperCase = subjectPart.length > 0 && subjectPart !== subjectPart.toUpperCase();
+                          const prTitleOk = titleLengthOk && ccMatch && notUpperCase;
+
+                          checks.push({
+                              name: 'Conventional PR Title',
+                              ok: prTitleOk,
+                              detail: prTitleOk
+                                  ? 'Matches `<type>(<scope>): <summary>`'
+                                  : 'Title must follow `<type>(<scope>): <summary>` (150 chars max, not all uppercase).'
+                          });
+                          if (!prTitleOk) failures.push('PR title does not follow Conventional Commits.');
+
+                          const cleanPrBody = rawBody
+                              .replace(/<!--[\s\S]*?-->/g, '')
+                              .replace(/^#+\s+.*$/gm, '')
+                              .replace(/^-\s*\[[ xX]\]\s+.*$/gm, '')
+                              .replace(/^-\s*$/gm, '')
+                              .trim();
+                          const prBodyOk = cleanPrBody.length >= 10;
+                          checks.push({
+                              name: 'PR Description',
+                              ok: prBodyOk,
+                              detail: prBodyOk ? 'Summary provided' : 'Add a brief summary of your changes in the PR description.'
+                          });
+                          if (!prBodyOk) failures.push('PR description is empty.');
+
+                          // Check changed files
+                          let fileCount = 0;
+                          try {
+                              const { data: files } = await github.rest.pulls.listFiles({
+                                  owner: context.repo.owner,
+                                  repo: context.repo.repo,
+                                  pull_number: number,
+                                  per_page: 100
+                              });
+                              fileCount = files.length;
+                          } catch {
+                              fileCount = item.changed_files || 0;
+                          }
+                          const filesOk = fileCount > 0;
+                          checks.push({
+                              name: 'Changed Files',
+                              ok: filesOk,
+                              detail: filesOk ? `${fileCount} file(s) modified` : 'No file changes detected.'
+                          });
+                          if (!filesOk) failures.push('PR contains no file changes.');
+                      }
+
+                      const passed = failures.length === 0;
+                      const tableRows = checks
+                          .map(c => `| ${c.ok ? 'Pass' : 'Fail'} | ${c.name} | ${c.detail} |`)
+                          .join('\n');
+
+                      if (!passed) {
+                          if (isIssue && !existingLabels.includes(NEEDS_FEEDBACK_LABEL)) {
+                              await github.rest.issues.addLabels({
+                                  owner: context.repo.owner,
+                                  repo: context.repo.repo,
+                                  issue_number: number,
+                                  labels: [NEEDS_FEEDBACK_LABEL]
+                              }).catch(() => {});
+                          }
+
+                          const commentBody = [
+                              '### Prerequisite Audit Failed',
+                              '',
+                              'Please address the items below before this item enters project triage:',
+                              '',
+                              '| Status | Check | Details |',
+                              '| --- | --- | --- |',
+                              tableRows,
+                              '',
+                              'Update the title or description to re-run the audit automatically.'
+                          ].join('\n');
+
+                          await upsertAuditComment(commentBody);
+                          core.setOutput('passed', 'false');
+                          console.log(`Audit failed for ${itemLabel}: ${failures.length} prerequisite(s) missing.`);
+                          return;
+                      }
+
+                      // Audit passed: clear feedback label and update any prior audit comment
+                      if (isIssue && existingLabels.includes(NEEDS_FEEDBACK_LABEL)) {
+                          await github.rest.issues.removeLabel({
+                              owner: context.repo.owner,
+                              repo: context.repo.repo,
+                              issue_number: number,
+                              name: NEEDS_FEEDBACK_LABEL
+                          }).catch(() => {});
+                      }
+
+                      const priorComment = await findExistingAuditComment();
+                      if (priorComment) {
+                          const passBody = [
+                              '### Prerequisite Audit Passed',
+                              '',
+                              '| Status | Check | Details |',
+                              '| --- | --- | --- |',
+                              tableRows
+                          ].join('\n');
+                          await upsertAuditComment(passBody);
+                      }
+
+                      core.setOutput('passed', 'true');
+                      console.log(`Audit passed for ${itemLabel}.`);
+
     auto-project-setup:
         name: Auto Project Setup
+        needs: audit
+        if: always() && (github.event_name == 'workflow_dispatch' || needs.audit.outputs.passed == 'true')
         runs-on: ubuntu-latest
         permissions:
             issues: write
@@ -42,7 +305,7 @@ jobs:
                       const projectNumber = 7;
                       const graphqlWithPat = github.graphql;
 
-                      // 1. Fetch Project #7 and Field Schema
+                      // 1. Fetch Project Schema
                       const projectQuery = `
                           query($owner: String!, $number: Int!) {
                               user(login: $owner) {
@@ -86,13 +349,13 @@ jobs:
                           const projectData = await graphqlWithPat(projectQuery, { owner, number: projectNumber });
                           project = projectData.user ? projectData.user.projectV2 : null;
                           if (!project) {
-                              core.setFailed(`Project #${projectNumber} not found under user '${owner}'. Ensure PROJECTS secret is configured.`);
+                              core.setFailed('Project configuration not found.');
                               return;
                           }
                           projectId = project.id;
                           allFields = project.fields.nodes;
-                      } catch (err) {
-                          core.setFailed(`Project fetch failed: ${err.message}`);
+                      } catch {
+                          core.setFailed('Failed to load project configuration.');
                           return;
                       }
 
@@ -110,12 +373,11 @@ jobs:
                           `;
                           const repoData = await graphqlWithPat(repoQuery, { owner, repo: context.repo.repo });
                           availableIssueTypes = repoData.repository?.issueTypes?.nodes || [];
-                      } catch (err) {
-                          console.warn(`Issue types fetch skipped: ${err.message}`);
+                      } catch {
+                          console.warn('Issue types unavailable; skipping.');
                       }
 
-                      // Helper: Update Native GitHub Issue Type
-                      const updateNativeIssueType = async (issueId, targetTypeName) => {
+                      const updateNativeIssueType = async (issueId, itemLabel, targetTypeName) => {
                           if (!issueId || !targetTypeName || availableIssueTypes.length === 0) return;
                           const matchedType = availableIssueTypes.find(t => t.name.toLowerCase() === targetTypeName.toLowerCase());
                           if (matchedType) {
@@ -128,15 +390,14 @@ jobs:
                                       }
                                   `;
                                   await graphqlWithPat(mutation, { issueId, issueTypeId: matchedType.id });
-                                  console.log(`Updated issue ${issueId} -> native issueType: ${matchedType.name}`);
-                              } catch (err) {
-                                  console.warn(`Native issueType update skipped: ${err.message}`);
+                                  console.log(`Updated ${itemLabel} -> Type: ${matchedType.name}`);
+                              } catch {
+                                  console.warn(`Skipped Type update for ${itemLabel}.`);
                               }
                           }
                       };
 
-                      // Helper: Update Single-Select Field (Status, Priority, Scope, Kind)
-                      const updateSingleSelectField = async (targetItemId, fieldName, targetOptionName) => {
+                      const updateSingleSelectField = async (targetItemId, itemLabel, fieldName, targetOptionName) => {
                           const field = allFields.find(f => f.name && f.name.toLowerCase() === fieldName.toLowerCase());
                           if (field && field.options && targetOptionName) {
                               const matchedOption = field.options.find(opt =>
@@ -163,13 +424,12 @@ jobs:
                                       fieldId: field.id,
                                       optionId: matchedOption.id
                                   });
-                                  console.log(`Updated item ${targetItemId} -> ${fieldName}: ${matchedOption.name}`);
+                                  console.log(`Updated ${itemLabel} -> ${fieldName}: ${matchedOption.name}`);
                               }
                           }
                       };
 
-                      // Helper: Update Number Field (Effort)
-                      const updateNumberField = async (targetItemId, fieldName, numValue) => {
+                      const updateNumberField = async (targetItemId, itemLabel, fieldName, numValue) => {
                           const field = allFields.find(f => f.name && f.name.toLowerCase() === fieldName.toLowerCase());
                           if (field && field.id && numValue !== undefined) {
                               const updateMutation = `
@@ -190,12 +450,11 @@ jobs:
                                   fieldId: field.id,
                                   numValue: parseFloat(numValue)
                               });
-                              console.log(`Updated item ${targetItemId} -> ${fieldName}: ${numValue}`);
+                              console.log(`Updated ${itemLabel} -> ${fieldName}: ${numValue}`);
                           }
                       };
 
-                      // Helper: Update Sprint Iteration
-                      const updateSprintField = async (targetItemId) => {
+                      const updateSprintField = async (targetItemId, itemLabel) => {
                           const iterationField = allFields.find(f => f.configuration && f.configuration.iterations);
                           if (iterationField) {
                               const todayStr = new Date().toISOString().split('T')[0];
@@ -228,14 +487,95 @@ jobs:
                                       fieldId: iterationField.id,
                                       iterationId: activeIteration.id
                                   });
-                                  console.log(`Assigned item ${targetItemId} to Sprint (${activeIteration.id})`);
+                                  console.log(`Assigned ${itemLabel} to current sprint.`);
                               }
                           }
                       };
 
-                      // Helper: Compute metadata based on title, labels and PR diff
-                      const computeMetadata = (rawTitle, isPr, author, additions, deletions, existingLabels = []) => {
+                      const extractCleanBody = (rawBody) => {
+                          if (!rawBody) return '';
+                          return rawBody
+                              .replace(/^#{1,6}\s+.*$/gm, ' ')
+                              .replace(/_No response_/gi, ' ')
+                              .replace(/<!--[\s\S]*?-->/g, ' ')
+                              .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+                              .replace(/https?:\/\/\S+/g, ' ')
+                              .replace(/\s+/g, ' ')
+                              .trim()
+                              .toLowerCase();
+                      };
+
+                      const detectScopeFromFiles = (changedFiles = []) => {
+                          if (!changedFiles || changedFiles.length === 0) return { scopeName: '', scopeLabel: '' };
+                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.App/Overlay/'))) {
+                              return { scopeName: 'Overlay', scopeLabel: 'scope:overlay' };
+                          }
+                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.Core/Hardware/'))) {
+                              return { scopeName: 'Monitor', scopeLabel: 'scope:monitor' };
+                          }
+                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.Core/Config/'))) {
+                              return { scopeName: 'Config', scopeLabel: 'scope:config' };
+                          }
+                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.Core/'))) {
+                              return { scopeName: 'Core', scopeLabel: 'scope:core' };
+                          }
+                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.App/') || f.startsWith('src/LocalTelemetry.Notifier/'))) {
+                              return { scopeName: 'App', scopeLabel: 'scope:app' };
+                          }
+                          if (changedFiles.some(f => f.startsWith('.github/') || f === 'global.json')) {
+                              return { scopeName: 'CI', scopeLabel: 'scope:ci' };
+                          }
+                          return { scopeName: '', scopeLabel: '' };
+                      };
+
+                      const detectScope = (text, checkLabels, hasLabel) => {
+                          if (!text && !checkLabels) return { scopeName: '', scopeLabel: '' };
+
+                          if (text.includes('(overlay)') || (checkLabels && hasLabel('scope:overlay'))) {
+                              return { scopeName: 'Overlay', scopeLabel: 'scope:overlay' };
+                          }
+                          if (text.includes('(monitor)') || (checkLabels && hasLabel('scope:monitor'))) {
+                              return { scopeName: 'Monitor', scopeLabel: 'scope:monitor' };
+                          }
+                          if (text.includes('(core)') || text.includes('(tests)') || text.includes('(test)') || (checkLabels && hasLabel('scope:core'))) {
+                              return { scopeName: 'Core', scopeLabel: 'scope:core' };
+                          }
+                          if (text.includes('(config)') || (checkLabels && hasLabel('scope:config'))) {
+                              return { scopeName: 'Config', scopeLabel: 'scope:config' };
+                          }
+                          if (text.includes('(app)') || text.includes('(notifier)') || (checkLabels && hasLabel('scope:app'))) {
+                              return { scopeName: 'App', scopeLabel: 'scope:app' };
+                          }
+                          if (text.includes('(ci)') || text.includes('(actions)') || (checkLabels && hasLabel('scope:ci'))) {
+                              return { scopeName: 'CI', scopeLabel: 'scope:ci' };
+                          }
+
+                          if (/\b(overlay|taskbar|display|screen|dpi|downsize|position|clock|tray|column|columns|multi-monitor|explorerpatcher|startallback|retrobar|windhawk|weather|overlap|overlapping|autohide|auto-hide)\b/.test(text)) {
+                              return { scopeName: 'Overlay', scopeLabel: 'scope:overlay' };
+                          }
+                          if (/\b(monitor|monitoring|telemetry|frequency|temperature|temp|temps|thermal|load|metric|metrics|usage|utilization|sensor|sensors|ssd|nvme|hdd|disk|drive|storage|smart|fan|rpm|watt|wattage|power|voltage|cpu|gpu|ram|vram|memory|network|bandwidth|fps)\b/.test(text)) {
+                              return { scopeName: 'Monitor', scopeLabel: 'scope:monitor' };
+                          }
+                          if (/\b(core|hardware|nvml|adl|igcl|wddm|pawnio|msr|driver|drivers|backend|service|ipc|pipe|notifier|toast|toastform|xunit)\b/.test(text)) {
+                              return { scopeName: 'Core', scopeLabel: 'scope:core' };
+                          }
+                          if (/\b(config|configuration|settings\.json|appsettings|preset|presets|profile|profiles|persistence)\b/.test(text)) {
+                              return { scopeName: 'Config', scopeLabel: 'scope:config' };
+                          }
+                          if (/\b(app|application|window|shell|settings|ui|svelte|wpf|frontend|startup|installer|updater)\b/.test(text)) {
+                              return { scopeName: 'App', scopeLabel: 'scope:app' };
+                          }
+                          if (/\b(ci|pipeline|workflow|workflow_dispatch|actions|github action|release|dependabot)\b/.test(text)) {
+                              return { scopeName: 'CI', scopeLabel: 'scope:ci' };
+                          }
+
+                          return { scopeName: '', scopeLabel: '' };
+                      };
+
+                      const computeMetadata = (rawTitle, rawBody, isPr, author, existingLabels = [], changedFiles = []) => {
                           const title = (rawTitle || '').toLowerCase();
+                          const body = extractCleanBody(rawBody);
+                          const combinedText = `${title} ${body}`.trim();
                           const labelsLower = existingLabels.map(l => (typeof l === 'string' ? l : l.name || '').toLowerCase());
                           let labelsToAdd = new Set();
                           let kindName = "";
@@ -255,8 +595,8 @@ jobs:
                               priorityName = "🔵 Low";
                               effortValue = 1;
                           } else {
-                              // 2. Kind Detection (Prefix, Natural Language Keywords, or Existing Labels)
-                              if (title.startsWith('breaking') || title.includes('breaking change') || title.startsWith('feat!') || title.startsWith('fix!') || hasLabel('breaking')) {
+                              // 2. Kind Detection
+                              if (title.startsWith('breaking') || title.includes('breaking change') || title.startsWith('feat!') || title.startsWith('fix!') || hasLabel('breaking') || hasLabel('breaking-change')) {
                                   labelsToAdd.add('enhancement');
                                   kindName = "💥 Breaking";
                                   priorityName = "🔴 Urgent";
@@ -269,9 +609,9 @@ jobs:
                               } else if (title.startsWith('fix') || /\b(fix|bug|defect|crash|error|fail|leak|broken|exception|wrong|fault)\b/.test(title) || hasLabel('bug')) {
                                   labelsToAdd.add('bug');
                                   kindName = "🐛 Bug";
-                                  priorityName = (title.includes('critical') || title.includes('security') || title.includes('crash') || title.includes('freeze')) ? "🔴 Urgent" : "🟠 High";
+                                  priorityName = (combinedText.includes('critical') || combinedText.includes('security') || combinedText.includes('crash') || combinedText.includes('freeze')) ? "🔴 Urgent" : "🟠 High";
                                   effortValue = (priorityName === "🔴 Urgent") ? 5 : 2;
-                              } else if (title.startsWith('perf') || /\b(perf|performance|speed|slow|lag|optimize|optimise|fps|ram|trim)\b/.test(title) || hasLabel('perf')) {
+                              } else if (title.startsWith('perf') || /\b(perf|performance|speed|slow|lag|optimize|optimise|fps|ram|trim)\b/.test(title) || hasLabel('perf') || hasLabel('performance')) {
                                   labelsToAdd.add('perf');
                                   labelsToAdd.add('enhancement');
                                   kindName = "⚡ Perf";
@@ -321,14 +661,18 @@ jobs:
                                   kindName = "🐛 Bug";
                                   priorityName = "🟠 High";
                                   effortValue = 2;
+                              } else if (/\b(bug|crash|error|fail|broken|not displayed|doesn't show|does not show|doesn't work|does not work|issue)\b/.test(body)) {
+                                  labelsToAdd.add('bug');
+                                  kindName = "🐛 Bug";
+                                  priorityName = (body.includes('critical') || body.includes('security') || body.includes('crash') || body.includes('freeze')) ? "🔴 Urgent" : "🟠 High";
+                                  effortValue = (priorityName === "🔴 Urgent") ? 5 : 2;
                               } else {
-                                  // Generic fallback for plain titles
                                   kindName = "✨ Feature";
                                   priorityName = "🟡 Medium";
                                   effortValue = 2;
                               }
 
-                              // 3. Effort Story Points Calculation (Standardized Complexity Model)
+                              // 3. Effort Story Points Calculation
                               if (kindName === "💥 Breaking" || priorityName === "🔴 Urgent") {
                                   effortValue = 5;
                               } else if (kindName === "✨ Feature" || kindName === "⚡ Perf") {
@@ -339,42 +683,33 @@ jobs:
                                   effortValue = 1;
                               }
 
-                              // 4. Scope Detection (Tags, Natural Language Keywords, or Existing Labels)
-                              if (title.includes('(overlay)') || /\b(overlay|taskbar|display|monitor|screen|dpi|downsize|position|clock|tray|column|columns|explorerpatcher|weather|overlap|overlapping)\b/.test(title) || hasLabel('scope:overlay')) {
-                                  labelsToAdd.add('scope:overlay');
-                                  scopeName = "Overlay";
-                              } else if (title.includes('(core)') || title.includes('(tests)') || title.includes('(test)') || /\b(core|hardware|nvml|adl|igcl|wddm|pawnio|msr|driver|sensor|gpu|cpu|xunit)\b/.test(title) || hasLabel('scope:core')) {
-                                  labelsToAdd.add('scope:core');
-                                  scopeName = "Core";
-                              } else if (title.includes('(notifier)') || /\b(notifier|toast|toastform|pipe)\b/.test(title) || hasLabel('scope:notifier')) {
-                                  labelsToAdd.add('scope:notifier');
-                                  scopeName = "Notifier";
-                              } else if (title.includes('(monitor)') || /\b(telemetry|frequency|temperature|temp|load|metric|usage)\b/.test(title) || hasLabel('scope:monitor')) {
-                                  labelsToAdd.add('scope:monitor');
-                                  scopeName = "Monitor";
-                              } else if (title.includes('(config)') || /\b(config|settings\.json|appsettings|configuration)\b/.test(title) || hasLabel('scope:config')) {
-                                  labelsToAdd.add('scope:config');
-                                  scopeName = "Config";
-                              } else if (title.includes('(app)') || /\b(app|window|shell|settings|ui|svelte|wpf|frontend)\b/.test(title) || hasLabel('scope:app')) {
-                                  labelsToAdd.add('scope:app');
-                                  scopeName = "App";
-                              } else if (title.includes('(docs)') || /\b(docs|vitepress|markdown)\b/.test(title) || hasLabel('documentation')) {
-                                  scopeName = "Docs";
-                              } else if (title.includes('(ci)') || title.includes('(actions)') || /\b(ci|pipeline|workflow|workflow_dispatch)\b/.test(title) || hasLabel('scope:ci')) {
-                                  labelsToAdd.add('scope:ci');
-                                  scopeName = "CI";
+                              // 4. Scope Detection (Title & Labels -> Changed Files -> Body)
+                              if (!scopeName) {
+                                  let detected = detectScope(title, true, hasLabel);
+                                  if (!detected.scopeName && isPr && changedFiles.length > 0) {
+                                      detected = detectScopeFromFiles(changedFiles);
+                                  }
+                                  if (!detected.scopeName && body) {
+                                      detected = detectScope(body, false, hasLabel);
+                                  }
+                                  if (detected.scopeName) {
+                                      scopeName = detected.scopeName;
+                                      if (detected.scopeLabel) {
+                                          labelsToAdd.add(detected.scopeLabel);
+                                      }
+                                  }
                               }
 
                               // Tech Stack Labels
-                              if (['Core', 'Config', 'Monitor'].includes(scopeName) || title.includes('c#') || title.includes('.net') || hasLabel('csharp')) {
+                              if (['Core', 'Config', 'Monitor'].includes(scopeName) || combinedText.includes('c#') || combinedText.includes('.net') || hasLabel('csharp')) {
                                   labelsToAdd.add('csharp');
                               }
-                              if (['App', 'Overlay'].includes(scopeName) || title.includes('svelte') || title.includes('css') || title.includes('frontend') || hasLabel('frontend')) {
+                              if (['App', 'Overlay'].includes(scopeName) || combinedText.includes('svelte') || combinedText.includes('css') || combinedText.includes('frontend') || hasLabel('frontend')) {
                                   labelsToAdd.add('frontend');
                               }
                           }
 
-                          // 5. Determine Native GitHub Issue Type (Bug, Feature, Task)
+                          // 5. Native GitHub Issue Type
                           let nativeIssueTypeName = "Task";
                           if (kindName.includes("Bug")) {
                               nativeIssueTypeName = "Bug";
@@ -387,7 +722,7 @@ jobs:
 
                       // --- WORKFLOW_DISPATCH AUDIT & RECONCILIATION ---
                       if (!item) {
-                          console.log("Triggered via workflow_dispatch: Auditing and reconciling Project #7 items...");
+                          console.log("Starting project reconciliation...");
                           const itemsQuery = `
                               query($projectId: ID!) {
                                   node(id: $projectId) {
@@ -401,6 +736,7 @@ jobs:
                                                           id
                                                           number
                                                           title
+                                                          body
                                                           state
                                                           stateReason
                                                           author { login }
@@ -411,12 +747,11 @@ jobs:
                                                       ... on PullRequest {
                                                           number
                                                           title
+                                                          body
                                                           state
                                                           merged
                                                           isDraft
                                                           author { login }
-                                                          additions
-                                                          deletions
                                                           labels(first: 10) { nodes { name } }
                                                       }
                                                   }
@@ -440,11 +775,12 @@ jobs:
                           `;
                           const itemsData = await graphqlWithPat(itemsQuery, { projectId });
                           const projectItems = itemsData.node ? itemsData.node.items.nodes : [];
-                          console.log(`Found ${projectItems.length} items in Project #7.`);
+                          console.log(`Reconciling ${projectItems.length} project items.`);
 
                           for (const pItem of projectItems) {
                               if (!pItem.content) continue;
                               const content = pItem.content;
+                              const itemLabel = `#${content.number}`;
                               const isPr = content.__typename === 'PullRequest';
                               const currentStatus = pItem.fieldValues.nodes.find(v => v.field && v.field.name === 'Status')?.name;
                               const currentEffort = pItem.fieldValues.nodes.find(v => v.field && v.field.name === 'Effort')?.number;
@@ -474,44 +810,58 @@ jobs:
                               }
 
                               if (expectedStatus && currentStatus !== expectedStatus) {
-                                  console.log(`Reconciling #${content.number} (${content.__typename}): Status '${currentStatus}' -> '${expectedStatus}'`);
-                                  await updateSingleSelectField(pItem.id, 'Status', expectedStatus);
+                                  await updateSingleSelectField(pItem.id, itemLabel, 'Status', expectedStatus);
                               }
 
-                              // Populate missing metadata
                               const authorLogin = content.author ? content.author.login : '';
                               const contentLabels = (content.labels && content.labels.nodes) ? content.labels.nodes.map(l => l.name) : [];
-                              const meta = computeMetadata(content.title, isPr, authorLogin, content.additions, content.deletions, contentLabels);
+                              const meta = computeMetadata(content.title, content.body, isPr, authorLogin, contentLabels);
 
-                              // Ensure native GitHub Issue Type is assigned
                               if (content.__typename === 'Issue' && !content.issueType && meta.nativeIssueTypeName) {
-                                  await updateNativeIssueType(content.id, meta.nativeIssueTypeName);
+                                  await updateNativeIssueType(content.id, itemLabel, meta.nativeIssueTypeName);
                               }
 
                               if (!currentEffort && meta.effortValue !== undefined) {
-                                  await updateNumberField(pItem.id, 'Effort', meta.effortValue);
+                                  await updateNumberField(pItem.id, itemLabel, 'Effort', meta.effortValue);
                               }
                               if (!currentKind && meta.kindName) {
-                                  await updateSingleSelectField(pItem.id, 'Kind', meta.kindName);
+                                  await updateSingleSelectField(pItem.id, itemLabel, 'Kind', meta.kindName);
                               }
                               if (!currentScope && meta.scopeName) {
-                                  await updateSingleSelectField(pItem.id, 'Scope', meta.scopeName);
+                                  await updateSingleSelectField(pItem.id, itemLabel, 'Scope', meta.scopeName);
                               }
                               if (!currentPriority && meta.priorityName) {
-                                  await updateSingleSelectField(pItem.id, 'Priority', meta.priorityName);
+                                  await updateSingleSelectField(pItem.id, itemLabel, 'Priority', meta.priorityName);
                               }
                           }
-                          console.log("Project #7 audit and reconciliation completed.");
+                          console.log("Reconciliation completed.");
                           return;
                       }
 
                       // --- EVENT-DRIVEN AUTOMATION (Issues & Pull Requests) ---
                       const title = item.title || '';
+                      const body = item.body || '';
                       const author = item.user ? item.user.login : '';
                       const number = item.number;
+                      const itemLabel = `#${number}`;
                       const contentId = item.node_id;
 
-                      // 2. Add Item to Project #7 if not present (idempotent)
+                      let changedFiles = [];
+                      if (!isIssue && action !== 'closed') {
+                          try {
+                              const { data: files } = await github.rest.pulls.listFiles({
+                                  owner: context.repo.owner,
+                                  repo: context.repo.repo,
+                                  pull_number: number,
+                                  per_page: 100
+                              });
+                              changedFiles = files.map(f => f.filename);
+                          } catch {
+                              changedFiles = [];
+                          }
+                      }
+
+                      // Add Item to Project (idempotent)
                       let itemId;
                       try {
                           const addItemMutation = `
@@ -523,13 +873,12 @@ jobs:
                           `;
                           const addItemRes = await graphqlWithPat(addItemMutation, { projectId, contentId });
                           itemId = addItemRes.addProjectV2ItemById.item.id;
-                      } catch (err) {
-                          core.setFailed(`Project item addition failed: ${err.message}`);
+                      } catch {
+                          core.setFailed(`Failed to add ${itemLabel} to project.`);
                           return;
                       }
 
-                      // 3. Determine Lifecycle Stage (Status lane)
-                      // Note: Initial 'Todo' on open, and 'Done' on PR merge are automatically handled by Project #7 built-in workflows.
+                      // Determine Lifecycle Stage (Status lane)
                       let targetStatus = '';
                       if (action === 'closed') {
                           if (isIssue && item.state_reason === 'not_planned') {
@@ -542,34 +891,30 @@ jobs:
                               targetStatus = (item.assignees && item.assignees.length > 0) ? 'In Progress' : 'Todo';
                           }
                       } else {
-                          // Pull Request Lifecycle Stages
                           if (action === 'converted_to_draft') {
                               targetStatus = 'In Progress';
                           } else if (action === 'ready_for_review' || action === 'review_requested') {
                               targetStatus = 'In Review';
-                          } else if (action === 'opened' || action === 'synchronize') {
+                          } else if (action === 'opened' || action === 'edited' || action === 'synchronize') {
                               targetStatus = item.draft ? 'In Progress' : 'In Review';
                           }
                       }
 
                       if (targetStatus) {
-                          await updateSingleSelectField(itemId, 'Status', targetStatus);
-                          console.log(`Assigned #${number} to Status lane: ${targetStatus}`);
+                          await updateSingleSelectField(itemId, itemLabel, 'Status', targetStatus);
                       }
 
-                      // 4. Compute and Assign Item Metadata
+                      // Compute and Assign Item Metadata
                       const existingLabels = (item.labels || []).map(l => (typeof l === 'string' ? l : l.name || ''));
-                      const meta = computeMetadata(title, !isIssue, author, item.additions, item.deletions, existingLabels);
+                      const meta = computeMetadata(title, body, !isIssue, author, existingLabels, changedFiles);
 
-                      // Set Native GitHub Issue Type if missing
                       if (isIssue && meta.nativeIssueTypeName) {
                           const currentNativeType = item.issue_type || item.issueType;
                           if (!currentNativeType) {
-                              await updateNativeIssueType(contentId, meta.nativeIssueTypeName);
+                              await updateNativeIssueType(contentId, itemLabel, meta.nativeIssueTypeName);
                           }
                       }
 
-                      // Apply Labels (filter out already existing labels)
                       const finalLabels = Array.from(meta.labelsToAdd).filter(l => !existingLabels.map(el => el.toLowerCase()).includes(l.toLowerCase()));
                       if (finalLabels.length > 0) {
                           try {
@@ -579,26 +924,25 @@ jobs:
                                   issue_number: number,
                                   labels: finalLabels
                               });
-                              console.log(`Labeled #${number} as github-actions[bot] with: ${finalLabels.join(', ')}`);
-                          } catch (err) {
-                              console.warn(`Label addition skipped: ${err.message}`);
+                              console.log(`Updated ${itemLabel} -> Labels: ${finalLabels.join(', ')}`);
+                          } catch {
+                              console.warn(`Skipped label update for ${itemLabel}.`);
                           }
                       }
 
-                      // Apply Sprint, Kind, Scope, Priority, Effort (on non-closed events)
                       if (action !== 'closed') {
-                          await updateSprintField(itemId);
+                          await updateSprintField(itemId, itemLabel);
 
                           if (meta.kindName) {
-                              await updateSingleSelectField(itemId, 'Kind', meta.kindName);
+                              await updateSingleSelectField(itemId, itemLabel, 'Kind', meta.kindName);
                           }
                           if (meta.scopeName) {
-                              await updateSingleSelectField(itemId, 'Scope', meta.scopeName);
+                              await updateSingleSelectField(itemId, itemLabel, 'Scope', meta.scopeName);
                           }
                           if (meta.priorityName) {
-                              await updateSingleSelectField(itemId, 'Priority', meta.priorityName);
+                              await updateSingleSelectField(itemId, itemLabel, 'Priority', meta.priorityName);
                           }
                           if (meta.effortValue !== undefined) {
-                              await updateNumberField(itemId, 'Effort', meta.effortValue);
+                              await updateNumberField(itemId, itemLabel, 'Effort', meta.effortValue);
                           }
                       }

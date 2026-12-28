@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.App.Win32;
 using Xunit;
 
@@ -10,6 +10,6 @@ public class NativeMethodsTests
     public void NativeMethods_GetDoubleClickTime_ExecutesSafely()
     {
         uint time = NativeMethods.GetDoubleClickTime();
-        time.Should().BeGreaterThan(0);
+        _ = time.Should().BeGreaterThan(0);
     }
 }

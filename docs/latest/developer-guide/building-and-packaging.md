@@ -15,9 +15,19 @@ bun run build
 cd ../../../..
 ```
 
-### 2. Compile Application Binaries
+### 2. Build Native Gaming OSD Hook (Optional)
 
-`LocalTelemetry.App.csproj` automatically copies `LocalTelemetry.Notifier.exe`, embedded frontend assets from `wwwroot/dist`, `PawnIO_setup.exe`, and `Uninstall.bat`:
+Compile `LocalTelemetry.OsdHook.dll` with CMake for x64 Release:
+
+```powershell
+cmake -S src/LocalTelemetry.OsdHook -B src/LocalTelemetry.OsdHook/build -A x64
+cmake --build src/LocalTelemetry.OsdHook/build --config Release
+```
+
+### 3. Compile Application & NuGet Binaries
+
+`LocalTelemetry.App.csproj` automatically copies `LocalTelemetry.Notifier.exe`, embedded frontend assets from `wwwroot/dist`, `PawnIO_setup.exe`, and `Uninstall.bat`.
+`.github/release/build.ps1` orchestrates the full release build, including `LocalTelemetry.Core` NuGet packaging (`dotnet pack`).
 
 ```powershell
 # Framework-dependent build (requires .NET 11 Desktop Runtime, used in release pipeline)
@@ -31,13 +41,14 @@ This command outputs the deployment files to `./publish/`:
 
 - `LocalTelemetry.exe`: Main host application.
 - `LocalTelemetry.Notifier.exe`: Standalone toast notification helper.
+- `LocalTelemetry.OsdHook.dll` & `LocalTelemetry_VulkanLayer.json`: Native Gaming OSD hook and Vulkan layer manifest (when built).
 - `wwwroot/`: Embedded Svelte 5 frontend assets.
 - `PawnIO_setup.exe`: Sensor driver installation package.
 - `Uninstall.bat`: Driver and service cleanup script for portable installations.
 
 ---
 
-## :shield: Compiling the Inno Setup 7 Installer
+## :hard-drive-download: Compiling the Inno Setup 7 Installer
 
 LocalTelemetry uses **Inno Setup 7** to compile `LocalTelemetrySetup.exe` using [`setup.iss`](https://github.com/Nicconike/LocalTelemetry/blob/master/setup.iss):
 
@@ -61,7 +72,7 @@ This compiles `LocalTelemetrySetup.exe` into the repository root.
 
 ---
 
-## :trash: Portable Mode Cleanup (`Uninstall.bat`)
+## :trash-leaf: Portable Mode Cleanup (`Uninstall.bat`)
 
 For portable installations, `Uninstall.bat` provides complete system cleanup:
 
@@ -73,7 +84,7 @@ For portable installations, `Uninstall.bat` provides complete system cleanup:
 
 ---
 
-## :inbox: Package Manager Manifests (Scoop & WinGet)
+## :package-2: Package Manager Manifests (Scoop & WinGet)
 
 ### Scoop Manifest (`bucket/localtelemetry.json`)
 
@@ -85,7 +96,7 @@ The repository includes a Scoop manifest at `bucket/localtelemetry.json`:
 
 ### WinGet Manifests (`packaging/winget/`)
 
-Multi-file Windows Package Manager (WinGet v1.12.0) manifests are maintained under `packaging/winget/`:
+Multi-file Windows Package Manager (WinGet v1.28.0) manifests are maintained under `packaging/winget/`:
 
 - `Nicconike.LocalTelemetry.yaml`: Package root metadata and schema version.
 - `Nicconike.LocalTelemetry.installer.yaml`: Direct installer URL (`LocalTelemetrySetup.exe`), architecture, and SHA-256 installer hash.

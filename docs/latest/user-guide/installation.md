@@ -51,10 +51,12 @@ scoop update localtelemetry
 
 ### :folder-archive: Method 3: Portable ZIP
 
-1. **Install Prerequisites**: Ensure you have installed the [.NET 11 Desktop Runtime (x64)](https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe). On Windows 10, also install the [Microsoft Edge WebView2 Runtime](https://go.microsoft.com/fwlink/p/?LinkId=2124703) if missing (Windows 11 includes WebView2 by default).
+The Portable ZIP already bundles the `PawnIO` sensor driver (`PawnIO_setup.exe`). Windows 11 also includes the WebView2 Runtime by default. You only need to install the .NET runtime if it is not already on your PC:
+
+1. **Verify Runtime**: Ensure the [.NET 11 Desktop Runtime (x64)](https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe) is installed. On Windows 10, also install the [Microsoft Edge WebView2 Runtime](https://go.microsoft.com/fwlink/p/?LinkId=2124703) if missing.
 2. **Download Archive**: Download `LocalTelemetry-win-x64.zip` from [GitHub Releases](https://github.com/Nicconike/LocalTelemetry/releases).
 3. **Extract to Writable Folder**: Extract the ZIP into a user-writable folder (such as `D:\Software\LocalTelemetry`). Avoid protected folders like `C:\Program Files` because portable mode stores settings, logs, and cache directly inside the application folder.
-4. **Launch Application**: Double-click `LocalTelemetry.exe` and accept the standard Windows UAC prompt. The application manifest requests elevation automatically to initialize the bundled `PawnIO` sensor driver (`PawnIO_setup.exe`).
+4. **Launch Application**: Double-click `LocalTelemetry.exe` and accept the standard Windows UAC prompt. The application requests elevation automatically to initialize the bundled `PawnIO` sensor driver.
 
 In portable mode, all configuration (`settings.json`), traffic history (`internet_usage.jsonl`), diagnostic logs (`logs/`), and WebView2 data remain inside the application folder. To completely remove the application and its driver later, run `Uninstall.bat` as administrator before deleting the folder.
 

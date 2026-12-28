@@ -14,6 +14,8 @@ public static class Metrics
     public const string CpuFreq = "cpu_freq";
     /// <summary>CPU package power in watts.</summary>
     public const string CpuPower = "cpu_power";
+    /// <summary>CPU fan speed in RPM.</summary>
+    public const string CpuFan = "cpu_fan";
     /// <summary>RAM usage percentage.</summary>
     public const string RamPct = "ram_pct";
     /// <summary>RAM used in gigabytes.</summary>
@@ -28,6 +30,8 @@ public static class Metrics
     public const string GpuFreq = "gpu_freq";
     /// <summary>GPU power in watts.</summary>
     public const string GpuPower = "gpu_power";
+    /// <summary>GPU fan speed in RPM or percentage.</summary>
+    public const string GpuFan = "gpu_fan";
     /// <summary>Network download speed.</summary>
     public const string NetDown = "net_down";
     /// <summary>Network upload speed.</summary>
@@ -46,6 +50,7 @@ public static class Metrics
         new(CpuTemp,  "CPU",  "CPU Temp",          "°C",   "cpu"),
         new(CpuFreq,  "CPU",  "CPU Frequency",     "GHz",  "cpu"),
         new(CpuPower, "CPU",  "CPU Package Power", "W",    "cpu"),
+        new(CpuFan,   "CPU",  "CPU Fan",           "RPM",  "cpu"),
         new(RamPct,   "RAM",  "RAM Usage",         "%",    "ram"),
         new(RamUsed,  "RAM",  "RAM Used",          "GB",   "ram"),
         new(GpuPct,   "GPU",  "GPU Usage",         "%",    "gpu"),
@@ -53,6 +58,7 @@ public static class Metrics
         new(GpuVram,  "GPU",  "GPU VRAM Usage",     "MB",   "gpu"),
         new(GpuFreq, "GPU",  "GPU Frequency",     "MHz",  "gpu"),
         new(GpuPower, "GPU",  "GPU Power",         "W",    "gpu"),
+        new(GpuFan,   "GPU",  "GPU Fan",           "RPM",  "gpu"),
         new(NetDown,  "DOWN\u2193", "Download",             "",     "net"),
         new(NetUp,    "UP\u2191",   "Upload",               "",     "net"),
         new(NetTotal, "Total",     "Total Transferred",    "",     "net"),
@@ -103,6 +109,17 @@ public static class Metrics
             GpuVram => $"{s.GpuVramUsedMb:F0}MB",
             GpuFreq => s.GpuFreqMHz > 0 ? $"{s.GpuFreqMHz:F0}MHz" : "--",
             GpuPower => s.GpuPowerW > 0 ? $"{s.GpuPowerW:F0}W" : "--",
+            GpuFan => FormatGpuFan(s),
+            _ => "--",
+        };
+    }
+
+    private static string FormatGpuFan(TelemetrySnapshot s)
+    {
+        return (s.GpuFanRpm > 0, s.GpuFanPct > 0) switch
+        {
+            (true, _) => $"{s.GpuFanRpm}RPM",
+            (false, true) => $"{s.GpuFanPct}%",
             _ => "--",
         };
     }
@@ -122,9 +139,10 @@ public static class Metrics
             CpuTemp => Temp(s.CpuTempPackageC, useFahrenheit),
             CpuFreq => s.CpuFreqGhz > 0 ? $"{s.CpuFreqGhz:F2}GHz" : "--",
             CpuPower => s.CpuPackagePowerW > 0 ? $"{s.CpuPackagePowerW:F0}W" : "--",
+            CpuFan => s.CpuFanRpm > 0 ? $"{s.CpuFanRpm}RPM" : "--",
             RamPct => $"{s.RamUsagePct:F0}%",
             RamUsed => $"{s.RamUsedGb:F1}GB",
-            GpuPct or GpuTemp or GpuVram or GpuFreq or GpuPower => FormatGpu(id, s, useFahrenheit),
+            GpuPct or GpuTemp or GpuVram or GpuFreq or GpuPower or GpuFan => FormatGpu(id, s, useFahrenheit),
             NetDown => string.IsNullOrEmpty(s.NetInterfaceName) && s.NetDownBps == 0 ? "--" : Net(s.NetDownBps, useBits),
             NetUp => string.IsNullOrEmpty(s.NetInterfaceName) && s.NetUpBps == 0 ? "--" : Net(s.NetUpBps, useBits),
             NetTotal => FormatTotalBytes(s.NetTotalBytes),

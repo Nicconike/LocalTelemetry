@@ -35,6 +35,8 @@ public sealed partial class App : WpfApplication, IDisposable
     private NetUsageLogger? _netLogger;
     private TaskbarOverlay? _overlay;
     private TaskbarOverlayManager? _overlayManager;
+    private GamingOsdManager? _gamingOsdManager;
+    private GlobalHotkeyManager? _hotkeyManager;
     private TrayIconManager? _tray;
     private AlertService? _alerts;
     private SettingsShell? _settingsShell;
@@ -48,6 +50,9 @@ public sealed partial class App : WpfApplication, IDisposable
     private RegisteredWaitHandle? _singleInstanceWaitHandle;
     private bool _isAppSessionLocked;
     private bool _isAppPowerSuspended;
+    internal static bool IsDemoMode { get; private set; }
+    private System.Threading.Timer? _demoTimer;
+    private int _demoTick;
     internal static string SingleInstanceMutexName { get; set; } = @"Local\LocalTelemetry_App_SingleInstance";
     internal static string SingleInstanceEventName { get; set; } = @"Local\LocalTelemetry_App_ShowSettingsEvent";
     internal const string ShowSettingsMessageName = "LocalTelemetry_ShowSettingsWindow_Message";
@@ -64,6 +69,8 @@ public sealed partial class App : WpfApplication, IDisposable
     private RegisteredWaitHandle? _settingsReloadWaitHandle;
     private EventWaitHandle? _settingsTrafficUpdatedEvent;
     private RegisteredWaitHandle? _settingsTrafficUpdatedWaitHandle;
+    private EventWaitHandle? _daemonTrafficUpdatedEvent;
+    private RegisteredWaitHandle? _daemonTrafficUpdatedWaitHandle;
     private Process? _settingsProcess;
 
     internal static string SettingsMutexName { get; set; } = @"Local\LocalTelemetry_Settings_SingleInstance";
@@ -71,6 +78,7 @@ public sealed partial class App : WpfApplication, IDisposable
     internal static string SettingsReloadEventName { get; set; } = @"Local\LocalTelemetry_Settings_ReloadEvent";
     internal static string SettingsCloseEventName { get; set; } = @"Local\LocalTelemetry_Settings_CloseEvent";
     internal static string SettingsTrafficUpdatedEventName { get; set; } = @"Local\LocalTelemetry_Settings_TrafficUpdatedEvent";
+    internal static string DaemonTrafficUpdatedEventName { get; set; } = @"Local\LocalTelemetry_Daemon_TrafficUpdatedEvent";
     internal static bool LaunchSettingsOutOfProcess { get; set; } = true;
     internal static Action<ProcessStartInfo>? SettingsProcessLauncher { get; set; }
 
@@ -280,6 +288,14 @@ public sealed partial class App : WpfApplication, IDisposable
     {
         base.OnStartup(e);
 
+        IsDemoMode = Array.Exists(e.Args, a => string.Equals(a, "--demo", StringComparison.OrdinalIgnoreCase));
+        if (IsDemoMode)
+        {
+            HardwareMonitor.ConfigureDemoMode(
+                DemoTelemetryProvider.CreateSampleProbeSnapshot(),
+                DemoTelemetryProvider.CreateSampleSnapshot(0));
+        }
+
         bool isSettingsMode = Array.Exists(e.Args, a => string.Equals(a, "--settings", StringComparison.OrdinalIgnoreCase));
         if (isSettingsMode)
         {
@@ -287,7 +303,7 @@ public sealed partial class App : WpfApplication, IDisposable
             return;
         }
 
-        if (!IsAdministrator() && !Array.Exists(e.Args, a => a == "--elevated"))
+        if (!IsDemoMode && !IsAdministrator() && !Array.Exists(e.Args, a => a == "--elevated"))
         {
             ElevateAndExit(e.Args);
             return;
@@ -376,12 +392,15 @@ public sealed partial class App : WpfApplication, IDisposable
         }
         _settingsShell.Show();
         _settingsShell.Activate();
-        _settingsShell.Focus();
-        nint hwnd = new WindowInteropHelper(_settingsShell).Handle;
-        if (hwnd != IntPtr.Zero)
+        if (!SettingsShell.SkipShowForTesting)
         {
-            NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
-            NativeMethods.SetForegroundWindow(hwnd);
+            _settingsShell.Focus();
+            nint hwnd = new WindowInteropHelper(_settingsShell).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
+                NativeMethods.SetForegroundWindow(hwnd);
+            }
         }
     }
 
@@ -487,6 +506,16 @@ public sealed partial class App : WpfApplication, IDisposable
 
         _settingsShell = new SettingsShell(_cfg);
         MainWindow = _settingsShell;
+        _settingsShell.TaskbarSlotStatusProvider = () =>
+        {
+            if (_cfg.Overlay.Visible && LiveTelemetryIpc.TryReadSlotStatus(out bool ipcConstrained, out int ipcWidth) && ipcConstrained)
+            {
+                return (true, ipcWidth);
+            }
+
+            using TaskbarOverlay probeOverlay = new(_cfg, new TaskbarEmbedder(_cfg));
+            return probeOverlay.ProbeSpaceConstraint();
+        };
 
         _settingsShell.SettingsApplied += () =>
         {
@@ -505,6 +534,22 @@ public sealed partial class App : WpfApplication, IDisposable
             {
                 Log.Debug(ex, "Failed to signal settings reload event to daemon");
             }
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(350);
+                    if (LiveTelemetryIpc.TryReadSlotStatus(out bool constrained, out int slotWidth))
+                    {
+                        _ = Dispatcher.BeginInvoke(() => _settingsShell?.NotifyTaskbarSlotChanged(constrained, slotWidth));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Debug(ex, "Failed to read updated taskbar slot status after reload");
+                }
+            });
         };
 
         _settingsShell.Closed += (_, _) =>
@@ -567,6 +612,41 @@ public sealed partial class App : WpfApplication, IDisposable
         {
             Log.Debug(ex, "Failed to register settings reload EventWaitHandle");
         }
+
+        try
+        {
+            _daemonTrafficUpdatedEvent = new EventWaitHandle(false, EventResetMode.AutoReset, DaemonTrafficUpdatedEventName);
+            _daemonTrafficUpdatedWaitHandle = ThreadPool.RegisterWaitForSingleObject(
+                _daemonTrafficUpdatedEvent,
+                (state, timedOut) =>
+                {
+                    if (!timedOut)
+                    {
+                        Dispatcher.InvokeAsync(() =>
+                        {
+                            if (TrafficHistoryStore.HistoryFile.ReloadIfChangedOnDisk())
+                            {
+                                TrafficHistoryStore.NotifyHistoryUpdated();
+                                Log.Info("Reloaded traffic history updated by Settings process");
+                                if (HardwareMonitor.LatestSnapshot is { } latest)
+                                {
+                                    (long td, long tu) = TrafficHistoryStore.GetToday();
+                                    TelemetrySnapshot refreshed = latest with { NetTotalBytes = td + tu };
+                                    _overlayManager?.UpdateSnapshot(refreshed);
+                                    _overlay?.UpdateSnapshot(refreshed);
+                                }
+                            }
+                        });
+                    }
+                },
+                null,
+                -1,
+                false);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to register daemon traffic update EventWaitHandle");
+        }
     }
 
     private void RegisterExceptionHandlers()
@@ -617,10 +697,22 @@ public sealed partial class App : WpfApplication, IDisposable
         _tray = _services.GetRequiredService<TrayIconManager>();
         _tray.SetTrayVisible(_cfg.ShowSystemTrayIcon);
         _tray.SetOverlayVisible(_cfg.Overlay.Visible);
+        _tray.SetGamingOsdVisible(_cfg.GamingOsd.Enabled);
         _alerts = _services.GetRequiredService<AlertService>();
         _monitor = _services.GetRequiredService<HardwareMonitor>();
         _notifClient = _services.GetRequiredService<NotificationClient>();
         Log.Debug("Core services initialized");
+        if (HardwareMonitor.CachedProbeSnapshot is { } probes)
+        {
+            Log.Info($"Telemetry probes: Elevated={probes.IsElevated}, PawnIO={probes.PawnIoConnected} (Installed={probes.PawnIoInstalled}), NVML={probes.NvmlActive}, ADL={probes.AdlActive}, IGCL={probes.IgclActive}, WDDM={probes.WddmActive}, SRUM={probes.SrumAvailable}");
+            LiveTelemetryIpc.Publish(
+                HardwareMonitor.LatestSnapshot ?? TelemetrySnapshot.Empty,
+                probes,
+                HardwareMonitor.CachedTdpWatts,
+                HardwareMonitor.CachedPl2Watts,
+                NvGpuMonitor.LatestData?.TdpW,
+                NvGpuMonitor.LatestData?.MaxTdpW);
+        }
 
         TrafficHistoryFile historyFile = new(AppSettings.NetUsagePath);
         historyFile.Load();
@@ -814,10 +906,24 @@ public sealed partial class App : WpfApplication, IDisposable
                 return;
             }
 
-            bool hasRecords = historyFile.GetAllRecords().Any(r => r.DownBytes > 0 || r.UpBytes > 0);
-            if (hasRecords)
+            DateTime today = DateTime.Now;
+            bool hasHistoricalRecords = historyFile.GetAllRecords().Any(r =>
+                (r.DownBytes > 0 || r.UpBytes > 0) &&
+                (r.Year != today.Year || r.Month != today.Month || r.Day != today.Day ||
+                 string.Equals(r.Source, "WindowsImport", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(r.Source, "Windows", StringComparison.OrdinalIgnoreCase)));
+            if (hasHistoricalRecords)
             {
-                Log.Debug("Historical traffic records already present; skipping initial SRUM import");
+                Log.Debug("Historical traffic records already present; refreshing today's Windows baseline");
+                Task todayTask = Task.Factory.StartNew(
+                    () => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240)
+                        ? WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile)
+                        : Task.CompletedTask,
+                    CancellationToken.None,
+                    TaskCreationOptions.None,
+                    TaskScheduler.Default).Unwrap();
+                todayTask.GetAwaiter().GetResult();
+                SignalTrafficUpdated();
                 return;
             }
 
@@ -878,7 +984,14 @@ public sealed partial class App : WpfApplication, IDisposable
         });
         sc.AddSingleton(_cfg);
         sc.AddSingleton<HardwareMonitor>();
-        sc.AddSingleton<ISystemInfo, SystemInfoWrapper>();
+        if (IsDemoMode)
+        {
+            sc.AddSingleton(DemoTelemetryProvider.SystemInfo);
+        }
+        else
+        {
+            sc.AddSingleton<ISystemInfo, SystemInfoWrapper>();
+        }
         if (PawnIoManagerOverride is not null)
         {
             sc.AddSingleton(PawnIoManagerOverride);
@@ -890,6 +1003,12 @@ public sealed partial class App : WpfApplication, IDisposable
 
         sc.AddSingleton<TaskbarOverlayManager>();
         sc.AddSingleton(sp => sp.GetRequiredService<TaskbarOverlayManager>().PrimaryOverlay);
+        sc.AddSingleton<IFpsCaptureProvider, EtwFpsCaptureProvider>();
+        sc.AddSingleton(sp => new GamingOsdManager(
+            sp.GetRequiredService<AppSettings>(),
+            sp.GetRequiredService<IFpsCaptureProvider>(),
+            SynchronizationContext.Current ?? new SynchronizationContext()));
+        sc.AddSingleton<GlobalHotkeyManager>();
         sc.AddSingleton<TrayIconManager>();
         sc.AddSingleton<NotificationClient>();
         sc.AddSingleton<AlertService>();
@@ -918,6 +1037,16 @@ public sealed partial class App : WpfApplication, IDisposable
         }
 
         _monitor.SnapshotReady += HandleSnapshotReady;
+        if (IsDemoMode && !SuppressHardwareMonitorForTesting)
+        {
+            _demoTimer = new System.Threading.Timer(_ =>
+            {
+                TelemetrySnapshot snap = DemoTelemetryProvider.CreateSampleSnapshot(_demoTick++);
+                HardwareMonitor.LatestSnapshot = snap;
+                Dispatcher.InvokeAsync(() => HandleSnapshotReady(snap));
+            }, null, TimeSpan.Zero, TimeSpan.FromSeconds(1));
+        }
+
         WireLifecycleEvents();
     }
 
@@ -1015,8 +1144,23 @@ public sealed partial class App : WpfApplication, IDisposable
             return;
         }
 
-        _tray.OpenSettingsRequested += () => OpenSettings();
-        _tray.QuitRequested += () => QuitApp();
+        _tray.OpenSettingsRequested += OpenSettings;
+        _tray.QuitRequested += QuitApp;
+        _tray.ToggleGamingOsdRequested += ToggleGamingOsd;
+        if (_services is not null)
+        {
+            _gamingOsdManager = _services.GetRequiredService<GamingOsdManager>();
+            _hotkeyManager = _services.GetRequiredService<GlobalHotkeyManager>();
+            _hotkeyManager.HotkeyPressed += HandleOsdHotkey;
+            if (!SuppressOverlayForTesting && _cfg.GamingOsd.Enabled)
+            {
+                _hotkeyManager.UpdateHotkeys(
+                    _cfg.GamingOsd.ToggleHotkey,
+                    _cfg.GamingOsd.CyclePresetHotkey,
+                    _cfg.GamingOsd.ResetStatsHotkey,
+                    _cfg.GamingOsd.ToggleBenchmarkHotkey);
+            }
+        }
         _tray.ToggleOverlayRequested += () =>
         {
             _cfg.Overlay.Visible = !_cfg.Overlay.Visible;
@@ -1024,7 +1168,7 @@ public sealed partial class App : WpfApplication, IDisposable
             _cfg.Save();
             HandleSettingsApplied();
         };
-        _tray.TaskManagerRequested += () => LaunchTaskManager();
+        _tray.TaskManagerRequested += LaunchTaskManager;
         _tray.TaskbarCreated += () =>
         {
             if (!_cfg.Overlay.Visible)
@@ -1072,8 +1216,7 @@ public sealed partial class App : WpfApplication, IDisposable
         _overlayManager.TaskbarSpaceConstraintChanged += HandleTaskbarSpaceConstraintChanged;
     }
 
-    private bool _spaceWarningFired;
-    internal bool SpaceWarningFired => _spaceWarningFired;
+    internal bool SpaceWarningFired { get; private set; }
     private long _lastSpaceWarningTicks;
 
     internal void HandleTaskbarSpaceConstraintChanged(bool constrained, int slotWidth)
@@ -1082,17 +1225,17 @@ public sealed partial class App : WpfApplication, IDisposable
         {
             if (slotWidth > 500)
             {
-                _spaceWarningFired = false;
+                SpaceWarningFired = false;
             }
             return;
         }
 
         long now = Stopwatch.GetTimestamp();
-        if (_spaceWarningFired && (now - _lastSpaceWarningTicks) < (Stopwatch.Frequency * 60))
+        if (SpaceWarningFired && (now - _lastSpaceWarningTicks) < (Stopwatch.Frequency * 60))
         {
             return;
         }
-        _spaceWarningFired = true;
+        SpaceWarningFired = true;
         _lastSpaceWarningTicks = now;
 
         string title = slotWidth <= 0 ? "Taskbar Space Full" : "Taskbar Space Constrained";
@@ -1100,13 +1243,15 @@ public sealed partial class App : WpfApplication, IDisposable
             ? "There is no space on your taskbar for the telemetry overlay. Consider unpinning apps or hiding metrics in Settings."
             : $"Taskbar slot is narrow ({slotWidth}px). LocalTelemetry has auto-scaled down to fit.";
 
-        _tray?.ShowBalloonTip(title, body, ToolTipIcon.Warning);
-
         ForceLaunchNotifier();
         if (_notifierProcess is { HasExited: false } || NotifierLauncherAction is not null)
         {
             _notifClient?.SendToastAsync(title, body, "taskbar_space_warning")
                 .ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+        }
+        else
+        {
+            _tray?.ShowBalloonTip(title, body, ToolTipIcon.Warning);
         }
     }
 
@@ -1153,6 +1298,15 @@ public sealed partial class App : WpfApplication, IDisposable
 
     private void HandleSnapshotReady(TelemetrySnapshot snap)
     {
+        LiveTelemetryIpc.Publish(
+            snap,
+            HardwareMonitor.CachedProbeSnapshot,
+            HardwareMonitor.CachedTdpWatts,
+            HardwareMonitor.CachedPl2Watts,
+            NvGpuMonitor.LatestData?.TdpW,
+            NvGpuMonitor.LatestData?.MaxTdpW,
+            _overlayManager?.IsTaskbarSpaceConstrained ?? _overlay?.IsTaskbarSpaceConstrained ?? false,
+            _overlayManager?.AvailableSlotWidth ?? _overlay?.AvailableSlotWidth ?? 0);
         _netLogger!.Record(snap);
         _alerts!.Evaluate(snap);
 
@@ -1168,6 +1322,51 @@ public sealed partial class App : WpfApplication, IDisposable
         if (_tray is not null)
         {
             Dispatcher.InvokeAsync(() => _tray.Update(snap));
+        }
+
+        _gamingOsdManager?.OnTelemetrySnapshot(snap);
+    }
+
+    private void HandleOsdHotkey(OsdHotkeyAction action)
+    {
+        switch (action)
+        {
+            case OsdHotkeyAction.Toggle:
+                ToggleGamingOsd();
+                break;
+            case OsdHotkeyAction.CyclePreset:
+                if (_gamingOsdManager is not null)
+                {
+                    _gamingOsdManager.CyclePreset();
+                    _cfg.Save();
+                    if (_settingsShell is not null && _settingsShell.IsLoaded)
+                    {
+                        _settingsShell.SendUpdatedSettings();
+                    }
+                }
+                break;
+            case OsdHotkeyAction.ResetStats:
+                _gamingOsdManager?.ResetStats();
+                break;
+            case OsdHotkeyAction.ToggleBenchmark:
+                _gamingOsdManager?.ToggleBenchmarkRecording();
+                break;
+        }
+    }
+
+    private void ToggleGamingOsd()
+    {
+        if (_gamingOsdManager is null)
+        {
+            return;
+        }
+
+        _gamingOsdManager.Toggle();
+        _cfg.Save();
+        _tray?.SetGamingOsdVisible(_cfg.GamingOsd.Enabled);
+        if (_settingsShell is not null && _settingsShell.IsLoaded)
+        {
+            _settingsShell.SendUpdatedSettings();
         }
     }
 
@@ -1253,7 +1452,7 @@ public sealed partial class App : WpfApplication, IDisposable
             ProcessStartInfo psi = new()
             {
                 FileName = exePath,
-                Arguments = "--settings",
+                Arguments = IsDemoMode ? "--settings --demo" : "--settings",
                 UseShellExecute = true,
             };
 
@@ -1290,9 +1489,12 @@ public sealed partial class App : WpfApplication, IDisposable
             }
             _settingsShell.Show();
             _settingsShell.Activate();
-            _settingsShell.Focus();
-            NativeMethods.ShowWindow(handle, NativeMethods.SW_RESTORE);
-            NativeMethods.SetForegroundWindow(handle);
+            if (!SettingsShell.SkipShowForTesting)
+            {
+                _settingsShell.Focus();
+                NativeMethods.ShowWindow(handle, NativeMethods.SW_RESTORE);
+                NativeMethods.SetForegroundWindow(handle);
+            }
             return true;
         }
 
@@ -1352,7 +1554,10 @@ public sealed partial class App : WpfApplication, IDisposable
                 ? SettingsShellFactory(_cfg, _netLogger!)
                 : new SettingsShell(_cfg, _netLogger!);
 
-            _settingsShell.TaskbarSlotStatusProvider = () => (_overlayManager?.IsTaskbarSpaceConstrained ?? _overlay?.IsTaskbarSpaceConstrained ?? false, _overlayManager?.AvailableSlotWidth ?? _overlay?.AvailableSlotWidth ?? 0);
+            _settingsShell.TaskbarSlotStatusProvider = () =>
+                _overlayManager?.ProbeSpaceConstraint()
+                ?? _overlay?.ProbeSpaceConstraint()
+                ?? (false, 0);
             void slotChangedHandler(bool constrained, int width)
             {
                 _settingsShell?.NotifyTaskbarSlotChanged(constrained, width);
@@ -1362,12 +1567,15 @@ public sealed partial class App : WpfApplication, IDisposable
 
             _settingsShell.Show();
             _settingsShell.Activate();
-            _settingsShell.Focus();
-            nint hwnd = new WindowInteropHelper(_settingsShell).Handle;
-            if (hwnd != IntPtr.Zero)
+            if (!SettingsShell.SkipShowForTesting)
             {
-                NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
-                NativeMethods.SetForegroundWindow(hwnd);
+                _settingsShell.Focus();
+                nint hwnd = new WindowInteropHelper(_settingsShell).Handle;
+                if (hwnd != IntPtr.Zero)
+                {
+                    NativeMethods.ShowWindow(hwnd, NativeMethods.SW_RESTORE);
+                    NativeMethods.SetForegroundWindow(hwnd);
+                }
             }
         }
         catch (Exception ex)
@@ -1397,6 +1605,23 @@ public sealed partial class App : WpfApplication, IDisposable
 
         _tray?.SetTrayVisible(_cfg.ShowSystemTrayIcon);
         _tray?.SetOverlayVisible(_cfg.Overlay.Visible);
+        _tray?.SetGamingOsdVisible(_cfg.GamingOsd.Enabled);
+        _gamingOsdManager?.ApplySettings();
+        if (!SuppressOverlayForTesting)
+        {
+            if (_cfg.GamingOsd.Enabled)
+            {
+                _hotkeyManager?.UpdateHotkeys(
+                    _cfg.GamingOsd.ToggleHotkey,
+                    _cfg.GamingOsd.CyclePresetHotkey,
+                    _cfg.GamingOsd.ResetStatsHotkey,
+                    _cfg.GamingOsd.ToggleBenchmarkHotkey);
+            }
+            else
+            {
+                _hotkeyManager?.UnregisterAll();
+            }
+        }
         SyncOverlayVisibility();
 
         if (_settingsShell is not null && _settingsShell.IsLoaded)
@@ -1656,6 +1881,11 @@ public sealed partial class App : WpfApplication, IDisposable
         _settingsTrafficUpdatedEvent?.Dispose();
         _settingsTrafficUpdatedEvent = null;
 
+        _daemonTrafficUpdatedWaitHandle?.Unregister(null);
+        _daemonTrafficUpdatedWaitHandle = null;
+        _daemonTrafficUpdatedEvent?.Dispose();
+        _daemonTrafficUpdatedEvent = null;
+
         if (_settingsMutex is not null)
         {
             try
@@ -1757,6 +1987,11 @@ public sealed partial class App : WpfApplication, IDisposable
         _settingsTrafficUpdatedEvent?.Dispose();
         _settingsTrafficUpdatedEvent = null;
 
+        _daemonTrafficUpdatedWaitHandle?.Unregister(null);
+        _daemonTrafficUpdatedWaitHandle = null;
+        _daemonTrafficUpdatedEvent?.Dispose();
+        _daemonTrafficUpdatedEvent = null;
+
         if (_settingsMutex is not null)
         {
             try
@@ -1803,36 +2038,44 @@ public sealed partial class App : WpfApplication, IDisposable
         // Stop the monitor first so no new snapshots arrive during teardown.
         _monitor?.Stop();
 
-        TimeSpan uptime = _startupUtc != default ? DateTime.UtcNow - _startupUtc : TimeSpan.Zero;
-        Log.SessionEnd("Application Quit", uptime);
-
         // Dispose UI elements immediately so the overlay + tray icon vanish.
+        _hotkeyManager?.Dispose();
+        _gamingOsdManager?.Dispose();
         _overlayManager?.Dispose();
         _overlay?.Dispose();
         _tray?.Dispose();
 
+        _demoTimer?.Dispose();
         _netLogger?.Dispose();
         _monitor?.Dispose();
+        LiveTelemetryIpc.DisposeShared();
 
         SendGracefulShutdownToNotifier();
 
         _services?.Dispose();
         _cfg.Save();
-        Log.Shutdown();
 
         CloseExternalSettingsProcess();
         CleanUpIpcAndInstanceHandles();
+
+        TimeSpan uptime = _startupUtc != default ? DateTime.UtcNow - _startupUtc : TimeSpan.Zero;
+        Log.SessionEnd("Application Quit", uptime);
+        Log.Shutdown();
 
         base.OnExit(e);
     }
 
     public void Dispose()
     {
+        _hotkeyManager?.Dispose();
+        _gamingOsdManager?.Dispose();
         _overlayManager?.Dispose();
         _overlay?.Dispose();
         _tray?.Dispose();
+        _demoTimer?.Dispose();
         _netLogger?.Dispose();
         _monitor?.Dispose();
+        LiveTelemetryIpc.DisposeShared();
         _services?.Dispose();
         _notifierProcess?.Dispose();
         _settingsProcess?.Dispose();

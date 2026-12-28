@@ -15,6 +15,7 @@ public sealed class TaskbarOverlayManager : IDisposable
 {
     private const string PrimaryDisplayId = "primary";
     private readonly AppSettings _cfg;
+    private readonly SynchronizationContext? _uiCtx;
     private readonly Dictionary<string, TaskbarOverlay> _overlays = [with(StringComparer.OrdinalIgnoreCase)];
     private readonly Lock _syncLock = new();
     private bool _disposed;
@@ -56,6 +57,10 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     public int AvailableSlotWidth => PrimaryOverlay?.AvailableSlotWidth ?? 0;
 
+    /// <summary>Probes taskbar space constraint on the primary overlay without requiring it to be shown.</summary>
+    public (bool Constrained, int AvailableWidth) ProbeSpaceConstraint() =>
+        PrimaryOverlay?.ProbeSpaceConstraint() ?? (false, 0);
+
     public event Action<bool, int>? TaskbarSpaceConstraintChanged;
 
     public Action<Point>? ShowContextMenuAction { get; set; }
@@ -71,6 +76,7 @@ public sealed class TaskbarOverlayManager : IDisposable
     public TaskbarOverlayManager(AppSettings cfg)
     {
         _cfg = cfg;
+        _uiCtx = SynchronizationContext.Current;
         if (!SkipDisplaySettingsChangedHookForTesting)
         {
             try
@@ -91,10 +97,38 @@ public sealed class TaskbarOverlayManager : IDisposable
             return;
         }
 
-        Log.Info("Display settings change detected; synchronizing overlay monitors");
+        if (_isVisible && _cfg.Overlay.Visible)
+        {
+            Log.Info("Display settings change detected; synchronizing overlay monitors");
+        }
+        else
+        {
+            Log.Debug("Display settings change detected while overlay is hidden");
+        }
+
+        if (_uiCtx is not null && SynchronizationContext.Current != _uiCtx)
+        {
+            _uiCtx.Post(_ => ApplyDisplaySettingsChanged(), null);
+            return;
+        }
+
+        ApplyDisplaySettingsChanged();
+    }
+
+    private void ApplyDisplaySettingsChanged()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
         try
         {
             SyncOverlays("DisplaySettingsChanged notification");
+            if (_isVisible && _cfg.Overlay.Visible)
+            {
+                RefreshOverlays();
+            }
         }
         catch (Exception ex)
         {
@@ -257,7 +291,7 @@ public sealed class TaskbarOverlayManager : IDisposable
             if (_overlays.Remove(id, out TaskbarOverlay? removedOverlay))
             {
                 string displayLabel = removedOverlay.TargetDisplay?.FriendlyName ?? id;
-                Log.Info($"Removing overlay for display '{id}' ({displayLabel}) - reason: {reason}");
+                Log.Info($"Removed overlay for display '{id}' ({displayLabel}, {reason})");
                 UnwireOverlay(removedOverlay);
                 removedOverlay.Hide();
                 removedOverlay.Dispose();
@@ -286,7 +320,7 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     private void AttachNewOverlay(DisplayInfo display)
     {
-        Log.Info($"Creating overlay for display '{display.Id}' ({display.FriendlyName})");
+        Log.Info($"Attached overlay to display '{display.Id}' ({display.FriendlyName})");
         TaskbarOverlay overlay = OverlayFactory is not null
             ? OverlayFactory(_cfg, display)
             : new TaskbarOverlay(_cfg, display);
@@ -298,11 +332,16 @@ public sealed class TaskbarOverlayManager : IDisposable
 
     private static void UpdateExistingOverlay(TaskbarOverlay overlay, DisplayInfo display)
     {
+        bool hwndChanged = overlay.TargetDisplay is not null && overlay.TargetDisplay.TaskbarHwnd != display.TaskbarHwnd;
         overlay.TargetDisplay?.TaskbarHwnd = display.TaskbarHwnd;
 
         if (!overlay.Visible)
         {
             overlay.Show();
+        }
+        else if (hwndChanged)
+        {
+            overlay.RecoverTaskbar("Display taskbar handle changed");
         }
     }
 
@@ -313,9 +352,21 @@ public sealed class TaskbarOverlayManager : IDisposable
         {
             "all" => new HashSet<string>(displays.Select(d => d.Id), StringComparer.OrdinalIgnoreCase),
             "secondary" => ResolveSecondaryDisplayIds(displays),
-            "custom" => new HashSet<string>(_cfg.Overlay.EnabledDisplays ?? [PrimaryDisplayId], StringComparer.OrdinalIgnoreCase),
+            "custom" => ResolveCustomDisplayIds(displays),
             _ => [with(StringComparer.OrdinalIgnoreCase), PrimaryDisplayId]
         };
+    }
+
+    private HashSet<string> ResolveCustomDisplayIds(List<DisplayInfo> displays)
+    {
+        HashSet<string> selected = new(_cfg.Overlay.EnabledDisplays ?? [PrimaryDisplayId], StringComparer.OrdinalIgnoreCase);
+        if (displays.Any(d => selected.Contains(d.Id)))
+        {
+            return selected;
+        }
+
+        Log.Info("Selected custom display(s) not detected; falling back to primary display overlay");
+        return [with(StringComparer.OrdinalIgnoreCase), PrimaryDisplayId];
     }
 
     private static HashSet<string> ResolveSecondaryDisplayIds(List<DisplayInfo> displays)

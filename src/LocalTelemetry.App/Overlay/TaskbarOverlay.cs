@@ -64,6 +64,20 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     /// <summary>Gets the measured width in pixels of the taskbar slot available for the overlay.</summary>
     public int AvailableSlotWidth => _embedder.AvailableSlotWidth;
 
+    /// <summary>Probes taskbar space constraint for the current overlay layout without requiring it to be shown.</summary>
+    public (bool Constrained, int AvailableWidth) ProbeSpaceConstraint()
+    {
+        if (_embedder.IsEmbedded)
+        {
+            return (_embedder.IsTaskbarSpaceConstrained, _embedder.AvailableSlotWidth);
+        }
+
+        _autoScaleFactor = 1.0f;
+        _spacingScaleFactor = 1.0f;
+        Size natural = MeasureSizeInternal();
+        return _embedder.ProbeSpaceConstraint(natural);
+    }
+
     /// <summary>Gets whether the low-level mouse hook is currently active.</summary>
     public bool IsMouseHookActive => _mouseHookDelegate is not null && _mouseHook != IntPtr.Zero;
 
@@ -1038,9 +1052,9 @@ public sealed class TaskbarOverlay : NativeWindow, IDisposable
     {
         return id switch
         {
-            Metrics.CpuPct or Metrics.CpuFreq or Metrics.CpuPower or Metrics.CpuTemp => mc.EnableCpu,
+            Metrics.CpuPct or Metrics.CpuFreq or Metrics.CpuPower or Metrics.CpuTemp or Metrics.CpuFan => mc.EnableCpu,
             Metrics.RamPct or Metrics.RamUsed => mc.EnableRam,
-            Metrics.GpuPct or Metrics.GpuTemp or Metrics.GpuVram or Metrics.GpuFreq or Metrics.GpuPower => mc.EnableGpu,
+            Metrics.GpuPct or Metrics.GpuTemp or Metrics.GpuVram or Metrics.GpuFreq or Metrics.GpuPower or Metrics.GpuFan => mc.EnableGpu,
             Metrics.NetDown or Metrics.NetUp or Metrics.NetTotal => mc.EnableNet,
             Metrics.BatteryPct or Metrics.BatteryRate => mc.EnableBattery,
             string s when s.StartsWith("disk_", StringComparison.Ordinal) => mc.EnableDisk,

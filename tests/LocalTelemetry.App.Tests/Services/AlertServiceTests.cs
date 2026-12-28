@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.App.Overlay;
 using LocalTelemetry.App.Services;
 using LocalTelemetry.App.Win32;
@@ -55,11 +55,11 @@ public class AlertServiceTests
     {
         AppSettings cfg = new();
         cfg.Alerts.Enabled = false;
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 100f };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -78,7 +78,7 @@ public class AlertServiceTests
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 100f };
         Action act = () => service.Evaluate(snap); // Should be skipped due to grace period
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -91,11 +91,11 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 85f };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -108,11 +108,11 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 0f };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -125,11 +125,11 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 70f };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -164,7 +164,7 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new()
         {
@@ -183,7 +183,7 @@ public class AlertServiceTests
         };
 
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -197,7 +197,7 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 85f };
 
@@ -206,7 +206,7 @@ public class AlertServiceTests
             service.Evaluate(snap);
             service.Evaluate(snap);
         };
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -221,7 +221,7 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 85f };
 
@@ -230,7 +230,7 @@ public class AlertServiceTests
             service.Evaluate(snap);
             service.Evaluate(snap);
         };
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -243,11 +243,11 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { CpuFreqGhz = 3.0f };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -260,11 +260,11 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { BatteryPct = 10f, BatteryIsCharging = true };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -277,11 +277,11 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { BatteryPct = 0f, BatteryIsCharging = false };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -295,7 +295,7 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { BatteryPct = 15f, BatteryIsCharging = false };
 
@@ -304,7 +304,7 @@ public class AlertServiceTests
             service.Evaluate(snap);
             service.Evaluate(snap);
         };
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -319,7 +319,7 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = false;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { BatteryPct = 15f, BatteryIsCharging = false };
 
@@ -328,7 +328,7 @@ public class AlertServiceTests
             service.Evaluate(snap);
             service.Evaluate(snap);
         };
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -341,11 +341,11 @@ public class AlertServiceTests
         cfg.Alerts.FlashOverlay = true;
         cfg.Alerts.ShowToastNotif = false;
 
-        (AlertService? service, TaskbarOverlay _, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, _, _) = CreateService(cfg);
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 85f };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -444,7 +444,7 @@ public class AlertServiceTests
         TaskbarEmbedder embedder = new(cfg);
         TaskbarOverlay overlay = new(cfg, embedder);
         NotificationClient notifClient = Substitute.For<NotificationClient>();
-        notifClient.SendToastAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        _ = notifClient.SendToastAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException(new InvalidOperationException("Simulated toast failure")));
 
         AlertService service = new(cfg, overlay, notifClient);
@@ -452,7 +452,7 @@ public class AlertServiceTests
 
         TelemetrySnapshot snap = new() { CpuTempPackageC = 95f };
         Action act = () => service.Evaluate(snap);
-        act.Should().NotThrow();
+        _ = act.Should().NotThrow();
     }
 
     [WpfFact]
@@ -529,19 +529,19 @@ public class AlertServiceTests
         // Tick 1: 95°C at t=0s -> breach starts, no notification
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
         _ = notifClient.DidNotReceiveWithAnyArgs().SendToastAsync(default!, default!);
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
 
         // Tick 2: 95°C at t=2s (only 2s elapsed < 3s sustained) -> no notification
         timeProvider.Advance(TimeSpan.FromSeconds(2));
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
         _ = notifClient.DidNotReceiveWithAnyArgs().SendToastAsync(default!, default!);
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
 
         // Tick 3: Drops to 85°C (spike ended) -> breach tracking cleared
         timeProvider.Advance(TimeSpan.FromSeconds(0.5));
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 85f });
         _ = notifClient.DidNotReceiveWithAnyArgs().SendToastAsync(default!, default!);
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
     }
 
     [WpfFact]
@@ -559,14 +559,14 @@ public class AlertServiceTests
 
         // Tick 1: 95°C at t=0s
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
 
         // Tick 2: 95°C at t=3.5s (sustained >= 3s) -> fires!
         timeProvider.Advance(TimeSpan.FromSeconds(3.5));
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
 
         _ = notifClient.Received(1).SendToastAsync(Arg.Is<string>(s => s.Contains("CPU Temperature High")), Arg.Any<string>());
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
     }
 
     [WpfFact]
@@ -579,21 +579,21 @@ public class AlertServiceTests
         cfg.Alerts.SustainedSecs = 3;
 
         ManualTimeProvider timeProvider = new();
-        (AlertService? service, TaskbarOverlay? overlay, NotificationClient _) = CreateService(cfg, timeProvider, defaultZeroSustained: false);
+        (AlertService? service, TaskbarOverlay? overlay, _) = CreateService(cfg, timeProvider, defaultZeroSustained: false);
 
         // Initial sustained breach
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
         timeProvider.Advance(TimeSpan.FromSeconds(3.5));
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
 
         // Cools down to 85°C: still within hysteresis band (90 - 10 = 80°C), remains active
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 85f });
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
 
         // Cools down to 79°C: recovers!
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 79f });
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
     }
 
     [WpfFact]
@@ -605,16 +605,16 @@ public class AlertServiceTests
         cfg.Alerts.CpuTempMaxC = 90f;
         cfg.Alerts.SustainedSecs = 0;
 
-        (AlertService? service, TaskbarOverlay? overlay, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, TaskbarOverlay? overlay, _) = CreateService(cfg);
 
         // Breach fires immediately
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
 
         // User disables alerts
         cfg.Alerts.Enabled = false;
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
     }
 
     [WpfFact]
@@ -634,7 +634,7 @@ public class AlertServiceTests
         };
 
         service.Evaluate(snap);
-        overlay.IsAlertActive("disk_disk0_temp").Should().BeTrue();
+        _ = overlay.IsAlertActive("disk_disk0_temp").Should().BeTrue();
         _ = notifClient.Received(1).SendToastAsync(Arg.Is<string>(s => s.Contains("NVMe 1 Temperature")), Arg.Any<string>());
 
         // Recovers when temp drops below threshold minus hysteresis (70 - 5 = 65°C)
@@ -643,7 +643,7 @@ public class AlertServiceTests
             Disks = [new DiskSnapshot { Id = "disk0", Label = "NVMe 1", TemperatureC = 64 }]
         };
         service.Evaluate(recoveredSnap);
-        overlay.IsAlertActive("disk_disk0_temp").Should().BeFalse();
+        _ = overlay.IsAlertActive("disk_disk0_temp").Should().BeFalse();
     }
 
     [WpfFact]
@@ -657,24 +657,24 @@ public class AlertServiceTests
         cfg.Alerts.FireOncePerSession = false;
         cfg.Alerts.CooldownSecs = 60;
 
-        (AlertService? service, TaskbarOverlay? overlay, NotificationClient _) = CreateService(cfg);
+        (AlertService? service, TaskbarOverlay? overlay, _) = CreateService(cfg);
 
         // 1. Trigger CPU alert
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeTrue();
 
         // 2. Disable CPU alert while keeping alerts enabled -> CleanUpDisabledAlerts removes it
         cfg.Alerts.AlertCpuTemp = false;
         service.Evaluate(new TelemetrySnapshot { CpuTempPackageC = 95f });
-        overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
+        _ = overlay.IsAlertActive(Metrics.CpuTemp).Should().BeFalse();
 
         // 3. IsMetricAlertEnabled with unknown metric ID returns false
         MethodInfo isEnabledMethod = typeof(AlertService).GetMethod("IsMetricAlertEnabled", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        ((bool)isEnabledMethod.Invoke(service, ["unknown_metric"])!).Should().BeFalse();
+        _ = ((bool)isEnabledMethod.Invoke(service, ["unknown_metric"])!).Should().BeFalse();
 
         // 4. CanFireAlert with CooldownSecs returning false
         MethodInfo canFireMethod = typeof(AlertService).GetMethod("CanFireAlert", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        ((bool)canFireMethod.Invoke(service, ["test_cooldown"])!).Should().BeTrue();
-        ((bool)canFireMethod.Invoke(service, ["test_cooldown"])!).Should().BeFalse();
+        _ = ((bool)canFireMethod.Invoke(service, ["test_cooldown"])!).Should().BeTrue();
+        _ = ((bool)canFireMethod.Invoke(service, ["test_cooldown"])!).Should().BeFalse();
     }
 }

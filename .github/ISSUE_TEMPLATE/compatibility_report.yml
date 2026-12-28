@@ -1,5 +1,6 @@
 name: Shell / Taskbar Compatibility
 description: Report an issue with third-party taskbar or shell tools (ExplorerPatcher, StartAllBack, RetroBar, Windhawk, etc.)
+title: "[Compat]: "
 labels: [bug]
 body:
     - type: markdown
@@ -29,7 +30,7 @@ body:
       id: description
       attributes:
           label: Description of Conflict
-          description: Explain how the overlay or application behaves with the shell tool.
+          description: Explain how the overlay or application behaves with the shell tool. You can paste or drag-and-drop screenshots directly here.
           placeholder: "Describe the unexpected behavior (e.g., overlay clips, overlaps taskbar elements, or fails to attach)..."
       validations:
           required: true
@@ -53,14 +54,6 @@ body:
           placeholder: v1.0.0
       validations:
           required: true
-
-    - type: textarea
-      id: screenshots
-      attributes:
-          label: Screenshots
-          description: If applicable, add screenshots to show the conflict.
-      validations:
-          required: false
 
     - type: textarea
       id: context

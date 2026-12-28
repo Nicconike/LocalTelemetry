@@ -8,8 +8,11 @@ public sealed class TrafficHistoryFile(string filePath)
     private List<DailyRecord> _records = [];
     private readonly Lock _lock = new();
     private bool _dirtySinceLastSave;
+    private DateTime _lastLoadedFileWriteUtc;
 
+    /// <summary>Gets the JSONL file path on disk.</summary>
     public string FilePath { get; } = filePath;
+    /// <summary>Gets the total number of loaded daily records.</summary>
     public int Count { get; private set; }
 
     private static void Log(string msg)
@@ -17,6 +20,7 @@ public sealed class TrafficHistoryFile(string filePath)
         Diagnostics.Log.Debug(msg);
     }
 
+    /// <summary>Loads daily traffic records from disk.</summary>
     public void Load()
     {
         lock (_lock)
@@ -26,10 +30,12 @@ public sealed class TrafficHistoryFile(string filePath)
             if (!File.Exists(FilePath))
             {
                 Log($"Traffic history file not found: {FilePath}, starting empty");
+                _lastLoadedFileWriteUtc = DateTime.MinValue;
                 Count = 0;
                 return;
             }
 
+            _lastLoadedFileWriteUtc = File.GetLastWriteTimeUtc(FilePath);
             ReadAndParseRecords();
             SortRecords(_records);
             RemoveSupersededRecords(_records);
@@ -181,6 +187,7 @@ public sealed class TrafficHistoryFile(string filePath)
         return false;
     }
 
+    /// <summary>Persists pending traffic history changes to disk.</summary>
     public void Save()
     {
         lock (_lock)
@@ -220,6 +227,7 @@ public sealed class TrafficHistoryFile(string filePath)
                 }
 
                 _dirtySinceLastSave = false;
+                _lastLoadedFileWriteUtc = File.GetLastWriteTimeUtc(FilePath);
             }
             catch (Exception ex)
             {
@@ -278,6 +286,28 @@ public sealed class TrafficHistoryFile(string filePath)
         }
     }
 
+    /// <summary>Reloads traffic records from disk if another process updated the file.</summary>
+    public bool ReloadIfChangedOnDisk()
+    {
+        lock (_lock)
+        {
+            if (_dirtySinceLastSave || string.IsNullOrEmpty(FilePath) || !File.Exists(FilePath))
+            {
+                return false;
+            }
+
+            DateTime currentWriteUtc = File.GetLastWriteTimeUtc(FilePath);
+            if (currentWriteUtc == _lastLoadedFileWriteUtc)
+            {
+                return false;
+            }
+        }
+
+        Load();
+        return true;
+    }
+
+    /// <summary>Returns all records for the specified year and month.</summary>
     public List<DailyRecord> GetMonth(int year, int month)
     {
         lock (_lock)
@@ -295,6 +325,7 @@ public sealed class TrafficHistoryFile(string filePath)
         }
     }
 
+    /// <summary>Returns combined download and upload bytes recorded today.</summary>
     public (long downBytes, long upBytes) GetToday()
     {
         lock (_lock)
@@ -313,6 +344,7 @@ public sealed class TrafficHistoryFile(string filePath)
         }
     }
 
+    /// <summary>Returns available year-month keys ordered descending.</summary>
     public List<string> GetAvailableMonths()
     {
         lock (_lock)
@@ -329,6 +361,7 @@ public sealed class TrafficHistoryFile(string filePath)
         }
     }
 
+    /// <summary>Returns a copy of all loaded daily records.</summary>
     public List<DailyRecord> GetAllRecords()
     {
         lock (_lock)
@@ -338,7 +371,16 @@ public sealed class TrafficHistoryFile(string filePath)
     }
 }
 
+/// <summary>Represents a single daily network traffic record.</summary>
+/// <param name="Year">Calendar year.</param>
+/// <param name="Month">Calendar month (1 to 12).</param>
+/// <param name="Day">Day of month (1 to 31).</param>
+/// <param name="DownBytes">Total downloaded bytes.</param>
+/// <param name="UpBytes">Total uploaded bytes.</param>
+/// <param name="Interface">Network interface name.</param>
+/// <param name="Source">Record source identifier.</param>
 public readonly record struct DailyRecord(int Year, int Month, int Day, long DownBytes, long UpBytes, string Interface, string Source)
 {
+    /// <summary>Gets the combined downloaded and uploaded bytes.</summary>
     public long TotalBytes => DownBytes + UpBytes;
 }

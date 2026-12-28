@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Hardware;
 using NSubstitute;
 using Xunit;
@@ -343,5 +343,295 @@ public class IntelGpuMonitorTests
         disposeAction.Should().NotThrow();
 
         nativeMock.Received(1).Close((IntPtr)0x1000);
+    }
+
+    [Theory]
+    [InlineData(0u, "")]
+    [InlineData(0x00000008u, "THRM")]
+    [InlineData(0x00000001u, "PWR")]
+    [InlineData(0x0000000Au, "THRM PWR")]
+    public void IntelGpuMonitor_FormatThrottleReason_MapsFlags(uint reasons, string expected)
+    {
+        IntelGpuMonitor.FormatThrottleReason(reasons).Should().Be(expected);
+    }
+
+    [Fact]
+    public void IntelGpuMonitor_GetLimitReason_ReadsFreqThrottleReasons()
+    {
+        IIntelGpuNative nativeMock = Substitute.For<IIntelGpuNative>();
+        nativeMock.Init(out Arg.Any<IntPtr>()).Returns(x => { x[0] = (IntPtr)0x1000; return 0; });
+        nativeMock.EnumerateDevices((IntPtr)0x1000, out Arg.Any<IntPtr[]>()).Returns(x =>
+        {
+            x[1] = new IntPtr[] { (IntPtr)0x2000 };
+            return 0;
+        });
+        nativeMock.GetFreqDomain((IntPtr)0x2000, out Arg.Any<IntPtr>()).Returns(x =>
+        {
+            x[1] = (IntPtr)0x4000;
+            return 0;
+        });
+        nativeMock.GetThrottleReasons((IntPtr)0x4000, out Arg.Any<uint>()).Returns(x =>
+        {
+            x[1] = 0x00000009u;
+            return 0;
+        });
+
+        using IntelGpuMonitor monitor = new(nativeMock);
+        monitor.GetLimitReason().Should().Be("THRM PWR");
+    }
+
+    [Fact]
+    public void IntelGpuMonitor_GetPowerLimitsW_ReadsSustainedAndBurst()
+    {
+        IIntelGpuNative nativeMock = Substitute.For<IIntelGpuNative>();
+        nativeMock.Init(out Arg.Any<IntPtr>()).Returns(x => { x[0] = (IntPtr)0x1000; return 0; });
+        nativeMock.EnumerateDevices((IntPtr)0x1000, out Arg.Any<IntPtr[]>()).Returns(x =>
+        {
+            x[1] = new IntPtr[] { (IntPtr)0x2000 };
+            return 0;
+        });
+        nativeMock.GetPowerDomain((IntPtr)0x2000, out Arg.Any<IntPtr>()).Returns(x =>
+        {
+            x[1] = (IntPtr)0x5000;
+            return 0;
+        });
+        nativeMock.GetPowerLimits((IntPtr)0x5000, out Arg.Any<float>(), out Arg.Any<float>()).Returns(x =>
+        {
+            x[1] = 175.0f;
+            x[2] = 225.0f;
+            return 0;
+        });
+
+        using IntelGpuMonitor monitor = new(nativeMock);
+        monitor.GetPowerLimitsW().Should().Be((175.0f, 225.0f));
+    }
+
+    [Fact]
+    public void IntelGpuMonitor_GetMemoryClockMHz_ReadsMemoryDomainClock()
+    {
+        IIntelGpuNative nativeMock = Substitute.For<IIntelGpuNative>();
+        nativeMock.Init(out Arg.Any<IntPtr>()).Returns(x => { x[0] = (IntPtr)0x1000; return 0; });
+        nativeMock.EnumerateDevices((IntPtr)0x1000, out Arg.Any<IntPtr[]>()).Returns(x =>
+        {
+            x[1] = new IntPtr[] { (IntPtr)0x2000 };
+            return 0;
+        });
+        nativeMock.GetMemoryFreqDomain((IntPtr)0x2000, out Arg.Any<IntPtr>()).Returns(x =>
+        {
+            x[1] = (IntPtr)0x6000;
+            return 0;
+        });
+        nativeMock.GetClockMHz((IntPtr)0x6000, out Arg.Any<double>()).Returns(x =>
+        {
+            x[1] = 2000.0;
+            return 0;
+        });
+
+        using IntelGpuMonitor monitor = new(nativeMock);
+        monitor.GetMemoryClockMHz().Should().Be(2000f);
+    }
+
+    [Fact]
+    public void IntelGpuMonitor_GetThermalLimitC_ReadsMaxTemperature()
+    {
+        IIntelGpuNative nativeMock = Substitute.For<IIntelGpuNative>();
+        nativeMock.Init(out Arg.Any<IntPtr>()).Returns(x => { x[0] = (IntPtr)0x1000; return 0; });
+        nativeMock.EnumerateDevices((IntPtr)0x1000, out Arg.Any<IntPtr[]>()).Returns(x =>
+        {
+            x[1] = new IntPtr[] { (IntPtr)0x2000 };
+            return 0;
+        });
+        nativeMock.GetTempSensor((IntPtr)0x2000, out Arg.Any<IntPtr>()).Returns(x =>
+        {
+            x[1] = (IntPtr)0x3000;
+            return 0;
+        });
+        nativeMock.GetThermalLimitC((IntPtr)0x3000, out Arg.Any<double>()).Returns(x =>
+        {
+            x[1] = 100.0;
+            return 0;
+        });
+
+        using IntelGpuMonitor monitor = new(nativeMock);
+        monitor.GetThermalLimitC().Should().Be(100f);
+    }
+
+    [Fact]
+    public void IntelGpuMonitor_GetPowerDrawW_ComputesDeltaWatts()
+    {
+        IIntelGpuNative nativeMock = Substitute.For<IIntelGpuNative>();
+        nativeMock.Init(out Arg.Any<IntPtr>()).Returns(x => { x[0] = (IntPtr)0x1000; return 0; });
+        nativeMock.EnumerateDevices((IntPtr)0x1000, out Arg.Any<IntPtr[]>()).Returns(x =>
+        {
+            x[1] = new IntPtr[] { (IntPtr)0x2000 };
+            return 0;
+        });
+        nativeMock.GetPowerDomain((IntPtr)0x2000, out Arg.Any<IntPtr>()).Returns(x =>
+        {
+            x[1] = (IntPtr)0x5000;
+            return 0;
+        });
+        int call = 0;
+        nativeMock.GetEnergyCounter((IntPtr)0x5000, out Arg.Any<ulong>(), out Arg.Any<ulong>()).Returns(x =>
+        {
+            call++;
+            x[1] = call == 1 ? 100_000_000UL : 150_000_000UL; // +50J
+            x[2] = call == 1 ? 1_000_000UL : 2_000_000UL;     // +1s -> 50W
+            return 0;
+        });
+
+        using IntelGpuMonitor monitor = new(nativeMock);
+        monitor.GetPowerDrawW().Should().Be(0f);
+        monitor.GetPowerDrawW().Should().Be(50f);
+    }
+
+    [Fact]
+    public void IntelGpuMonitor_GetFanSpeed_ReadsRpmOrPct()
+    {
+        IIntelGpuNative nativeMock = Substitute.For<IIntelGpuNative>();
+        nativeMock.Init(out Arg.Any<IntPtr>()).Returns(x => { x[0] = (IntPtr)0x1000; return 0; });
+        nativeMock.EnumerateDevices((IntPtr)0x1000, out Arg.Any<IntPtr[]>()).Returns(x =>
+        {
+            x[1] = new IntPtr[] { (IntPtr)0x2000 };
+            return 0;
+        });
+        nativeMock.GetFanDomain((IntPtr)0x2000, out Arg.Any<IntPtr>()).Returns(x =>
+        {
+            x[1] = (IntPtr)0x7000;
+            return 0;
+        });
+        nativeMock.GetFanSpeed((IntPtr)0x7000, out Arg.Any<int>(), out Arg.Any<int>()).Returns(x =>
+        {
+            x[1] = 1850;
+            x[2] = 0;
+            return 0;
+        });
+
+        using IntelGpuMonitor monitor = new(nativeMock);
+        monitor.GetFanSpeed().Should().Be((1850, 0));
+    }
+
+    [Fact]
+    public void IntelGpuNativePInvoke_DelegateHooks_CoverSuccessFallbackAndErrorPaths()
+    {
+        IntelGpuNativePInvoke native = new()
+        {
+            InitFunc = (ref IntelGpuNativePInvoke.CtlInitArgs args, out IntPtr handle) =>
+            {
+                handle = args.flags == 0 ? (IntPtr)0x1234 : IntPtr.Zero;
+                return args.flags == 0 ? 0 : -1;
+            },
+            CloseFunc = _ => 0,
+            EnumerateDevicesFunc = (IntPtr _, ref uint count, IntPtr[]? devs) =>
+            {
+                if (devs is null) { count = 1; return 0; }
+                devs[0] = (IntPtr)0x2000;
+                return 0;
+            },
+            GetDevicePropertiesFunc = (IntPtr _, ref IntelGpuNativePInvoke.CtlDeviceAdapterProperties props) =>
+            {
+                props.name = "Intel Arc A770";
+                return 0;
+            },
+            EnumTemperatureSensorsFunc = (IntPtr _, ref uint count, IntPtr[]? arr) =>
+            {
+                if (arr is null) { count = 1; return 0; }
+                arr[0] = (IntPtr)0x3000;
+                return 0;
+            },
+            TemperatureGetStateFunc = (IntPtr _, ref double t) => { t = 58.5; return 0; },
+            EnumFrequencyDomainsFunc = (IntPtr _, ref uint count, IntPtr[]? arr) =>
+            {
+                if (arr is null) { count = 1; return 0; }
+                arr[0] = (IntPtr)0x4000;
+                return 0;
+            },
+            FrequencyGetStateFunc = (IntPtr _, ref IntelGpuNativePInvoke.CtlFreqState state) =>
+            {
+                state.actual = 2100.0;
+                state.throttleReasons = 2;
+                return 0;
+            },
+            EnumMemoryModulesFunc = (IntPtr _, ref uint count, IntPtr[]? arr) =>
+            {
+                if (arr is null) { count = 1; return 0; }
+                arr[0] = (IntPtr)0x5000;
+                return 0;
+            },
+            MemoryGetStateFunc = (IntPtr _, ref IntelGpuNativePInvoke.CtlMemState state) =>
+            {
+                state.size = 8UL * 1024 * 1024 * 1024;
+                state.free = 6UL * 1024 * 1024 * 1024;
+                return 0;
+            },
+            EnumPowerDomainsFunc = (IntPtr _, ref uint count, IntPtr[]? arr) =>
+            {
+                if (arr is null) { count = 1; return 0; }
+                arr[0] = (IntPtr)0x6000;
+                return 0;
+            },
+            PowerGetLimitsFunc = (IntPtr _, ref IntelGpuNativePInvoke.CtlPowerLimits limits) =>
+            {
+                limits.sustainedPowerLimit.enabled = true;
+                limits.sustainedPowerLimit.power = 150000;
+                limits.burstPowerLimit.enabled = true;
+                limits.burstPowerLimit.power = 190000;
+                return 0;
+            },
+        };
+
+        native.Init(out IntPtr api).Should().Be(0);
+        api.Should().Be((IntPtr)0x1234);
+        native.EnumerateDevices(api, out IntPtr[] devices).Should().Be(0);
+        devices.Should().ContainSingle();
+        native.GetDeviceName(devices[0], out string gpuName).Should().Be(0);
+        gpuName.Should().Be("Intel Arc A770");
+        native.GetTempSensor(devices[0], out IntPtr tempH).Should().Be(0);
+        native.GetTempC(tempH, out double tempC).Should().Be(0);
+        tempC.Should().Be(58.5);
+        native.GetFreqDomain(devices[0], out IntPtr freqH).Should().Be(0);
+        native.GetClockMHz(freqH, out double clock).Should().Be(0);
+        clock.Should().Be(2100.0);
+        native.GetThrottleReasons(freqH, out uint reasons).Should().Be(0);
+        reasons.Should().Be(2u);
+        native.GetMemModule(devices[0], out IntPtr memH).Should().Be(0);
+        native.GetVram(memH, out ulong used, out ulong total).Should().Be(0);
+        used.Should().BeGreaterThan(0UL);
+        total.Should().BeGreaterThan(0UL);
+        native.GetPowerDomain(devices[0], out IntPtr pwrH).Should().Be(0);
+        native.GetPowerLimits(pwrH, out float sust, out float burst).Should().Be(0);
+        sust.Should().Be(150f);
+        burst.Should().Be(190f);
+        native.Close(api).Should().Be(0);
+
+        // Exception paths
+        native.InitFunc = (ref IntelGpuNativePInvoke.CtlInitArgs _, out IntPtr _) => throw new InvalidOperationException("boom");
+        native.CloseFunc = _ => throw new InvalidOperationException("boom");
+        native.EnumerateDevicesFunc = (IntPtr _, ref uint _, IntPtr[]? _) => throw new InvalidOperationException("boom");
+        native.GetDevicePropertiesFunc = (IntPtr _, ref IntelGpuNativePInvoke.CtlDeviceAdapterProperties _) => throw new InvalidOperationException("boom");
+        native.EnumTemperatureSensorsFunc = (IntPtr _, ref uint _, IntPtr[]? _) => throw new InvalidOperationException("boom");
+        native.TemperatureGetStateFunc = (IntPtr _, ref double _) => throw new InvalidOperationException("boom");
+        native.EnumFrequencyDomainsFunc = (IntPtr _, ref uint _, IntPtr[]? _) => throw new InvalidOperationException("boom");
+        native.FrequencyGetStateFunc = (IntPtr _, ref IntelGpuNativePInvoke.CtlFreqState _) => throw new InvalidOperationException("boom");
+        native.EnumMemoryModulesFunc = (IntPtr _, ref uint _, IntPtr[]? _) => throw new InvalidOperationException("boom");
+        native.MemoryGetStateFunc = (IntPtr _, ref IntelGpuNativePInvoke.CtlMemState _) => throw new InvalidOperationException("boom");
+        native.EnumPowerDomainsFunc = (IntPtr _, ref uint _, IntPtr[]? _) => throw new InvalidOperationException("boom");
+        native.PowerGetLimitsFunc = (IntPtr _, ref IntelGpuNativePInvoke.CtlPowerLimits _) => throw new InvalidOperationException("boom");
+
+        native.Init(out _).Should().Be(-1);
+        native.Close(api).Should().Be(-1);
+        native.EnumerateDevices(api, out _).Should().Be(-1);
+        native.GetDeviceName(devices[0], out _).Should().Be(-1);
+        native.GetTempSensor(devices[0], out _).Should().Be(-1);
+        native.GetTempC(tempH, out _).Should().Be(-1);
+        native.GetFreqDomain(devices[0], out _).Should().Be(-1);
+        native.GetClockMHz(freqH, out _).Should().Be(-1);
+        native.GetThrottleReasons(freqH, out _).Should().Be(-1);
+        native.GetMemModule(devices[0], out _).Should().Be(-1);
+        native.GetVram(memH, out _, out _).Should().Be(-1);
+        native.GetPowerDomain(devices[0], out _).Should().Be(-1);
+        native.GetPowerLimits(pwrH, out _, out _).Should().Be(-1);
+
+        native.ResetHooks();
     }
 }

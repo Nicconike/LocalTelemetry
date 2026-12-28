@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.Core.Config;
 using LocalTelemetry.Core.Hardware;
 using LocalTelemetry.Core.Hardware.PawnIo;
@@ -2971,11 +2971,14 @@ public class HardwareMonitorTests
             "cpu_temp", "cpu_freq", "cpu_power", "ram_pct", "gpu_temp", "gpu_vram", "gpu_freq", "gpu_power",
             "net_down", "disk_read", "battery_pct"
         ];
-        object demands = compute.Invoke(null, [row, new LocalTelemetry.Core.Config.AlertConfig()])!;
+        object demands = compute.Invoke(null, [row, new LocalTelemetry.Core.Config.AlertConfig(), null])!;
         demands.Should().NotBeNull();
 
-        object emptyDemands = compute.Invoke(null, [null, null])!;
+        object emptyDemands = compute.Invoke(null, [null, null, null])!;
         emptyDemands.Should().NotBeNull();
+
+        object osdDemands = compute.Invoke(null, [null, null, new LocalTelemetry.Core.Config.GamingOsdConfig { Enabled = true, ShowCpuClock = true }])!;
+        osdDemands.Should().NotBeNull();
     }
 
     [Fact]
@@ -3093,6 +3096,291 @@ public class HardwareMonitorTests
         finally
         {
             try { if (Directory.Exists(tempDir)) { Directory.Delete(tempDir, true); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
+    }
+
+    private static HardwareMonitor CreateCoverageMockMonitor(AppSettings? cfg = null, IPawnIoTransport? transport = null)
+    {
+        cfg ??= new AppSettings();
+        ISystemInfo sysInfo = Substitute.For<ISystemInfo>();
+        sysInfo.GetCpuName().Returns("Intel Core Ultra 7");
+        sysInfo.GetCpuVendor().Returns("Intel");
+        sysInfo.GetCpuCoreCount().Returns(16);
+        sysInfo.GetCpuThreadCount().Returns(22);
+        sysInfo.GetCpuMaxSpeedMhz().Returns(4800);
+        sysInfo.HasBattery().Returns(true);
+        sysInfo.GetGpus().Returns([(Name: "Intel Arc Graphics", Vendor: "Intel", IsDedicated: false, VramBytes: 0L, DriverVersion: "31.0")]);
+        sysInfo.GetNics().Returns([(Name: "Wi-Fi", Manufacturer: "Intel")]);
+
+        IPawnIoManager pawnIoMgr = Substitute.For<IPawnIoManager>();
+        pawnIoMgr.TryCreate().Returns(transport ?? Substitute.For<IPawnIoTransport>());
+
+        return new HardwareMonitor(cfg, sysInfo, pawnIoMgr);
+    }
+
+    private static T InvokeMonitorPrivate<T>(HardwareMonitor monitor, string methodName, params object?[] args)
+    {
+        MethodInfo? method = typeof(HardwareMonitor).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance);
+        method.Should().NotBeNull($"Method {methodName} should exist");
+        return (T)method.Invoke(monitor, args)!;
+    }
+
+    private static T InvokeMonitorPrivateStatic<T>(string methodName, params object?[] args)
+    {
+        MethodInfo? method = typeof(HardwareMonitor).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static);
+        method.Should().NotBeNull($"Method {methodName} should exist");
+        return (T)method.Invoke(null, args)!;
+    }
+
+    [Fact]
+    public void HardwareMonitor_CollectMetricHelpers_ReturnValidTuples()
+    {
+        AppSettings cfg = new();
+        using HardwareMonitor monitor = CreateCoverageMockMonitor(cfg);
+
+        (float cpuPct, float cpuTemp, float cpuFreq, float cpuPower) = monitor.CollectCpuMetrics(cfg.Monitoring);
+        cpuPct.Should().BeGreaterThanOrEqualTo(0);
+        cpuTemp.Should().BeGreaterThanOrEqualTo(0);
+        cpuFreq.Should().BeGreaterThanOrEqualTo(0);
+        cpuPower.Should().BeGreaterThanOrEqualTo(0);
+
+        (float gpuPct, float gpuTemp, float gpuVramUsed, float gpuClock, float gpuPower) = monitor.CollectGpuMetrics(cfg.Monitoring);
+        gpuPct.Should().BeGreaterThanOrEqualTo(0);
+        gpuTemp.Should().BeGreaterThanOrEqualTo(0);
+        gpuVramUsed.Should().BeGreaterThanOrEqualTo(0);
+        gpuClock.Should().BeGreaterThanOrEqualTo(0);
+        gpuPower.Should().BeGreaterThanOrEqualTo(0);
+
+        (double netDown, double netUp, string nicName) = monitor.CollectNetMetrics(cfg.Monitoring);
+        netDown.Should().BeGreaterThanOrEqualTo(0);
+        netUp.Should().BeGreaterThanOrEqualTo(0);
+        nicName.Should().NotBeNull();
+
+        (double diskRead, double diskWrite, List<DiskSnapshot> disks) = monitor.CollectDiskMetrics(cfg.Monitoring);
+        diskRead.Should().BeGreaterThanOrEqualTo(0);
+        diskWrite.Should().BeGreaterThanOrEqualTo(0);
+        disks.Should().NotBeNull();
+
+        try
+        {
+            HardwareMonitor.SystemPowerStatusOverride = () => new NativeMethods.SystemPowerStatus
+            {
+                BatteryFlag = 128,
+                BatteryLifePercent = 255,
+                ACLineStatus = 1
+            };
+            (float batPct, bool batCharging, bool batOnAc, float batRate) = monitor.CollectBatteryMetrics(cfg.Monitoring);
+            batPct.Should().Be(0f);
+            batCharging.Should().BeFalse();
+            batOnAc.Should().BeFalse();
+            batRate.Should().Be(0f);
+        }
+        finally
+        {
+            HardwareMonitor.SystemPowerStatusOverride = null;
+        }
+    }
+
+    [Fact]
+    public async Task HardwareMonitor_ReadIntelGpuPowerRapl_PrimesAndCalculatesWatts()
+    {
+        IPawnIoTransport transport = Substitute.For<IPawnIoTransport>();
+        transport.Execute("ioctl_read_msr", Arg.Is<ulong[]>(a => a[0] == 0x606), 1).Returns([14UL << 8]);
+        transport.Execute("ioctl_read_msr", Arg.Is<ulong[]>(a => a[0] == 0x641), 1).Returns([1000UL], [17384UL]);
+
+        using HardwareMonitor monitor = CreateCoverageMockMonitor(transport: transport);
+
+        InvokeMonitorPrivate<float>(monitor, "ReadIntelGpuPowerRapl").Should().Be(0f);
+        await Task.Delay(25, TestContext.Current.CancellationToken);
+        InvokeMonitorPrivate<float>(monitor, "ReadIntelGpuPowerRapl").Should().BeGreaterThan(0f);
+
+        transport.Execute("ioctl_read_msr", Arg.Is<ulong[]>(a => a[0] == 0x641), 1)
+            .Returns(_ => throw new InvalidOperationException("Simulated MSR fault"));
+        InvokeMonitorPrivate<float>(monitor, "ReadIntelGpuPowerRapl").Should().Be(0f);
+
+        transport.Execute("ioctl_read_msr", Arg.Is<ulong[]>(a => a[0] == 0x641), 1).Returns([]);
+        InvokeMonitorPrivate<float>(monitor, "ReadIntelGpuPowerRapl").Should().Be(0f);
+    }
+
+    [Fact]
+    public void HardwareMonitor_ReadBattery_CoversNullUnknownMockRatesAndExceptions()
+    {
+        using HardwareMonitor monitor = CreateCoverageMockMonitor();
+        try
+        {
+            HardwareMonitor.SystemPowerStatusOverride = () => null;
+            InvokeMonitorPrivate<(float pct, bool isCharging, bool isOnAC, float rateW)>(monitor, "ReadBattery").pct.Should().Be(0f);
+
+            HardwareMonitor.SystemPowerStatusOverride = () => new NativeMethods.SystemPowerStatus { BatteryFlag = 1, BatteryLifePercent = 255, ACLineStatus = 0 };
+            InvokeMonitorPrivate<(float pct, bool isCharging, bool isOnAC, float rateW)>(monitor, "ReadBattery").pct.Should().Be(0f);
+
+            HardwareMonitor.SystemPowerStatusOverride = () => new NativeMethods.SystemPowerStatus { BatteryFlag = 8, BatteryLifePercent = 80, ACLineStatus = 1 };
+            HardwareMonitor.MockBatteryRatesForTesting = (25000L, null);
+            (float pct, bool isCharging, bool isOnAC, float rateW) charge = InvokeMonitorPrivate<(float pct, bool isCharging, bool isOnAC, float rateW)>(monitor, "ReadBattery");
+            charge.pct.Should().Be(80f);
+            charge.isCharging.Should().BeTrue();
+            charge.rateW.Should().Be(25f);
+
+            HardwareMonitor.SystemPowerStatusOverride = () => new NativeMethods.SystemPowerStatus { BatteryFlag = 0, BatteryLifePercent = 75, ACLineStatus = 0 };
+            HardwareMonitor.MockBatteryRatesForTesting = (null, 15000L);
+            (float pct, bool isCharging, bool isOnAC, float rateW) discharge = InvokeMonitorPrivate<(float pct, bool isCharging, bool isOnAC, float rateW)>(monitor, "ReadBattery");
+            discharge.pct.Should().Be(75f);
+            discharge.isCharging.Should().BeFalse();
+            discharge.rateW.Should().Be(-15f);
+
+            HardwareMonitor.MockBatteryRatesForTesting = null;
+            HardwareMonitor.ThrowInReadBatteryForTesting = true;
+            InvokeMonitorPrivate<(float pct, bool isCharging, bool isOnAC, float rateW)>(monitor, "ReadBattery").rateW.Should().Be(0f);
+        }
+        finally
+        {
+            HardwareMonitor.SystemPowerStatusOverride = null;
+            HardwareMonitor.MockBatteryRatesForTesting = null;
+            HardwareMonitor.ThrowInReadBatteryForTesting = false;
+        }
+    }
+
+    [Fact]
+    public void HardwareMonitor_LogTickMetrics_And_NetworkIPv4Fallback_And_Faults()
+    {
+        AppSettings cfg = new();
+        NetworkInterface nicMock = Substitute.For<NetworkInterface>();
+        nicMock.Name.Returns("MockNIC");
+        nicMock.GetIPStatistics().Returns(_ => throw new NotSupportedException("IPv6 stats unavailable"));
+        IPv4InterfaceStatistics v4Stats = Substitute.For<IPv4InterfaceStatistics>();
+        v4Stats.BytesReceived.Returns(1000L);
+        v4Stats.BytesSent.Returns(500L);
+        nicMock.GetIPv4Statistics().Returns(v4Stats);
+
+        try
+        {
+            HardwareMonitor.SelectActiveNicOverride = () => (nicMock, true);
+            using HardwareMonitor monitor = CreateCoverageMockMonitor(cfg);
+
+            InvokeMonitorPrivateStatic<string>("GetBatteryStateDescription", true, true).Should().Be("charging");
+            InvokeMonitorPrivateStatic<string>("GetBatteryStateDescription", false, true).Should().Be("charged");
+            InvokeMonitorPrivateStatic<string>("GetBatteryStateDescription", false, false).Should().Be("discharging");
+
+            InvokeMonitorPrivate<object?>(
+                monitor,
+                "LogTickMetrics",
+                cfg.Monitoring,
+                (25f, 55f, 3.5f, 15f),
+                (50f, 16f, 32f),
+                (10.0, 5.0, 1),
+                (40f, 60f, 30f, 1500f),
+                (85f, true, true, 20f));
+
+            monitor.CollectNetMetrics(new MonitoringConfig { EnableNet = true }).nicName.Should().Be("MockNIC");
+
+            nicMock.GetIPv4Statistics().Returns(_ => throw new InvalidOperationException("NIC removed"));
+            (double netDown, double netUp, string _) = monitor.CollectNetMetrics(new MonitoringConfig { EnableNet = true });
+            netDown.Should().Be(0);
+            netUp.Should().Be(0);
+
+            HardwareMonitor.ThrowInReadCpuPctForTesting = true;
+            InvokeMonitorPrivate<float>(monitor, "ReadCpuPct").Should().Be(0f);
+
+            HardwareMonitor.ThrowInReadGpuPctForTesting = true;
+            InvokeMonitorPrivate<float>(monitor, "ReadGpuPct", [null]).Should().Be(0f);
+
+            HardwareMonitor.ThrowInReadMemoryForTesting = true;
+            MethodInfo readMemMethod = typeof(HardwareMonitor).GetMethod("ReadMemory", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            object?[] memArgs = [0f, 0f, 0f];
+            readMemMethod.Invoke(monitor, memArgs);
+            ((float)memArgs[0]!).Should().Be(0f);
+
+            HardwareMonitor.ThrowInResetGpuForTesting = true;
+            Func<object?> actResetGpu = () => InvokeMonitorPrivate<object?>(monitor, "ResetGpuMonitors", "test");
+            actResetGpu.Should().NotThrow();
+        }
+        finally
+        {
+            HardwareMonitor.SelectActiveNicOverride = null;
+            HardwareMonitor.ThrowInReadCpuPctForTesting = false;
+            HardwareMonitor.ThrowInReadGpuPctForTesting = false;
+            HardwareMonitor.ThrowInReadMemoryForTesting = false;
+            HardwareMonitor.ThrowInResetGpuForTesting = false;
+        }
+    }
+
+    [Fact]
+    public void HardwareMonitor_BuildSnapshot_WithFileLoggingAndAllDemands_ExercisesAllMetricCollectors()
+    {
+        AppSettings cfg = new()
+        {
+            EnableFileLogging = true,
+            Monitoring = new MonitoringConfig
+            {
+                EnableCpu = true,
+                EnableRam = true,
+                EnableGpu = true,
+                EnableNet = true,
+                EnableDisk = true,
+            },
+            GamingOsd = new GamingOsdConfig
+            {
+                Enabled = true,
+                ShowCpuFan = true,
+                ShowGpuFan = true,
+                ShowLimitIndicators = true,
+                ShowFps = true,
+            },
+        };
+
+        ISystemInfo sysInfoMock = Substitute.For<ISystemInfo>();
+        sysInfoMock.GetCpuName().Returns("Intel Core i7-14700HX");
+        sysInfoMock.GetCpuVendor().Returns("Intel");
+        sysInfoMock.GetCpuCoreCount().Returns(20);
+        sysInfoMock.GetCpuThreadCount().Returns(28);
+        sysInfoMock.GetCpuMaxSpeedMhz().Returns(5500);
+        sysInfoMock.HasBattery().Returns(true);
+        sysInfoMock.GetGpus().Returns([(Name: "NVIDIA GeForce RTX 4060", Vendor: "NVIDIA", IsDedicated: true, VramBytes: 8589934592L, DriverVersion: "566.36")]);
+        sysInfoMock.GetNics().Returns([(Name: "Wi-Fi", Manufacturer: "Intel")]);
+        sysInfoMock.GetAllDisks().Returns([new DiskInfo { Model = "NVMe", BusType = "NVMe", DiskIndex = 0 }]);
+
+        IPawnIoTransport transportMock = Substitute.For<IPawnIoTransport>();
+        ulong energyCounter = 100000UL;
+        transportMock.Execute("ioctl_read_msr", Arg.Any<ulong[]>(), 1).Returns(callInfo =>
+        {
+            ulong msr = callInfo.ArgAt<ulong[]>(1)[0];
+            if (msr == 0x606UL)
+            {
+                return [0x000A0E03UL]; // RAPL power unit
+            }
+            if (msr is 0x611UL or 0x641UL)
+            {
+                energyCounter += 25000UL;
+                return [energyCounter];
+            }
+            return [0x00080080UL];
+        });
+        IPawnIoManager pawnIoMock = Substitute.For<IPawnIoManager>();
+        pawnIoMock.TryCreate().Returns(transportMock);
+
+        using HardwareMonitor monitor = new(cfg, sysInfoMock, pawnIoMock);
+        string tempPath = Path.Combine(Path.GetTempPath(), "net_history_all_" + Guid.NewGuid().ToString("N") + ".dat");
+        TrafficHistoryStore.Initialize(new TrafficHistoryFile(tempPath));
+
+        try
+        {
+            TelemetrySnapshot? snap1 = InvokeMonitorPrivate<TelemetrySnapshot?>(monitor, "BuildSnapshot");
+            TelemetrySnapshot? snap = InvokeMonitorPrivate<TelemetrySnapshot?>(monitor, "BuildSnapshot");
+            snap1.Should().NotBeNull();
+            snap.Should().NotBeNull();
+            snap.Timestamp.Should().NotBe(default);
+
+            // Exercise session lock/unlock and PnP change handlers
+            MethodInfo? onLock = typeof(HardwareMonitor).GetMethod("OnSessionLockStateChanged", BindingFlags.NonPublic | BindingFlags.Instance);
+            onLock?.Invoke(monitor, [true]);
+            onLock?.Invoke(monitor, [false]);
+
+            MethodInfo? onPnp = typeof(HardwareMonitor).GetMethod("OnDevicePnPChanged", BindingFlags.NonPublic | BindingFlags.Instance);
+            onPnp?.Invoke(monitor, null);
+        }
+        finally
+        {
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { Trace.WriteLine(ex.Message); }
         }
     }
 }

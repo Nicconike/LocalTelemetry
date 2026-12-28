@@ -7,76 +7,75 @@ This page details the architectural design of the C# backend powering **LocalTel
 `LocalTelemetry.Core` is built as a pure .NET 11 class library with zero UI dependencies, keeping hardware monitoring logic fast, testable, and isolated.
 
 ```mermaid
-%%{init: {'theme': 'dark', 'themeVariables': {'fontFamily': 'Inter, system-ui, sans-serif', 'fontSize': '13px'}, 'flowchart': {'htmlLabels': true, 'nodeSpacing': 24, 'rankSpacing': 34, 'padding': 16, 'curve': 'basis'}}}%%
 flowchart TD
     %% 1. HARDWARE DRIVERS & OS SENSING
     subgraph Drivers["Hardware Drivers & OS Sensing"]
         PawnIO["<b>PawnIO Driver</b><br/>CPU MSRs & SMU Registers"]
         GPUApis["<b>GPU Vendor APIs</b><br/>NVML • ADL • IGCL • WDDM"]
-        WinSensors["<b>Windows Subsystems</b><br/>Storage • Network • Battery"]
+        WinSensors["<b>Windows Subsystems</b><br/>Storage • Network • Battery • OEM Fans"]
         OSEvents["<b>OS System Events</b><br/>Power State • Display PnP"]
     end
 
     %% 2. CORE TELEMETRY ENGINE
     subgraph CoreEngine["LocalTelemetry.Core Engine (.NET 11)"]
-        LifecycleMgr["<b>HardwareLifecycleManager.cs</b><br/>Power & Display Lifecycle"]
         HWCoordinator["<b>HardwareMonitor.cs</b><br/>Sensor Polling Coordinator"]
+        LifecycleMgr["<b>HardwareLifecycleManager.cs</b><br/>Power & Display Lifecycle"]
 
-        HWInventory["<b>HardwareInventory.cs</b><br/>Hardware Fingerprinting"]
         AppConfig["<b>AppSettings.cs</b><br/>Configuration Engine"]
+        HWInventory["<b>HardwareInventory.cs</b><br/>Hardware Fingerprinting"]
         TrafficStore["<b>TrafficHistoryStore.cs</b><br/>Bandwidth History Store"]
 
-        StateCache[("hardware_state.json")]
         ConfigFile[("settings.json")]
+        StateCache[("hardware_state.json")]
         TrafficFile[("internet_usage.jsonl")]
 
         Snapshot["<b>TelemetrySnapshot</b><br/>Immutable Telemetry Record"]
 
-        HWInventory <--> StateCache
-        AppConfig <--> ConfigFile
-        TrafficStore <--> TrafficFile
-
         LifecycleMgr -->|"Lifecycle triggers"| HWCoordinator
-        HWCoordinator -->|"Queries specs"| HWInventory
         HWCoordinator -->|"Reads config"| AppConfig
+        HWCoordinator -->|"Queries specs"| HWInventory
         HWCoordinator -->|"Updates metrics"| TrafficStore
         HWCoordinator ==>|"Builds snapshot"| Snapshot
+
+        AppConfig <--> ConfigFile
+        HWInventory <--> StateCache
+        TrafficStore <--> TrafficFile
+        StateCache ~~~ Snapshot
     end
 
     %% 3. HOST APPLICATION & UI SUBSYSTEM
     subgraph HostApp["LocalTelemetry.App (WPF) & IPC"]
         AppLifecycle["<b>App.xaml.cs</b><br/>DI Host & Event Dispatcher"]
 
-        OverlayMgr["<b>TaskbarOverlayManager.cs</b><br/>Multi-Monitor Coordinator"]
-        Alerts["<b>AlertService.cs</b><br/>Threshold Monitor"]
+        OverlayMgr["<b>TaskbarOverlayManager.cs</b><br/>Multi-Monitor & Gaming OSD"]
         SettingsWnd["<b>SettingsShell</b><br/>WebView2 Window"]
-
-        Overlay["<b>TaskbarOverlay.cs</b><br/>GDI+ Taskbar Band"]
-        Tray["<b>TrayIconManager.cs</b><br/>NotifyIcon Tooltip"]
-        Notifier["<b>LocalTelemetry.Notifier</b><br/>Named Pipe Toasts"]
-        SvelteUI["<b>Svelte 5 Settings UI</b><br/>TypeScript & Runes"]
+        Alerts["<b>AlertService.cs</b><br/>Threshold Monitor"]
         UpdateChecker["<b>UpdateCheckService.cs</b><br/>Release Client"]
+
+        Overlay["<b>TaskbarOverlay.cs & GamingOsdWindow</b><br/>GDI+ & Layered Overlays"]
+        Tray["<b>TrayIconManager.cs</b><br/>NotifyIcon Tooltip"]
+        SvelteUI["<b>Svelte 5 Settings UI</b><br/>Dashboard & Settings"]
+        Notifier["<b>LocalTelemetry.Notifier</b><br/>Named Pipe Toasts"]
         GitHubAPI["<b>GitHub Releases API</b><br/>Version Endpoint"]
 
         AppLifecycle ==>|"Updates display"| OverlayMgr
-        AppLifecycle ==>|"Evaluates alerts"| Alerts
         AppLifecycle -.->|"Hosts UI"| SettingsWnd
+        AppLifecycle ==>|"Evaluates alerts"| Alerts
         AppLifecycle ==>|"Checks version"| UpdateChecker
 
         OverlayMgr --> Overlay
         OverlayMgr -.-> Tray
-        Alerts -->|"Named Pipe"| Notifier
         SettingsWnd <-->|"WebMessage"| SvelteUI
+        Alerts -->|"Named Pipe"| Notifier
         UpdateChecker -->|"HTTPS"| GitHubAPI
     end
 
     %% INTER-LAYER DATA FLOWS
-    PawnIO -->|"CPU telemetry"| HWCoordinator
-    GPUApis -->|"GPU telemetry"| HWCoordinator
-    WinSensors -->|"Disk & net telemetry"| HWCoordinator
+    PawnIO --> HWCoordinator
+    GPUApis --> HWCoordinator
+    WinSensors --> HWCoordinator
     OSEvents -->|"OS notifications"| LifecycleMgr
 
-    LifecycleMgr -.->|"Topology change"| AppLifecycle
     Snapshot ==>|"SnapshotReady(snap)"| AppLifecycle
 
     %% STYLING & CLASSES
@@ -103,22 +102,22 @@ flowchart TD
 
 ## :sliders-horizontal: Configuration Engine (`AppSettings`)
 
-`AppSettings.cs` manages user preferences with atomic file persistence:
+`AppSettings.cs` manages user preferences with JSON persistence:
 
 - **Path Initialization**: Detects `app.mode` marker file at startup.
-  - If `app.mode` exists (installer mode), data routes to `%LOCALAPPDATA%\LocalTelemetry`.
-  - If absent (portable mode), data routes to the executable directory.
-- **Atomic Commits**: Writes configuration updates to a temporary file before replacing `settings.json` to prevent partial write corruption.
+    - If `app.mode` exists (installer mode), data routes to `%LOCALAPPDATA%\LocalTelemetry`.
+    - If absent (portable mode), data routes to the executable directory.
+- **Direct Persistence**: `AppSettings.Save()` ensures the parent directory exists, serializes in-memory preferences to `settings.json` using `System.Text.Json`, and logs any write errors.
 - **Schema Migration**: Automatically upgrades older configuration versions while preserving existing user preferences.
 
-### Atomic Persistence & Crash Resilience
+---
 
-To guarantee data integrity during sudden power failure, `AppSettings.Save()` uses a two-phase atomic write pattern:
+## :activity: Diagnostics, Demo Mode & Global Hotkeys
 
-1. Serializes in-memory preferences to a temporary file (`settings.json.tmp`) using `System.Text.Json`.
-2. Flushes file buffers to disk storage.
-3. Swaps the temporary file into `settings.json` using atomic file replacement (`File.Replace` with fallback).
-4. If a failure occurs mid-write, the existing `settings.json` remains intact, avoiding corrupted configurations.
+- **`TelemetryCompatibilityEvaluator`**: Evaluates runtime probes (`PawnIO`, `NVML`, `ADL`, `IGCL`, `WDDM`, `IntelPowerGadget`, `SRUM`) into a structured `CompatibilityReport` (`Active`, `Fallback`, or `Unavailable`).
+- **`SanitizedReportExporter`**: Generates a sanitized Markdown diagnostic report for GitHub issues by redacting usernames, hostnames, user profile paths, and MAC addresses.
+- **`DemoTelemetryProvider`**: Supplies deterministic `ISystemInfo`, `TelemetryProbeSnapshot`, and sinusoidal `TelemetrySnapshot` waveforms for `--demo` mode and UI tests.
+- **`GlobalHotkeyManager`**: Registers Win32 global hotkeys (`RegisterHotKey`) for Gaming OSD toggle, preset cycling, benchmark reset, and benchmark toggle.
 
 ---
 
@@ -126,7 +125,7 @@ To guarantee data integrity during sudden power failure, `AppSettings.Save()` us
 
 `HardwareMonitor.cs` coordinates periodic polling across all hardware subsystems:
 
-- Runs an asynchronous polling loop configured by `PollIntervalMs` (`1 s` to `5 s`).
+- Runs an asynchronous polling loop configured by `PollIntervalMs` (`1000`–`10000` ms; `1 s` or `5 s` in Settings UI).
 - Queries CPU registers, vendor GPU APIs, network adapter deltas, and storage performance counters.
 - Generates immutable `TelemetrySnapshot` records consumed by the taskbar overlay, tray tooltip, and alert service.
 - Halts inactive sensor loops when components are toggled off in Settings.

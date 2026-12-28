@@ -20,6 +20,7 @@ public sealed class IntelPowerGadget : IDisposable
     /// <summary>Gets whether the Intel Power Gadget library was initialized successfully.</summary>
     public bool IsAvailable { get; private set; }
 
+    /// <summary>Initializes a new instance of the <see cref="IntelPowerGadget"/> class.</summary>
     public IntelPowerGadget() : this(null) { }
 
     internal IntelPowerGadget(IIntelPowerGadgetNative? native)

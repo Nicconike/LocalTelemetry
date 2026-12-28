@@ -1,5 +1,5 @@
 using System.Reflection;
-using FluentAssertions;
+using AwesomeAssertions;
 using LocalTelemetry.App.Overlay;
 using LocalTelemetry.App.Settings;
 using LocalTelemetry.App.Win32;
@@ -53,10 +53,10 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
 
         manager.Show();
 
-        manager.GetActiveOverlays().Should().HaveCount(1);
-        manager.PrimaryOverlay.Should().NotBeNull();
-        createdOverlays.Should().HaveCount(1);
-        createdOverlays[0].TargetDisplay?.Id.Should().Be("primary");
+        _ = manager.GetActiveOverlays().Should().HaveCount(1);
+        _ = manager.PrimaryOverlay.Should().NotBeNull();
+        _ = createdOverlays.Should().HaveCount(1);
+        _ = (createdOverlays[0].TargetDisplay?.Id.Should().Be("primary"));
     }
 
     [Fact]
@@ -84,9 +84,9 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
 
         manager.Show();
 
-        manager.GetActiveOverlays().Should().HaveCount(2);
-        createdOverlays.Should().HaveCount(2);
-        createdOverlays.Select(o => o.TargetDisplay?.Id).Should().Contain(["primary", "display_2"]);
+        _ = manager.GetActiveOverlays().Should().HaveCount(2);
+        _ = createdOverlays.Should().HaveCount(2);
+        _ = createdOverlays.Select(o => o.TargetDisplay?.Id).Should().Contain(["primary", "display_2"]);
     }
 
     [Fact]
@@ -114,8 +114,8 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
 
         manager.Show();
 
-        manager.GetActiveOverlays().Should().HaveCount(1);
-        createdOverlays[0].TargetDisplay?.Id.Should().Be("display_2");
+        _ = manager.GetActiveOverlays().Should().HaveCount(1);
+        _ = (createdOverlays[0].TargetDisplay?.Id.Should().Be("display_2"));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         foreach (TaskbarOverlay overlay in createdOverlays)
         {
             FieldInfo? snapField = typeof(TaskbarOverlay).GetField("_snap", BindingFlags.NonPublic | BindingFlags.Instance);
-            snapField?.GetValue(overlay).Should().Be(snap);
+            _ = (snapField?.GetValue(overlay).Should().Be(snap));
         }
     }
 
@@ -175,11 +175,11 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         manager.OnDoubleClick += action => receivedAction = action;
 
         manager.Show();
-        created.Should().NotBeNull();
+        _ = created.Should().NotBeNull();
 
         created.OnDoubleClick?.Invoke("taskmanager");
 
-        receivedAction.Should().Be("taskmanager");
+        _ = receivedAction.Should().Be("taskmanager");
     }
 
     [Fact]
@@ -196,15 +196,15 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         ];
 
         SettingsDto dto = SettingsDtoMapping.ToDto(cfg);
-        dto.Overlay.DisplayMode.Should().Be("custom");
-        dto.Overlay.EnabledDisplays.Should().BeEquivalentTo("primary", "display_2");
-        dto.Overlay.DetectedDisplays.Should().HaveCount(2);
-        dto.Overlay.DetectedDisplays[0].Name.Should().Be("Primary Display");
+        _ = dto.Overlay.DisplayMode.Should().Be("custom");
+        _ = dto.Overlay.EnabledDisplays.Should().BeEquivalentTo("primary", "display_2");
+        _ = dto.Overlay.DetectedDisplays.Should().HaveCount(2);
+        _ = dto.Overlay.DetectedDisplays[0].Name.Should().Be("Primary Display");
 
         AppSettings targetCfg = new();
         SettingsDtoMapping.ApplyTo(targetCfg, dto);
-        targetCfg.Overlay.DisplayMode.Should().Be("custom");
-        targetCfg.Overlay.EnabledDisplays.Should().BeEquivalentTo("primary", "display_2");
+        _ = targetCfg.Overlay.DisplayMode.Should().Be("custom");
+        _ = targetCfg.Overlay.EnabledDisplays.Should().BeEquivalentTo("primary", "display_2");
     }
 
     [Fact]
@@ -231,9 +231,9 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
 
         manager.Show();
 
-        manager.GetActiveOverlays().Should().HaveCount(1);
-        createdOverlays.Should().HaveCount(1);
-        createdOverlays[0].TargetDisplay?.Id.Should().Be("display_2");
+        _ = manager.GetActiveOverlays().Should().HaveCount(1);
+        _ = createdOverlays.Should().HaveCount(1);
+        _ = (createdOverlays[0].TargetDisplay?.Id.Should().Be("display_2"));
     }
 
     [Fact]
@@ -259,9 +259,9 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
 
         manager.Show();
 
-        manager.GetActiveOverlays().Should().HaveCount(1);
-        createdOverlays.Should().HaveCount(1);
-        createdOverlays[0].TargetDisplay?.Id.Should().Be("primary");
+        _ = manager.GetActiveOverlays().Should().HaveCount(1);
+        _ = createdOverlays.Should().HaveCount(1);
+        _ = (createdOverlays[0].TargetDisplay?.Id.Should().Be("primary"));
     }
 
     [WpfFact]
@@ -284,18 +284,18 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         };
 
         // Before Show: properties return defaults
-        manager.IsTaskbarSpaceConstrained.Should().BeFalse();
-        manager.AvailableSlotWidth.Should().Be(0);
+        _ = manager.IsTaskbarSpaceConstrained.Should().BeFalse();
+        _ = manager.AvailableSlotWidth.Should().Be(0);
 
         bool constraintFired = false;
         manager.TaskbarSpaceConstraintChanged += (_, _) => constraintFired = true;
 
         manager.Show();
-        manager.GetActiveOverlays().Should().HaveCount(2);
+        _ = manager.GetActiveOverlays().Should().HaveCount(2);
 
         // Update existing overlays via SyncOverlays
         manager.SyncOverlays("Re-sync");
-        manager.GetActiveOverlays().Should().HaveCount(2);
+        _ = manager.GetActiveOverlays().Should().HaveCount(2);
 
         // Update snapshot, refresh, and hide while overlays active
         manager.UpdateSnapshot(new LocalTelemetry.Core.Models.TelemetrySnapshot { CpuUsagePct = 25f });
@@ -306,12 +306,12 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         // Remove obsolete overlay when display_2 disconnects
         displays.RemoveAt(1);
         manager.SyncOverlays("Disconnect");
-        manager.GetActiveOverlays().Should().HaveCount(1);
+        _ = manager.GetActiveOverlays().Should().HaveCount(1);
 
         // Forward constraint event via reflection
         MethodInfo? onConstraint = typeof(TaskbarOverlayManager).GetMethod("OnPrimaryConstraintChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        onConstraint!.Invoke(manager, [true, 180]);
-        constraintFired.Should().BeTrue();
+        _ = onConstraint!.Invoke(manager, [true, 180]);
+        _ = constraintFired.Should().BeTrue();
 
         // Timers, mouse hook, recovery, and display settings changed handler
         manager.PauseAllTimers();
@@ -320,11 +320,11 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         manager.RecoverTaskbars("TestRecovery");
 
         MethodInfo? onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        onDisplayChanged!.Invoke(manager, [null, EventArgs.Empty]);
+        _ = onDisplayChanged!.Invoke(manager, [null, EventArgs.Empty]);
 
         // Dispose and verify no-op paths after disposal
         manager.Dispose();
-        onDisplayChanged.Invoke(manager, [null, EventArgs.Empty]);
+        _ = onDisplayChanged.Invoke(manager, [null, EventArgs.Empty]);
         manager.RecoverTaskbars("AfterDispose");
         manager.SyncOverlays("AfterDispose");
     }
@@ -338,7 +338,7 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
         {
             TaskbarOverlayManager.SkipDisplaySettingsChangedHookForTesting = false;
             TaskbarOverlayManager manager = new(cfg);
-            manager.Should().NotBeNull();
+            _ = manager.Should().NotBeNull();
             manager.Dispose();
         }
         finally
@@ -359,11 +359,95 @@ public sealed class TaskbarOverlayManagerTests : IDisposable
             DisplayInfo.EnumerateDisplaysOverride = () => throw new InvalidOperationException("Simulated display change sync error");
             MethodInfo onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
             Func<object?> act = () => onDisplayChanged.Invoke(manager, [null, EventArgs.Empty]);
-            act.Should().NotThrow();
+            _ = act.Should().NotThrow();
         }
         finally
         {
             DisplayInfo.EnumerateDisplaysOverride = origEnum;
         }
+    }
+
+    [WpfFact]
+    public void TaskbarOverlayManager_PostDispose_And_HiddenGuards_AreHandledSafely()
+    {
+        AppSettings cfg = new()
+        {
+            Overlay = new OverlayConfig { Visible = false }
+        };
+        using TaskbarOverlayManager manager = new(cfg);
+
+        // UpdateSnapshot & RecoverTaskbars when Visible = false
+        manager.UpdateSnapshot(new TelemetrySnapshot());
+        manager.RecoverTaskbars("Hidden");
+
+        // RefreshOverlays & UpdateSnapshot & Dispose twice after Dispose
+        manager.Dispose();
+        manager.RefreshOverlays();
+        manager.UpdateSnapshot(new TelemetrySnapshot());
+        manager.Dispose();
+
+        _ = manager.GetActiveOverlays().Should().BeEmpty();
+    }
+
+    [WpfFact]
+    public void TaskbarOverlayManager_WireOverlayCallbacks_HwndChange_And_CustomFallback()
+    {
+        AppSettings cfg = new();
+        cfg.Overlay.Visible = true;
+        cfg.Overlay.DisplayMode = "custom";
+        cfg.Overlay.EnabledDisplays = ["missing_display"];
+
+        List<DisplayInfo> displays =
+        [
+            new() { Id = "primary", Index = 0, IsPrimary = true, FriendlyName = "Display 1", TaskbarHwnd = new IntPtr(0x1001) }
+        ];
+        DisplayInfo.EnumerateDisplaysOverride = () => displays;
+
+        bool showMenuCalled = false;
+        bool closeMenuCalled = false;
+        bool openSettingsCalled = false;
+        bool toggleCalled = false;
+        bool exitCalled = false;
+
+        using TaskbarOverlayManager manager = new(cfg)
+        {
+            OverlayFactory = (c, d) => new TaskbarOverlay(c, d),
+            ShowContextMenuAction = _ => showMenuCalled = true,
+            IsContextMenuOpen = () => true,
+            IsPointInsideContextMenu = _ => true,
+            GetContextMenuBounds = () => new Rectangle(0, 0, 100, 100),
+            CloseContextMenuAction = () => closeMenuCalled = true,
+            OnOpenSettingsRequested = () => openSettingsCalled = true,
+            OnToggleOverlayRequested = () => toggleCalled = true,
+            OnExitRequested = () => exitCalled = true,
+        };
+
+        // Custom display missing -> falls back to primary
+        manager.Show();
+        _ = manager.GetActiveOverlays().Should().HaveCount(1);
+
+        TaskbarOverlay overlay = manager.PrimaryOverlay;
+        overlay.ShowContextMenuAction?.Invoke(Point.Empty);
+        _ = (overlay.IsContextMenuOpen?.Invoke().Should().BeTrue());
+        _ = (overlay.IsPointInsideContextMenu?.Invoke(default).Should().BeTrue());
+        _ = (overlay.GetContextMenuBounds?.Invoke().Should().Be(new Rectangle(0, 0, 100, 100)));
+        overlay.CloseContextMenuAction?.Invoke();
+        overlay.OnOpenSettingsRequested?.Invoke();
+        overlay.OnToggleOverlayRequested?.Invoke();
+        overlay.OnExitRequested?.Invoke();
+
+        _ = showMenuCalled.Should().BeTrue();
+        _ = closeMenuCalled.Should().BeTrue();
+        _ = openSettingsCalled.Should().BeTrue();
+        _ = toggleCalled.Should().BeTrue();
+        _ = exitCalled.Should().BeTrue();
+
+        // UpdateExistingOverlay when TaskbarHwnd changes
+        displays[0] = displays[0] with { TaskbarHwnd = new IntPtr(0x9999) };
+        manager.SyncOverlays("HwndChanged");
+
+        // OnDisplaySettingsChanged while visible
+        MethodInfo onDisplayChanged = typeof(TaskbarOverlayManager).GetMethod("OnDisplaySettingsChanged", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        _ = onDisplayChanged.Invoke(manager, [null, EventArgs.Empty]);
     }
 }

@@ -3,7 +3,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue';
+
+let globalRenderSeq = 0;
 
 const props = defineProps({
     graph: {
@@ -99,6 +101,7 @@ const renderChart = async () => {
             flowchart: {
                 useMaxWidth: true,
                 htmlLabels: true,
+                curve: 'basis',
                 padding: 20,
                 subGraphTitleMargin: {
                     top: 12,
@@ -111,8 +114,10 @@ const renderChart = async () => {
             }
         });
 
+        await nextTick();
         const graphCode = decodeURIComponent(props.graph);
-        const { svg: svgCode } = await mermaid.render(props.id, graphCode);
+        const renderId = `${props.id}-${++globalRenderSeq}`;
+        const { svg: svgCode } = await mermaid.render(renderId, graphCode);
         renderCounter += 1;
         svg.value = `${svgCode} <span style="display: none">${renderCounter}</span>`;
     } catch (err) {
@@ -133,6 +138,10 @@ onMounted(async () => {
 
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     await renderChart();
+});
+
+watch(() => [props.graph, props.id], () => {
+    void renderChart();
 });
 
 onUnmounted(() => {
