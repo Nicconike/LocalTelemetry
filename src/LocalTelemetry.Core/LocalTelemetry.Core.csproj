@@ -10,8 +10,8 @@
         <Title>LocalTelemetry.Core</Title>
         <Authors>Nicconike</Authors>
         <Copyright>Copyright (c) 2026 Nicconike</Copyright>
-        <Description>Windows hardware telemetry library for CPU (Intel MSR and AMD SMN via PawnIO), GPU (NVML, ADL, IGCL, WDDM), disk SMART, battery, and SRUM network history.</Description>
-        <PackageTags>telemetry;hardware;monitoring;sensors;gpu;cpu;nvml;adl;igcl;wddm;pawnio;srum;windows</PackageTags>
+        <Description>Offline-first Windows hardware telemetry library for .NET. Reads CPU (Intel MSR/AMD SMN via PawnIO), GPU (NVML/ADL/IGCL/WDDM), ETW FPS/frame times, disk SMART, OEM fans, battery, and SRUM network history.</Description>
+        <PackageTags>telemetry;hardware;monitoring;sensors;gpu;cpu;nvml;adl;igcl;wddm;pawnio;srum;etw;fps;frametime;smart;fans;battery;diagnostics;windows</PackageTags>
         <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
         <PackageProjectUrl>https://nicconike.github.io/LocalTelemetry/</PackageProjectUrl>
         <RepositoryUrl>https://github.com/Nicconike/LocalTelemetry</RepositoryUrl>

@@ -48,12 +48,14 @@ jobs:
                           return;
                       }
 
+                      const apiHeaders = { "X-GitHub-Api-Version": "2026-03-10" };
                       for (const [issueNumber, commit] of commitByIssueNumber) {
                           try {
                               const { data: issue } = await github.rest.issues.get({
                                   owner: context.repo.owner,
                                   repo: context.repo.repo,
-                                  issue_number: issueNumber
+                                  issue_number: issueNumber,
+                                  headers: apiHeaders
                               });
 
                               if (issue.pull_request) {
@@ -71,7 +73,8 @@ jobs:
                                   owner: context.repo.owner,
                                   repo: context.repo.repo,
                                   issue_number: issueNumber,
-                                  body: `Closed via commit ${commit.id} on \`develop\`:\n> ${commitHeadline}`
+                                  body: `Closed via commit ${commit.id} on \`develop\`:\n> ${commitHeadline}`,
+                                  headers: apiHeaders
                               });
 
                               await github.rest.issues.update({
@@ -79,7 +82,8 @@ jobs:
                                   repo: context.repo.repo,
                                   issue_number: issueNumber,
                                   state: "closed",
-                                  state_reason: "completed"
+                                  state_reason: "completed",
+                                  headers: apiHeaders
                               });
 
                               core.info(`Closed issue #${issueNumber} via ${commit.id}.`);
@@ -105,7 +109,8 @@ jobs:
                           owner: context.repo.owner,
                           repo: context.repo.repo,
                           issue_number: context.payload.issue.number,
-                          name: 'Needs-Author-Feedback'
+                          name: 'Needs-Author-Feedback',
+                          headers: { "X-GitHub-Api-Version": "2026-03-10" }
                       }).catch(() => {});
 
     close-stale:

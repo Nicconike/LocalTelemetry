@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Reflection;
@@ -7,8 +8,21 @@ using Xunit;
 
 namespace LocalTelemetry.Core.Tests.Hardware;
 
-public class WindowsNetworkUsageProviderTests
+[Collection("TrafficHistory")]
+public sealed class WindowsNetworkUsageProviderTests : IDisposable
 {
+    private readonly Func<ProcessStartInfo, int?>? _priorProcessRunner;
+
+    public WindowsNetworkUsageProviderTests()
+    {
+        _priorProcessRunner = EseNetworkUsageReader.ProcessRunner;
+        EseNetworkUsageReader.ProcessRunner = _ => 1;
+    }
+
+    public void Dispose()
+    {
+        EseNetworkUsageReader.ProcessRunner = _priorProcessRunner;
+    }
     [Fact]
     public void WindowsNetworkUsageProvider_GetWindowsInstallDate_ReturnsValidDate()
     {
@@ -16,7 +30,6 @@ public class WindowsNetworkUsageProviderTests
         installDate.Should().BeBefore(DateTime.UtcNow);
         installDate.Year.Should().BeGreaterThan(2000);
     }
-
 
     [Fact]
     public void WindowsNetworkUsageRecord_PropertiesSetAndGet()

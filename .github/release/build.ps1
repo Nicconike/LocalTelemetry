@@ -43,8 +43,12 @@ dotnet publish src/LocalTelemetry.App/LocalTelemetry.App.csproj `
     -r win-x64 `
     --no-self-contained `
     -p:PublishSingleFile=true `
+    -p:DebugType=none `
+    -p:DebugSymbols=false `
     -p:MinVerVersionOverride=$Version `
     -o ./publish
+
+Get-ChildItem -Path ./publish -Include *.pdb, *.xml -Recurse -File | Remove-Item -Force
 
 Write-Host "Packing LocalTelemetry.Core NuGet package..."
 dotnet pack src/LocalTelemetry.Core/LocalTelemetry.Core.csproj `

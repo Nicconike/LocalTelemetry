@@ -6,12 +6,12 @@ Powers the [LocalTelemetry](https://github.com/Nicconike/LocalTelemetry) taskbar
 
 ## Capabilities
 
-- **CPU Sensors**: Clocks, package wattage, and temperatures via Intel MSR and AMD SMN registers (using the signed [PawnIO](https://github.com/namazso/PawnIO) kernel driver) with ACPI fallbacks.
-- **GPU Telemetry & Processes**: Dedicated and integrated GPU usage, temperatures, clocks, power draw, VRAM, and active GPU processes via NVIDIA (`NVML`), AMD (`ADL`), Intel (`IGCL`), Windows `WDDM`, and `PDH`.
+- **CPU Sensors**: Clocks, package wattage, base/max TDP limits, and temperatures via Intel MSR and AMD SMN registers (using the signed [PawnIO](https://github.com/namazso/PawnIO) kernel driver) with ACPI fallbacks.
+- **GPU Telemetry & Processes**: Dedicated and integrated GPU usage, temperatures, clocks, power draw, base/max TGP limits, VRAM, and active GPU processes via NVIDIA (`NVML`), AMD (`ADL`), Intel (`IGCL`), Windows `WDDM`, and `PDH`.
 - **Storage, Battery & OEM Fans**: Disk SMART health, temperatures, remaining life percentage, TBW/TBR, I/O throughput, laptop battery charge/discharge wattage, and Lenovo/ASUS WMI fan speeds.
 - **Game Detection & ETW FPS**: Automatic game discovery, foreground 3D process detection, and ETW frame-time aggregation (`EtwFpsCaptureProvider`, `FrameTimeAggregator`).
 - **Network Usage & SRUM History**: Real-time interface speeds, JSONL daily history persistence, and Windows SRUM (`SRUDB.dat`) backfill.
-- **Hardware Fingerprinting & Diagnostics**: Automatic CPU, GPU, RAM, motherboard, disk, and OEM brand color detection, plus `TelemetryCompatibilityEvaluator`, `SanitizedReportExporter`, and `DemoTelemetryProvider`.
+- **Hardware State Caching & Diagnostics**: Cached static hardware inventory (`hardware_state.json`), OEM brand colors, `TelemetryCompatibility`, `SanitizedReportExporter`, and `DemoTelemetryProvider`.
 
 ## Requirements
 
