@@ -180,6 +180,13 @@ public sealed class FrameTimeAggregatorTests
             string content = File.ReadAllText(savedPath);
             Assert.Contains("# Process=Cyberpunk2077,Frames=2", content);
             Assert.Contains("TimestampMs,FrameTimeMs,InstantFps,PresentMode", content);
+
+            // Empty process name fallback + empty outputDir skips CSV write
+            _ = agg.ToggleBenchmarkRecording(777, "   ", string.Empty, out _);
+            agg.RecordPresent(777, "   ", 2000.0, "DXGI");
+            agg.RecordPresent(777, "   ", 2016.0, "DXGI");
+            _ = agg.ToggleBenchmarkRecording(777, "   ", string.Empty, out string? skippedPath);
+            Assert.Null(skippedPath);
         }
         finally
         {
@@ -187,6 +194,33 @@ public sealed class FrameTimeAggregatorTests
             {
                 Directory.Delete(tempDir, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    public void BuildSnapshot_CoversSingleFrameEmptyWindowAndSessionRingEviction()
+    {
+        FrameTimeAggregator agg = new(historyCapacity: 4);
+        const int pid = 5150;
+
+        // Single present leaves _windowSamples empty in BuildSnapshot
+        agg.RecordPresent(pid, "solo", 1000.0);
+        FrameTimeSnapshot singleSnap = agg.GetSnapshot(pid, 1010.0);
+        Assert.Equal(pid, singleSnap.TargetProcessId);
+        Assert.Equal(0f, singleSnap.CurrentFps);
+
+        // Push 65 snapshot ticks separated by 500ms to hit _recentFpsSnapshots.Count >= 60 dequeue
+        double t = 1000.0;
+        for (int tick = 0; tick < 65; tick++)
+        {
+            for (int f = 0; f < 5; f++)
+            {
+                t += 16.0;
+                agg.RecordPresent(pid, "solo", t);
+            }
+            FrameTimeSnapshot snap = agg.GetSnapshot(pid, t + 5.0);
+            Assert.True(snap.CurrentFps > 0f);
+            t += 450.0;
         }
     }
 }

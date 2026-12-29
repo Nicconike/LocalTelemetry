@@ -89,6 +89,8 @@ export function requestInstalledFonts(): void { post('getInstalledFonts'); }
 
 export function browseOsdFont(): void { post('browseOsdFont'); }
 
+export function applyOsdPreset(preset: string, savedPresets?: Record<string, unknown>): void { post('applyOsdPreset', { preset, savedPresets }); }
+
 export function requestTrafficHistoryAll(): void { post('getTrafficHistoryAll'); }
 
 export function requestHistoryData(year: number, month: number): void { post('getHistoryData', { year, month }); }
@@ -111,6 +113,14 @@ export function openFolder(target: 'app' | 'data' | 'logs' | { path: string }): 
 }
 export function openUrl(url: string): void { post('openUrl', { url }); }
 export function checkForUpdates(force = true): void { post('checkForUpdates', { force }); }
+export function downloadAndInstallUpdate(payload: {
+    installerUrl?: string;
+    portableZipUrl?: string;
+    checksumsUrl?: string;
+}): void {
+    post('downloadAndInstallUpdate', payload);
+}
+export function cancelUpdateDownload(): void { post('cancelUpdateDownload'); }
 export function copyDiagnosticReport(): void { post('copyDiagnosticReport'); }
 export function requestTelemetrySnapshot(): void { post('getTelemetrySnapshot'); }
 export function requestTaskbarItems(): void { post('getTaskbarItems'); }

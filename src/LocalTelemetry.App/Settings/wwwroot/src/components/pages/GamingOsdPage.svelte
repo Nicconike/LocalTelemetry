@@ -13,6 +13,7 @@
         browseOsdGameFolder,
         requestInstalledFonts,
         browseOsdFont,
+        applyOsdPreset,
         onMessage,
     } from "../../lib/bridge.ts";
     import Toggle from "../ui/Toggle.svelte";
@@ -28,20 +29,196 @@
 
     const presetOptions = [
         { value: "minimal", label: "Minimal FPS (Casual)" },
-        { value: "compact", label: "Compact Gaming (Default)" },
+        { value: "compact", label: "Gaming (Default)" },
         { value: "esports", label: "Competitive / Esports" },
         { value: "thermals", label: "Thermals & Fans" },
         { value: "laptop", label: "Laptop / Battery" },
         { value: "enthusiast", label: "Enthusiast" },
         { value: "benchmark", label: "Benchmark / Frame Pacing" },
-        { value: "custom", label: "Custom", disabled: true },
+        { value: "custom", label: "Custom" },
     ];
 
-    let availablePresetOptions = $derived(
-        isDesktop
+    let availablePresetOptions = $derived.by(() => {
+        const base = isDesktop
             ? presetOptions.filter((p) => p.value !== "laptop")
-            : presetOptions,
+            : presetOptions;
+        const savedNames = Object.keys(
+            $settings?.gamingOsd?.savedPresets ?? {},
+        );
+        if (savedNames.length === 0) return base;
+        const customEntry = base[base.length - 1];
+        const savedEntries = savedNames.map((name) => ({
+            value: name,
+            label: `${name} (Saved)`,
+        }));
+        return [...base.slice(0, -1), ...savedEntries, customEntry];
+    });
+
+    let cycleCandidatePresets = $derived(
+        availablePresetOptions.filter((p) => p.value !== "custom"),
     );
+
+    let showSavePresetInput = $state(false);
+    let newPresetName = $state("");
+
+    const reservedPresetNames = new Set([
+        "minimal",
+        "compact",
+        "esports",
+        "thermals",
+        "laptop",
+        "enthusiast",
+        "benchmark",
+        "custom",
+    ]);
+
+    let activePresetLabel = $derived(
+        availablePresetOptions.find(
+            (p) => p.value === $settings?.gamingOsd?.preset,
+        )?.label ??
+            $settings?.gamingOsd?.preset ??
+            "Custom",
+    );
+
+    let trimmedPresetName = $derived(newPresetName.trim().replace(/\s+/g, " "));
+    let savePresetError = $derived.by(() => {
+        if (!showSavePresetInput) return "";
+        if (!trimmedPresetName) return "Enter a preset name.";
+        if (trimmedPresetName.length > 32)
+            return "Preset name must be 32 characters or fewer.";
+        if (/[<>\\/]/.test(trimmedPresetName))
+            return "Avoid < > / \\ characters.";
+        if (reservedPresetNames.has(trimmedPresetName.toLowerCase())) {
+            return "Cannot overwrite a built-in preset name.";
+        }
+        return "";
+    });
+
+    function saveCustomPreset() {
+        const name = trimmedPresetName;
+        if (!name || savePresetError || !$settings?.gamingOsd) return;
+        const osd = $settings.gamingOsd;
+        const profile = {
+            layout: osd.layout,
+            graphHeightPx: osd.graphHeightPx,
+            showTargetProcess: osd.showTargetProcess,
+            showInlineBars: osd.showInlineBars,
+            showFps: osd.showFps,
+            showOnePercentLow: osd.showOnePercentLow,
+            showZeroPointOnePercentLow: osd.showZeroPointOnePercentLow,
+            showMinFps: osd.showMinFps,
+            showAvgFps: osd.showAvgFps,
+            showMaxFps: osd.showMaxFps,
+            showPresentMode: osd.showPresentMode,
+            showFrameTimeMs: osd.showFrameTimeMs,
+            showFrameTimeGraph: osd.showFrameTimeGraph,
+            showGpuUsage: osd.showGpuUsage,
+            showGpuTemp: osd.showGpuTemp,
+            showGpuClock: osd.showGpuClock,
+            showGpuMemClock: !!osd.showGpuMemClock,
+            showGpuPower: osd.showGpuPower,
+            showVram: osd.showVram,
+            showVramPct: !!osd.showVramPct,
+            showGpuFan: !!osd.showGpuFan,
+            showGpuFanPct: !!osd.showGpuFanPct,
+            showCpuUsage: osd.showCpuUsage,
+            showCpuTemp: osd.showCpuTemp,
+            showCpuClock: osd.showCpuClock,
+            showCpuPower: osd.showCpuPower,
+            showCpuFan: !!osd.showCpuFan,
+            showRamUsed: osd.showRamUsed,
+            showRamPct: osd.showRamPct,
+            showCommitUsed: !!osd.showCommitUsed,
+            showDiskIo: !!osd.showDiskIo,
+            showDiskTemp: !!osd.showDiskTemp,
+            showNetDown: osd.showNetDown,
+            showNetUp: osd.showNetUp,
+            showBatteryPct: osd.showBatteryPct,
+            showBatteryPower: osd.showBatteryPower,
+            showSystemClock: osd.showSystemClock,
+            showLimitIndicators: !!osd.showLimitIndicators,
+        };
+        settings.update((s) => {
+            if (!s?.gamingOsd) return s;
+            return {
+                ...s,
+                gamingOsd: {
+                    ...s.gamingOsd,
+                    preset: name as any,
+                    savedPresets: {
+                        ...(s.gamingOsd.savedPresets ?? {}),
+                        [name]: profile,
+                    },
+                },
+            };
+        });
+        newPresetName = "";
+        showSavePresetInput = false;
+    }
+
+    function deleteSavedPreset(name: string) {
+        settings.update((s) => {
+            if (!s?.gamingOsd) return s;
+            const nextSaved = { ...(s.gamingOsd.savedPresets ?? {}) };
+            delete nextSaved[name];
+            const nextCycle = (s.gamingOsd.hotkeyCyclePresets ?? []).filter(
+                (p) => p !== name,
+            );
+            const nextPerGame = { ...(s.gamingOsd.perGamePresets ?? {}) };
+            for (const [proc, pName] of Object.entries(nextPerGame)) {
+                if (pName === name) delete nextPerGame[proc];
+            }
+            return {
+                ...s,
+                gamingOsd: {
+                    ...s.gamingOsd,
+                    preset:
+                        s.gamingOsd.preset === name
+                            ? ("custom" as any)
+                            : s.gamingOsd.preset,
+                    savedPresets: nextSaved,
+                    hotkeyCyclePresets: nextCycle,
+                    perGamePresets: nextPerGame,
+                },
+            };
+        });
+    }
+
+    function toggleCyclePreset(presetKey: string) {
+        settings.update((s) => {
+            if (!s?.gamingOsd) return s;
+            const current = s.gamingOsd.hotkeyCyclePresets ?? [];
+            const effective =
+                current.length > 0
+                    ? current
+                    : cycleCandidatePresets.map((p) => p.value);
+            const exists = effective.includes(presetKey);
+            const next = exists
+                ? effective.filter((p) => p !== presetKey)
+                : [...effective, presetKey];
+            if (next.length === 0) return s;
+            return {
+                ...s,
+                gamingOsd: { ...s.gamingOsd, hotkeyCyclePresets: next },
+            };
+        });
+    }
+
+    function setPerGamePreset(processName: string, presetKey: string) {
+        settings.update((s) => {
+            if (!s?.gamingOsd) return s;
+            const next = { ...(s.gamingOsd.perGamePresets ?? {}) };
+            if (!presetKey) {
+                delete next[processName];
+            } else {
+                next[processName] = presetKey;
+            }
+            return {
+                ...s,
+                gamingOsd: { ...s.gamingOsd, perGamePresets: next },
+            };
+        });
+    }
 
     const refreshOptions = [
         { value: 1000, label: "1s (1 Hz)" },
@@ -112,7 +289,11 @@
                 document.fonts.add(loaded);
             });
         } catch (err) {
-            console.debug("Skipping custom font preview registration:", fontFamily, err);
+            console.debug(
+                "Skipping custom font preview registration:",
+                fontFamily,
+                err,
+            );
         }
     }
 
@@ -326,14 +507,55 @@
         }
 
         if (osd.showDiskIo || osd.showDiskTemp) {
-            const diskParts: string[] = [];
-            if (osd.showDiskIo) diskParts.push("R 145 / W 12 MB/s");
-            if (osd.showDiskTemp) diskParts.push("44°C");
-            items.push({
-                label: "DISK",
-                value: diskParts.join("  "),
-                color: "#a78bfa",
-            });
+            const getDiskBase = (raw: string) => {
+                if (!raw) return "DISK";
+                const lower = raw.toLowerCase();
+                if (lower.includes("nvme")) return "NVMe";
+                if (lower.includes("hdd")) return "HDD";
+                if (lower.includes("sata")) return "SATA";
+                return raw;
+            };
+            const detectedDisks = $systemInfo?.disks ?? [];
+            if (detectedDisks.length > 0) {
+                detectedDisks.forEach((disk, di) => {
+                    const base = getDiskBase(
+                        disk.busType || disk.displayType || "",
+                    );
+                    let sameCount = 0;
+                    let pos = 0;
+                    detectedDisks.forEach((other, oi) => {
+                        if (
+                            getDiskBase(
+                                other.busType || other.displayType || "",
+                            ).toLowerCase() === base.toLowerCase()
+                        ) {
+                            sameCount++;
+                            if (oi <= di) pos++;
+                        }
+                    });
+                    const label = sameCount > 1 ? `${base}${pos}` : base;
+                    const diskParts: string[] = [];
+                    if (osd.showDiskIo)
+                        diskParts.push(
+                            di === 0 ? "R 145 / W 12 MB/s" : "R 0 / W 2 MB/s",
+                        );
+                    if (osd.showDiskTemp) diskParts.push(`${44 + di * 2}°C`);
+                    items.push({
+                        label,
+                        value: diskParts.join("  "),
+                        color: "#a78bfa",
+                    });
+                });
+            } else {
+                const diskParts: string[] = [];
+                if (osd.showDiskIo) diskParts.push("R 145 / W 12 MB/s");
+                if (osd.showDiskTemp) diskParts.push("44°C");
+                items.push({
+                    label: "DISK",
+                    value: diskParts.join("  "),
+                    color: "#a78bfa",
+                });
+            }
         }
 
         if (osd.showNetDown || osd.showNetUp) {
@@ -537,6 +759,26 @@
                 }
             },
         );
+        const unsubPresetApplied = onMessage("osdPresetApplied", (payload) => {
+            const dto = payload as Partial<
+                NonNullable<typeof $settings>["gamingOsd"]
+            > | null;
+            if (!dto) return;
+            settings.update((s) => {
+                if (!s?.gamingOsd) return s;
+                return {
+                    ...s,
+                    gamingOsd: {
+                        ...s.gamingOsd,
+                        ...dto,
+                        savedPresets: s.gamingOsd.savedPresets,
+                        perGamePresets: s.gamingOsd.perGamePresets,
+                        hotkeyCyclePresets: s.gamingOsd.hotkeyCyclePresets,
+                        targetProcessName: s.gamingOsd.targetProcessName,
+                    },
+                };
+            });
+        });
         requestInstalledFonts();
         return () => {
             unsubExe();
@@ -544,6 +786,7 @@
             unsubFonts();
             unsubImportedFont();
             unsubCustomFontData();
+            unsubPresetApplied();
         };
     });
 
@@ -588,237 +831,30 @@
         requestDiscoveredGames(nextFolders);
     }
 
+    function markCustomPreset() {
+        settings.update((s) => {
+            if (!s?.gamingOsd || s.gamingOsd.preset === "custom") return s;
+            return {
+                ...s,
+                gamingOsd: { ...s.gamingOsd, preset: "custom" as any },
+            };
+        });
+    }
+
     function applyPreset(preset: string) {
+        if (!preset) return;
+        if (preset === "custom") {
+            markCustomPreset();
+            return;
+        }
         settings.update((s) => {
             if (!s?.gamingOsd) return s;
-            const osd = { ...s.gamingOsd, preset: preset as any };
-            if (preset === "minimal") {
-                Object.assign(osd, {
-                    layout: "horizontal",
-                    showFps: true,
-                    showOnePercentLow: false,
-                    showZeroPointOnePercentLow: false,
-                    showMinFps: false,
-                    showAvgFps: false,
-                    showMaxFps: false,
-                    showPresentMode: false,
-                    showFrameTimeMs: false,
-                    showFrameTimeGraph: false,
-                    showInlineBars: false,
-                    showGpuUsage: false,
-                    showGpuTemp: false,
-                    showGpuClock: false,
-                    showGpuPower: false,
-                    showVram: false,
-                    showCpuUsage: false,
-                    showCpuTemp: false,
-                    showCpuClock: false,
-                    showCpuPower: false,
-                    showRamUsed: false,
-                    showRamPct: false,
-                    showNetDown: false,
-                    showNetUp: false,
-                    showBatteryPct: false,
-                    showBatteryPower: false,
-                    showSystemClock: false,
-                });
-            } else if (preset === "compact") {
-                Object.assign(osd, {
-                    layout: "vertical",
-                    showFps: true,
-                    showOnePercentLow: false,
-                    showZeroPointOnePercentLow: false,
-                    showMinFps: false,
-                    showAvgFps: false,
-                    showMaxFps: false,
-                    showPresentMode: false,
-                    showFrameTimeMs: false,
-                    showFrameTimeGraph: false,
-                    showInlineBars: false,
-                    graphHeightPx: 32,
-                    showGpuUsage: true,
-                    showGpuTemp: true,
-                    showGpuClock: false,
-                    showGpuPower: true,
-                    showVram: false,
-                    showCpuUsage: true,
-                    showCpuTemp: true,
-                    showCpuClock: false,
-                    showCpuPower: true,
-                    showRamUsed: true,
-                    showRamPct: true,
-                    showNetDown: false,
-                    showNetUp: false,
-                    showBatteryPct: false,
-                    showBatteryPower: false,
-                    showSystemClock: false,
-                });
-            } else if (preset === "esports") {
-                Object.assign(osd, {
-                    layout: "vertical",
-                    showFps: true,
-                    showOnePercentLow: true,
-                    showZeroPointOnePercentLow: false,
-                    showMinFps: false,
-                    showAvgFps: false,
-                    showMaxFps: false,
-                    showPresentMode: false,
-                    showFrameTimeMs: true,
-                    showFrameTimeGraph: false,
-                    showInlineBars: false,
-                    showGpuUsage: false,
-                    showGpuTemp: true,
-                    showGpuClock: false,
-                    showGpuPower: false,
-                    showVram: false,
-                    showVramPct: false,
-                    showGpuFan: false,
-                    showCpuUsage: false,
-                    showCpuTemp: true,
-                    showCpuClock: false,
-                    showCpuPower: false,
-                    showCpuFan: false,
-                    showRamUsed: false,
-                    showRamPct: false,
-                    showNetDown: false,
-                    showNetUp: false,
-                    showBatteryPct: false,
-                    showBatteryPower: false,
-                    showSystemClock: false,
-                    showLimitIndicators: false,
-                });
-            } else if (preset === "thermals") {
-                Object.assign(osd, {
-                    layout: "vertical",
-                    showFps: true,
-                    showOnePercentLow: false,
-                    showZeroPointOnePercentLow: false,
-                    showMinFps: false,
-                    showAvgFps: false,
-                    showMaxFps: false,
-                    showPresentMode: false,
-                    showFrameTimeMs: false,
-                    showFrameTimeGraph: false,
-                    showInlineBars: false,
-                    showGpuUsage: true,
-                    showGpuTemp: true,
-                    showGpuClock: false,
-                    showGpuPower: true,
-                    showVram: false,
-                    showVramPct: false,
-                    showGpuFan: true,
-                    showCpuUsage: true,
-                    showCpuTemp: true,
-                    showCpuClock: false,
-                    showCpuPower: true,
-                    showCpuFan: true,
-                    showRamUsed: false,
-                    showRamPct: false,
-                    showNetDown: false,
-                    showNetUp: false,
-                    showBatteryPct: false,
-                    showBatteryPower: false,
-                    showSystemClock: false,
-                    showLimitIndicators: true,
-                });
-            } else if (preset === "laptop") {
-                Object.assign(osd, {
-                    layout: "vertical",
-                    showFps: true,
-                    showOnePercentLow: false,
-                    showZeroPointOnePercentLow: false,
-                    showMinFps: false,
-                    showAvgFps: false,
-                    showMaxFps: false,
-                    showPresentMode: false,
-                    showFrameTimeMs: false,
-                    showFrameTimeGraph: false,
-                    showInlineBars: false,
-                    showGpuUsage: true,
-                    showGpuTemp: true,
-                    showGpuClock: false,
-                    showGpuPower: true,
-                    showVram: false,
-                    showVramPct: false,
-                    showGpuFan: false,
-                    showCpuUsage: true,
-                    showCpuTemp: true,
-                    showCpuClock: false,
-                    showCpuPower: true,
-                    showCpuFan: false,
-                    showRamUsed: true,
-                    showRamPct: true,
-                    showNetDown: false,
-                    showNetUp: false,
-                    showBatteryPct: true,
-                    showBatteryPower: true,
-                    showSystemClock: true,
-                    showLimitIndicators: false,
-                });
-            } else if (preset === "enthusiast") {
-                Object.assign(osd, {
-                    layout: "vertical",
-                    showFps: true,
-                    showOnePercentLow: true,
-                    showZeroPointOnePercentLow: false,
-                    showMinFps: false,
-                    showAvgFps: false,
-                    showMaxFps: false,
-                    showPresentMode: false,
-                    showFrameTimeMs: true,
-                    showFrameTimeGraph: false,
-                    showGpuUsage: true,
-                    showGpuTemp: true,
-                    showGpuClock: true,
-                    showGpuPower: true,
-                    showVram: true,
-                    showVramPct: false,
-                    showGpuFan: false,
-                    showCpuUsage: true,
-                    showCpuTemp: true,
-                    showCpuClock: true,
-                    showCpuPower: true,
-                    showCpuFan: false,
-                    showRamUsed: true,
-                    showRamPct: true,
-                    showNetDown: false,
-                    showNetUp: false,
-                    showBatteryPct: false,
-                    showBatteryPower: false,
-                    showSystemClock: false,
-                    showLimitIndicators: true,
-                });
-            } else if (preset === "benchmark") {
-                Object.assign(osd, {
-                    layout: "vertical",
-                    showFps: true,
-                    showOnePercentLow: true,
-                    showZeroPointOnePercentLow: true,
-                    showMinFps: true,
-                    showAvgFps: true,
-                    showMaxFps: true,
-                    showPresentMode: true,
-                    showFrameTimeMs: true,
-                    showFrameTimeGraph: true,
-                    graphHeightPx: 48,
-                    showGpuUsage: true,
-                    showGpuTemp: true,
-                    showGpuClock: false,
-                    showGpuPower: true,
-                    showVram: false,
-                    showCpuUsage: true,
-                    showCpuTemp: true,
-                    showCpuClock: false,
-                    showCpuPower: true,
-                    showRamUsed: false,
-                    showRamPct: false,
-                    showNetDown: false,
-                    showNetUp: false,
-                    showSystemClock: false,
-                });
-            }
-            return { ...s, gamingOsd: osd };
+            return {
+                ...s,
+                gamingOsd: { ...s.gamingOsd, preset: preset as any },
+            };
         });
+        applyOsdPreset(preset, $settings?.gamingOsd?.savedPresets);
     }
 
     function handleHotkeyKeyDown(field: HotkeyField, e: KeyboardEvent) {
@@ -1041,6 +1077,11 @@
                         {/if}
                     </div>
                 </div>
+                <div class="preview-footer">
+                    <span class="active-preset-pill" title="Active OSD preset">
+                        Preset: {activePresetLabel}
+                    </span>
+                </div>
             {/if}
         </SectionCard>
 
@@ -1107,6 +1148,78 @@
                             options={refreshOptions}
                         />
                     </div>
+                    {#if $settings.gamingOsd.preset === "custom" || $settings.gamingOsd.savedPresets?.[$settings.gamingOsd.preset]}
+                        <div class="preset-manage-bar">
+                            {#if $settings.gamingOsd.preset === "custom"}
+                                {#if !showSavePresetInput}
+                                    <button
+                                        type="button"
+                                        class="action-btn"
+                                        onclick={() => {
+                                            showSavePresetInput = true;
+                                        }}
+                                    >
+                                        Save As...
+                                    </button>
+                                {:else}
+                                    <div class="save-preset-inline">
+                                        <input
+                                            type="text"
+                                            class="text-input"
+                                            maxlength={32}
+                                            placeholder="Custom preset name..."
+                                            bind:value={newPresetName}
+                                            onkeydown={(e) => {
+                                                if (
+                                                    e.key === "Enter" &&
+                                                    !savePresetError
+                                                ) {
+                                                    saveCustomPreset();
+                                                } else if (e.key === "Escape") {
+                                                    showSavePresetInput = false;
+                                                    newPresetName = "";
+                                                }
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            class="action-btn"
+                                            disabled={!!savePresetError}
+                                            onclick={() => saveCustomPreset()}
+                                        >
+                                            Save
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="action-btn subtle"
+                                            onclick={() => {
+                                                showSavePresetInput = false;
+                                                newPresetName = "";
+                                            }}
+                                        >
+                                            Cancel
+                                        </button>
+                                    </div>
+                                    {#if savePresetError && newPresetName.length > 0}
+                                        <div class="preset-validation-error">
+                                            {savePresetError}
+                                        </div>
+                                    {/if}
+                                {/if}
+                            {:else if $settings.gamingOsd.savedPresets?.[$settings.gamingOsd.preset]}
+                                <button
+                                    type="button"
+                                    class="action-btn subtle"
+                                    onclick={() =>
+                                        deleteSavedPreset(
+                                            $settings.gamingOsd!.preset,
+                                        )}
+                                >
+                                    Delete Saved Preset
+                                </button>
+                            {/if}
+                        </div>
+                    {/if}
                     <div class="osd-target-row">
                         <Select
                             bind:value={$settings.gamingOsd.targetProcessName}
@@ -1182,64 +1295,69 @@
                             bind:value={$settings.gamingOsd.layout}
                             label="HUD Layout"
                             options={layoutOptions}
+                            onchange={markCustomPreset}
                         />
                     </div>
-                    <Slider
-                        bind:value={$settings.gamingOsd.offsetX}
-                        label="Horizontal Margin (X)"
-                        min={0}
-                        max={200}
-                        step={2}
-                        unit=" px"
-                        defaultValue={0}
-                    />
-                    <Slider
-                        bind:value={$settings.gamingOsd.offsetY}
-                        label="Vertical Margin (Y)"
-                        min={0}
-                        max={200}
-                        step={2}
-                        unit=" px"
-                        defaultValue={0}
-                    />
-                    <Slider
-                        value={Math.round($settings.gamingOsd.scale * 100)}
-                        label="OSD Scale"
-                        min={75}
-                        max={175}
-                        step={5}
-                        unit="%"
-                        defaultValue={100}
-                        oninput={(e: Event) => {
-                            const n = Number(
-                                (e.currentTarget as HTMLInputElement).value,
-                            );
-                            if (!isNaN(n)) {
-                                settings.update((s) =>
-                                    s?.gamingOsd
-                                        ? {
-                                              ...s,
-                                              gamingOsd: {
-                                                  ...s.gamingOsd,
-                                                  scale: Number(
-                                                      (n / 100).toFixed(2),
-                                                  ),
-                                              },
-                                          }
-                                        : s,
+                    <div class="slider-pair-grid">
+                        <Slider
+                            bind:value={$settings.gamingOsd.offsetX}
+                            label="Horizontal Margin (X)"
+                            min={0}
+                            max={200}
+                            step={2}
+                            unit=" px"
+                            defaultValue={0}
+                        />
+                        <Slider
+                            bind:value={$settings.gamingOsd.offsetY}
+                            label="Vertical Margin (Y)"
+                            min={0}
+                            max={200}
+                            step={2}
+                            unit=" px"
+                            defaultValue={0}
+                        />
+                    </div>
+                    <div class="slider-pair-grid">
+                        <Slider
+                            value={Math.round($settings.gamingOsd.scale * 100)}
+                            label="OSD Scale"
+                            min={75}
+                            max={175}
+                            step={5}
+                            unit="%"
+                            defaultValue={100}
+                            oninput={(e: Event) => {
+                                const n = Number(
+                                    (e.currentTarget as HTMLInputElement).value,
                                 );
-                            }
-                        }}
-                    />
-                    <Slider
-                        bind:value={$settings.gamingOsd.paddingPx}
-                        label="Card Padding"
-                        min={0}
-                        max={24}
-                        step={1}
-                        unit=" px"
-                        defaultValue={0}
-                    />
+                                if (!isNaN(n)) {
+                                    settings.update((s) =>
+                                        s?.gamingOsd
+                                            ? {
+                                                  ...s,
+                                                  gamingOsd: {
+                                                      ...s.gamingOsd,
+                                                      scale: Number(
+                                                          (n / 100).toFixed(2),
+                                                      ),
+                                                  },
+                                              }
+                                            : s,
+                                    );
+                                }
+                            }}
+                        />
+                        <Slider
+                            bind:value={$settings.gamingOsd.paddingPx}
+                            label="Card Padding"
+                            min={0}
+                            max={24}
+                            step={1}
+                            unit=" px"
+                            defaultValue={0}
+                        />
+                    </div>
                     <Slider
                         bind:value={$settings.gamingOsd.cornerRadiusPx}
                         label="Corner Radius"
@@ -1465,68 +1583,70 @@
                         label="Inline Usage Bars"
                         description="Show compact percentage bars next to GPU, CPU, RAM, and battery rows."
                     />
-                    <Slider
-                        value={Math.round(
-                            $settings.gamingOsd.backgroundOpacity * 100,
-                        )}
-                        label="Background Opacity"
-                        min={0}
-                        max={100}
-                        step={5}
-                        unit="%"
-                        defaultValue={0}
-                        oninput={(e: Event) => {
-                            const n = Number(
-                                (e.currentTarget as HTMLInputElement).value,
-                            );
-                            if (!isNaN(n)) {
-                                settings.update((s) =>
-                                    s?.gamingOsd
-                                        ? {
-                                              ...s,
-                                              gamingOsd: {
-                                                  ...s.gamingOsd,
-                                                  backgroundOpacity: Number(
-                                                      (n / 100).toFixed(2),
-                                                  ),
-                                              },
-                                          }
-                                        : s,
+                    <div class="slider-pair-grid">
+                        <Slider
+                            value={Math.round(
+                                $settings.gamingOsd.backgroundOpacity * 100,
+                            )}
+                            label="Background Opacity"
+                            min={0}
+                            max={100}
+                            step={5}
+                            unit="%"
+                            defaultValue={0}
+                            oninput={(e: Event) => {
+                                const n = Number(
+                                    (e.currentTarget as HTMLInputElement).value,
                                 );
-                            }
-                        }}
-                    />
-                    <Slider
-                        value={Math.round(
-                            $settings.gamingOsd.borderOpacity * 100,
-                        )}
-                        label="Border Opacity"
-                        min={0}
-                        max={100}
-                        step={5}
-                        unit="%"
-                        defaultValue={0}
-                        oninput={(e: Event) => {
-                            const n = Number(
-                                (e.currentTarget as HTMLInputElement).value,
-                            );
-                            if (!isNaN(n)) {
-                                settings.update((s) =>
-                                    s?.gamingOsd
-                                        ? {
-                                              ...s,
-                                              gamingOsd: {
-                                                  ...s.gamingOsd,
-                                                  borderOpacity: Number(
-                                                      (n / 100).toFixed(2),
-                                                  ),
-                                              },
-                                          }
-                                        : s,
+                                if (!isNaN(n)) {
+                                    settings.update((s) =>
+                                        s?.gamingOsd
+                                            ? {
+                                                  ...s,
+                                                  gamingOsd: {
+                                                      ...s.gamingOsd,
+                                                      backgroundOpacity: Number(
+                                                          (n / 100).toFixed(2),
+                                                      ),
+                                                  },
+                                              }
+                                            : s,
+                                    );
+                                }
+                            }}
+                        />
+                        <Slider
+                            value={Math.round(
+                                $settings.gamingOsd.borderOpacity * 100,
+                            )}
+                            label="Border Opacity"
+                            min={0}
+                            max={100}
+                            step={5}
+                            unit="%"
+                            defaultValue={0}
+                            oninput={(e: Event) => {
+                                const n = Number(
+                                    (e.currentTarget as HTMLInputElement).value,
                                 );
-                            }
-                        }}
-                    />
+                                if (!isNaN(n)) {
+                                    settings.update((s) =>
+                                        s?.gamingOsd
+                                            ? {
+                                                  ...s,
+                                                  gamingOsd: {
+                                                      ...s.gamingOsd,
+                                                      borderOpacity: Number(
+                                                          (n / 100).toFixed(2),
+                                                      ),
+                                                  },
+                                              }
+                                            : s,
+                                    );
+                                }
+                            }}
+                        />
+                    </div>
                     <div class="color-row">
                         <label class="color-item">
                             <span>Background</span><input
@@ -1595,22 +1715,27 @@
                     <div class="metrics-grid">
                         <Toggle
                             bind:checked={$settings.gamingOsd.showCpuUsage}
+                            onchange={markCustomPreset}
                             label="CPU Usage (%)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showCpuTemp}
+                            onchange={markCustomPreset}
                             label="CPU Temperature"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showCpuClock}
+                            onchange={markCustomPreset}
                             label="CPU Clock (GHz)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showCpuPower}
+                            onchange={markCustomPreset}
                             label="CPU Power Draw (W)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showCpuFan}
+                            onchange={markCustomPreset}
                             label="CPU Fan Speed"
                         />
                     </div>
@@ -1627,14 +1752,17 @@
                     <div class="metrics-grid">
                         <Toggle
                             bind:checked={$settings.gamingOsd.showGpuUsage}
+                            onchange={markCustomPreset}
                             label="GPU Usage (%)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showGpuTemp}
+                            onchange={markCustomPreset}
                             label="GPU Temperature"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showGpuClock}
+                            onchange={markCustomPreset}
                             label="GPU Core Clock (MHz)"
                         />
                         <Toggle
@@ -1646,23 +1774,28 @@
                                         e.currentTarget as HTMLInputElement
                                     ).checked;
                                 }
+                                markCustomPreset();
                             }}
                             label="GPU Memory Clock (MHz)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showGpuPower}
+                            onchange={markCustomPreset}
                             label="GPU Power Draw (W)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showVram}
+                            onchange={markCustomPreset}
                             label="GPU VRAM Used"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showVramPct}
+                            onchange={markCustomPreset}
                             label="GPU VRAM (%)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showGpuFan}
+                            onchange={markCustomPreset}
                             label="GPU Fan Speed (RPM)"
                         />
                         {#if !isLaptop}
@@ -1675,6 +1808,7 @@
                                             e.currentTarget as HTMLInputElement
                                         ).checked;
                                     }
+                                    markCustomPreset();
                                 }}
                                 label="GPU Fan Speed (%)"
                             />
@@ -1693,10 +1827,12 @@
                     <div class="metrics-grid">
                         <Toggle
                             bind:checked={$settings.gamingOsd.showRamUsed}
+                            onchange={markCustomPreset}
                             label="RAM Used (GB)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showRamPct}
+                            onchange={markCustomPreset}
                             label="RAM Usage (%)"
                         />
                         <Toggle
@@ -1708,6 +1844,7 @@
                                         e.currentTarget as HTMLInputElement
                                     ).checked;
                                 }
+                                markCustomPreset();
                             }}
                             label="Commit Charge (GB)"
                         />
@@ -1719,6 +1856,7 @@
                                         e.currentTarget as HTMLInputElement
                                     ).checked;
                                 }
+                                markCustomPreset();
                             }}
                             label="Disk Read / Write (MB/s)"
                         />
@@ -1730,15 +1868,18 @@
                                         e.currentTarget as HTMLInputElement
                                     ).checked;
                                 }
+                                markCustomPreset();
                             }}
                             label="Disk Temperature"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showNetDown}
+                            onchange={markCustomPreset}
                             label="Network Download"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showNetUp}
+                            onchange={markCustomPreset}
                             label="Network Upload"
                         />
                         {#if !isDesktop}
@@ -1746,27 +1887,32 @@
                                 bind:checked={
                                     $settings.gamingOsd.showBatteryPct
                                 }
+                                onchange={markCustomPreset}
                                 label="Battery Level (%)"
                             />
                             <Toggle
                                 bind:checked={
                                     $settings.gamingOsd.showBatteryPower
                                 }
+                                onchange={markCustomPreset}
                                 label="Battery Power (W)"
                             />
                         {/if}
                         <Toggle
                             bind:checked={$settings.gamingOsd.showSystemClock}
+                            onchange={markCustomPreset}
                             label="System Clock"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showTargetProcess}
+                            onchange={markCustomPreset}
                             label="Active Process Name"
                         />
                         <Toggle
                             bind:checked={
                                 $settings.gamingOsd.showLimitIndicators
                             }
+                            onchange={markCustomPreset}
                             label="Throttle / Limit Indicators"
                         />
                     </div>
@@ -1819,42 +1965,51 @@
                     <div class="metrics-grid">
                         <Toggle
                             bind:checked={$settings.gamingOsd.showFps}
+                            onchange={markCustomPreset}
                             label="Current FPS"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showFrameTimeMs}
+                            onchange={markCustomPreset}
                             label="Frame Time (ms)"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showOnePercentLow}
+                            onchange={markCustomPreset}
                             label="1% Low FPS"
                         />
                         <Toggle
                             bind:checked={
                                 $settings.gamingOsd.showZeroPointOnePercentLow
                             }
+                            onchange={markCustomPreset}
                             label="0.1% Low FPS"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showMinFps}
+                            onchange={markCustomPreset}
                             label="Min FPS"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showAvgFps}
+                            onchange={markCustomPreset}
                             label="Avg FPS"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showMaxFps}
+                            onchange={markCustomPreset}
                             label="Max FPS"
                         />
                         <Toggle
                             bind:checked={$settings.gamingOsd.showPresentMode}
+                            onchange={markCustomPreset}
                             label="Graphics API Label"
                         />
                         <Toggle
                             bind:checked={
                                 $settings.gamingOsd.showFrameTimeGraph
                             }
+                            onchange={markCustomPreset}
                             label="Frame-Time Sparkline"
                         />
                     </div>
@@ -1966,6 +2121,28 @@
                                             {game.processName}.exe · {game.source}
                                         </span>
                                     </div>
+                                    <select
+                                        class="game-preset-select"
+                                        aria-label="Preset for {game.displayName}"
+                                        value={$settings.gamingOsd
+                                            .perGamePresets?.[
+                                            game.processName
+                                        ] ?? ""}
+                                        onchange={(e: Event) =>
+                                            setPerGamePreset(
+                                                game.processName,
+                                                (
+                                                    e.currentTarget as HTMLSelectElement
+                                                ).value,
+                                            )}
+                                    >
+                                        <option value="">Global Preset</option>
+                                        {#each cycleCandidatePresets as opt}
+                                            <option value={opt.value}>
+                                                {opt.label}
+                                            </option>
+                                        {/each}
+                                    </select>
                                     <button
                                         type="button"
                                         class="status-pill"
@@ -2177,6 +2354,32 @@
                             </button>
                         </div>
                     </div>
+                    <div class="cycle-presets-row">
+                        <span class="field-label">Hotkey Cycle Presets</span>
+                        <div class="cycle-preset-pills">
+                            {#each cycleCandidatePresets as opt}
+                                {@const activeList =
+                                    ($settings.gamingOsd.hotkeyCyclePresets
+                                        ?.length ?? 0) > 0
+                                        ? $settings.gamingOsd
+                                              .hotkeyCyclePresets!
+                                        : cycleCandidatePresets.map(
+                                              (p) => p.value,
+                                          )}
+                                {@const inCycle = activeList.includes(
+                                    opt.value,
+                                )}
+                                <button
+                                    type="button"
+                                    class="cycle-pill"
+                                    class:active={inCycle}
+                                    onclick={() => toggleCyclePreset(opt.value)}
+                                >
+                                    {opt.label}
+                                </button>
+                            {/each}
+                        </div>
+                    </div>
                     <div class="hotkey-row">
                         <span class="field-label">Reset Benchmark Lows</span>
                         <div class="hotkey-controls">
@@ -2274,6 +2477,7 @@
         font-weight: 600;
     }
     .preview-stage {
+        position: relative;
         background: radial-gradient(circle at 30% 30%, #263142, #121720 75%);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
@@ -2348,8 +2552,19 @@
     }
     .metrics-grid {
         display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+        gap: 6px 12px;
+    }
+    .slider-pair-grid {
+        display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--space-2) var(--space-4);
+        gap: var(--space-3);
+    }
+    .preset-manage-bar {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        align-items: flex-start;
     }
     .osd-tab {
         background: var(--color-surface);
@@ -2831,5 +3046,61 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+    .preview-footer {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        margin-top: 6px;
+    }
+    .active-preset-pill {
+        font-size: 11px;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.72);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e2e8f0;
+    }
+    .save-preset-inline {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+    }
+    .preset-validation-error {
+        font-size: var(--text-xs);
+        color: #f87171;
+    }
+    .game-preset-select {
+        font-size: var(--text-xs);
+        padding: 3px 6px;
+        border-radius: var(--radius-sm);
+        background: var(--color-surface);
+        color: var(--color-text);
+        border: 1px solid var(--color-border);
+    }
+    .cycle-presets-row {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        padding: var(--space-2) 0;
+    }
+    .cycle-preset-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .cycle-pill {
+        font-size: var(--text-xs);
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid var(--color-border);
+        background: transparent;
+        color: var(--color-text-muted);
+        cursor: pointer;
+    }
+    .cycle-pill.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--text-on-accent, #fff);
     }
 </style>

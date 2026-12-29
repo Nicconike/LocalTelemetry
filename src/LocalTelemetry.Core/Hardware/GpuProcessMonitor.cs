@@ -25,12 +25,28 @@ public static partial class GpuProcessMonitor
     private static partial Regex PdhPidRegex();
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct NvmlProcessInfo
+    internal struct NvmlProcessInfo
     {
         public uint Pid;
         public ulong UsedGpuMemory;
         public uint GpuInstanceId;
         public uint ComputeInstanceId;
+    }
+
+    internal delegate int GetHandleByIndexDelegate(int index, out IntPtr device);
+    internal delegate int GetRunningProcessesDelegate(IntPtr device, ref uint infoCount, NvmlProcessInfo[] infos);
+
+    internal static GetHandleByIndexDelegate GetHandleByIndexFunc { get; set; } = nvmlDeviceGetHandleByIndex;
+    internal static GetRunningProcessesDelegate GetComputeProcessesFunc { get; set; } = nvmlDeviceGetComputeRunningProcesses_v2;
+    internal static GetRunningProcessesDelegate GetGraphicsProcessesFunc { get; set; } = nvmlDeviceGetGraphicsRunningProcesses_v2;
+    internal static Func<int, string?> ResolveProcessNameFunc { get; set; } = ResolveProcessName;
+
+    internal static void ResetHooks()
+    {
+        GetHandleByIndexFunc = nvmlDeviceGetHandleByIndex;
+        GetComputeProcessesFunc = nvmlDeviceGetComputeRunningProcesses_v2;
+        GetGraphicsProcessesFunc = nvmlDeviceGetGraphicsRunningProcesses_v2;
+        ResolveProcessNameFunc = ResolveProcessName;
     }
 
     /// <summary>Returns active processes using the discrete GPU, deduplicated by PID.</summary>
@@ -79,7 +95,7 @@ public static partial class GpuProcessMonitor
         Dictionary<int, GpuProcessInfo> byPid = [];
         try
         {
-            if (nvmlDeviceGetHandleByIndex(0, out IntPtr device) != 0 || device == IntPtr.Zero)
+            if (GetHandleByIndexFunc(0, out IntPtr device) != 0 || device == IntPtr.Zero)
             {
                 return [];
             }
@@ -108,15 +124,15 @@ public static partial class GpuProcessMonitor
         uint count = 16;
         NvmlProcessInfo[] buffer = new NvmlProcessInfo[count];
         int status = isCompute
-            ? nvmlDeviceGetComputeRunningProcesses_v2(device, ref count, buffer)
-            : nvmlDeviceGetGraphicsRunningProcesses_v2(device, ref count, buffer);
+            ? GetComputeProcessesFunc(device, ref count, buffer)
+            : GetGraphicsProcessesFunc(device, ref count, buffer);
 
         if (status == NvmlErrorInsufficientSize && count > 0)
         {
             buffer = new NvmlProcessInfo[count];
             status = isCompute
-                ? nvmlDeviceGetComputeRunningProcesses_v2(device, ref count, buffer)
-                : nvmlDeviceGetGraphicsRunningProcesses_v2(device, ref count, buffer);
+                ? GetComputeProcessesFunc(device, ref count, buffer)
+                : GetGraphicsProcessesFunc(device, ref count, buffer);
         }
 
         if (status != 0 || count == 0)
@@ -146,7 +162,7 @@ public static partial class GpuProcessMonitor
                 continue;
             }
 
-            string name = ResolveProcessName(pid) ?? $"pid:{pid}";
+            string name = ResolveProcessNameFunc(pid) ?? $"pid:{pid}";
             byPid[pid] = new GpuProcessInfo(pid, name, vramMb);
         }
     }

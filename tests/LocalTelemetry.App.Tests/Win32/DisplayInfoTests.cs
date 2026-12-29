@@ -121,4 +121,29 @@ public sealed class DisplayInfoTests : IDisposable
         List<DisplayInfo> emptyOnError = DisplayInfo.EnumerateDisplays();
         _ = emptyOnError.Should().BeEmpty();
     }
+
+    [Fact]
+    public void DisplayInfo_BuildDisplayList_MapsEmptyPrimaryAndSecondaryMonitors()
+    {
+        _ = DisplayInfo.BuildDisplayList([], IntPtr.Zero, []).Should().BeEmpty();
+
+        DisplayInfo.DisplayScreenSnapshot[] screens =
+        [
+            new(@"\\.\DISPLAY2", false, new Rectangle(1920, 0, 2560, 1440), new Rectangle(1920, 0, 2560, 1400)),
+            new(@"\\.\DISPLAY1", true, new Rectangle(0, 0, 1920, 1080), new Rectangle(0, 0, 1920, 1040)),
+        ];
+        List<(Rectangle Bounds, nint Hwnd)> secTrays =
+        [
+            (new Rectangle(1920, 1400, 2560, 40), new IntPtr(0xCAFE)),
+        ];
+
+        List<DisplayInfo> list = DisplayInfo.BuildDisplayList(screens, new IntPtr(0xBEEF), secTrays);
+        _ = list.Should().HaveCount(2);
+        _ = list[0].Id.Should().Be("primary");
+        _ = list[0].IsPrimary.Should().BeTrue();
+        _ = list[0].TaskbarHwnd.Should().Be(new IntPtr(0xBEEF));
+        _ = list[1].Id.Should().Be("display_2");
+        _ = list[1].IsPrimary.Should().BeFalse();
+        _ = list[1].TaskbarHwnd.Should().Be(new IntPtr(0xCAFE));
+    }
 }

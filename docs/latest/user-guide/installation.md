@@ -125,9 +125,9 @@ When you enable **Start with Windows**, LocalTelemetry creates a Windows Task Sc
 
 ## :refresh-cw: Updating LocalTelemetry
 
-- **Installer Users**: Download and run the newer `LocalTelemetrySetup.exe`. The installer closes running processes, updates application files, and preserves your settings and network history.
-- **Portable Users**: Extract the new ZIP archive over your existing folder. Replace old application binaries while keeping your `settings.json` and `internet_usage.jsonl` files.
-- **In-App Update Checks**: Go to **Settings -> About** and click **Check for Updates** to query the GitHub Releases API.
+- **In-App Update & Restart**: Go to **Settings -> About** and click **Check for Updates**. When an update is available, click **Update & Restart** to download the installer or portable ZIP, verify its SHA-256 checksum against `checksums.txt`, apply the update, and relaunch automatically.
+- **Manual Installer Update**: Download and run the newer `LocalTelemetrySetup.exe`. The installer closes running processes, updates application files, and preserves your settings and network history.
+- **Manual Portable Update**: Extract the new ZIP archive over your existing folder. Replace old application binaries while keeping your `settings.json` and `internet_usage.jsonl` files.
 
 ---
 

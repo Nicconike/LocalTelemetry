@@ -270,4 +270,37 @@ public sealed class GamingOsdWindowTests
         _ = oversized.X.Should().Be(bounds.Left);
         _ = oversized.Y.Should().Be(bounds.Top);
     }
+
+    [Fact]
+    public void GamingOsdWindow_FormatShortCpuAndGpuLabels_StripsClockAndCoreSuffixes()
+    {
+        _ = GamingOsdWindow.FormatShortCpuLabel("Intel(R) Core(TM) i9-9900KS CPU @ 4.00GHz").Should().Be("i9-9900KS");
+        _ = GamingOsdWindow.FormatShortCpuLabel("Intel(R) Core(TM) Ultra 7 155H").Should().Be("Ultra 7 155H");
+        _ = GamingOsdWindow.FormatShortCpuLabel("AMD Ryzen 9 5950X 16-Core Processor").Should().Be("R 9 5950X");
+        _ = GamingOsdWindow.FormatShortCpuLabel("AMD Ryzen 7 7840HS w/ Radeon 780M Graphics").Should().Be("R 7 7840HS");
+        _ = GamingOsdWindow.FormatShortCpuLabel("Snapdragon(R) X Elite - X1E80100 - Qualcomm(R) Oryon(TM) CPU").Should().Be("Snapdragon X Elite - X1E80100");
+        _ = GamingOsdWindow.FormatShortGpuLabel("AMD Radeon RX 7900 XTX").Should().Be("RX 7900 XTX");
+        _ = GamingOsdWindow.FormatShortGpuLabel("Intel(R) Arc(TM) A770 Graphics").Should().Be("Arc A770");
+        _ = GamingOsdWindow.FormatShortGpuLabel("Qualcomm(R) Adreno(TM) X1-85 GPU").Should().Be("Adreno X1-85");
+        _ = GamingOsdWindow.FormatShortGpuLabel("NVIDIA GeForce RTX 3080").Should().Be("RTX 3080");
+    }
+
+    [Fact]
+    public void GamingOsdWindow_GetDynamicDiskLabel_NumbersMultipleSameBusTypeDisks()
+    {
+        System.Reflection.MethodInfo labelMethod = typeof(GamingOsdWindow).GetMethod(
+            "GetDynamicDiskLabel",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+        List<LocalTelemetry.Core.Models.DiskSnapshot> disks =
+        [
+            new() { Id = "disk0", BusType = "NVMe", ReadMBps = 120, WriteMBps = 10, TemperatureC = 42 },
+            new() { Id = "disk1", BusType = "NVMe", ReadMBps = 5, WriteMBps = 2, TemperatureC = 39 },
+            new() { Id = "disk2", BusType = "SATA", ReadMBps = 1, WriteMBps = 0, TemperatureC = 34 },
+        ];
+
+        _ = ((string)labelMethod.Invoke(null, [disks, 0])!).Should().Be("NVMe1");
+        _ = ((string)labelMethod.Invoke(null, [disks, 1])!).Should().Be("NVMe2");
+        _ = ((string)labelMethod.Invoke(null, [disks, 2])!).Should().Be("SATA");
+    }
 }

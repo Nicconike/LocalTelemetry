@@ -134,7 +134,7 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
     }
 
     /// <summary>Renders the latest telemetry and frame-time snapshot onto the layered window and/or shared memory.</summary>
-    public void UpdateSnapshot(TelemetrySnapshot snap, FrameTimeSnapshot frameTime, Rectangle targetBounds, bool isBenchmarkRecording = false, bool publishToWindow = true, string? activeProcessName = null)
+    public void UpdateSnapshot(TelemetrySnapshot snap, FrameTimeSnapshot frameTime, Rectangle targetBounds, bool isBenchmarkRecording = false, bool publishToWindow = true, string? activeProcessName = null, GamingOsdConfig? osdOverride = null)
     {
         if (_disposed || (publishToWindow && !Visible) || SkipWindowCreationForTesting || Handle == IntPtr.Zero)
         {
@@ -143,7 +143,7 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
 
         try
         {
-            RenderLayered(snap, frameTime, targetBounds, isBenchmarkRecording, publishToWindow, activeProcessName);
+            RenderLayered(snap, frameTime, targetBounds, isBenchmarkRecording, publishToWindow, activeProcessName, osdOverride);
             if (publishToWindow)
             {
                 MaintainTopMostZOrder();
@@ -155,9 +155,9 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         }
     }
 
-    private void RenderLayered(TelemetrySnapshot snap, FrameTimeSnapshot frameTime, Rectangle targetBounds, bool isBenchmarkRecording, bool publishToWindow, string? activeProcessName)
+    private void RenderLayered(TelemetrySnapshot snap, FrameTimeSnapshot frameTime, Rectangle targetBounds, bool isBenchmarkRecording, bool publishToWindow, string? activeProcessName, GamingOsdConfig? osdOverride = null)
     {
-        GamingOsdConfig osd = _cfg.GamingOsd;
+        GamingOsdConfig osd = osdOverride ?? _cfg.GamingOsd;
         float userScale = Math.Clamp(osd.Scale, 0.75f, 1.75f);
         float displayScale = targetBounds.Height > 0 ? Math.Clamp(targetBounds.Height / 1080f, 1.0f, 2.0f) : 1.0f;
         float scale = userScale * displayScale;
@@ -495,27 +495,35 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
 
         if (osd.ShowDiskIo || osd.ShowDiskTemp)
         {
-            List<OsdPart> diskParts = [];
             Color diskBase = ResolveGroupColor(osd.GroupColors, overlayGroupColors, "storage", Color.FromArgb(167, 139, 250));
-            if (osd.ShowDiskIo)
+            if (snap.Disks.Count > 0)
             {
-                diskParts.Add(new OsdPart($"R {snap.DiskReadMbps:F0} / W {snap.DiskWriteMbps:F0} MB/s", diskBase, "R 9999 / W 9999 MB/s"));
-            }
-            if (osd.ShowDiskTemp)
-            {
-                int? hottestDiskC = snap.Disks
-                    .Where(static d => d.TemperatureC is > 0)
-                    .Select(static d => d.TemperatureC)
-                    .OrderByDescending(static t => t)
-                    .FirstOrDefault();
-                if (hottestDiskC is int tempC)
+                for (int di = 0; di < snap.Disks.Count; di++)
                 {
-                    Color tempColor = osd.UseThresholdColors && tempC >= 70 ? critColor : diskBase;
-                    diskParts.Add(new OsdPart(FormatTemp(tempC, useFahrenheit), tempColor, useFahrenheit ? "212°F" : "100°C"));
+                    DiskSnapshot disk = snap.Disks[di];
+                    List<OsdPart> diskParts = [];
+                    if (osd.ShowDiskIo)
+                    {
+                        diskParts.Add(new OsdPart($"R {disk.ReadMBps:F0} / W {disk.WriteMBps:F0} MB/s", diskBase, "R 9999 / W 9999 MB/s"));
+                    }
+                    if (osd.ShowDiskTemp && disk.TemperatureC is int tempC && tempC > 0)
+                    {
+                        Color tempColor = osd.UseThresholdColors && tempC >= 70 ? critColor : diskBase;
+                        diskParts.Add(new OsdPart(FormatTemp(tempC, useFahrenheit), tempColor, useFahrenheit ? "212°F" : "100°C"));
+                    }
+                    if (diskParts.Count > 0)
+                    {
+                        string diskLabel = GetDynamicDiskLabel(snap.Disks, di);
+                        items.Add(CreateItem(diskLabel, diskParts, null));
+                    }
                 }
             }
-            if (diskParts.Count > 0)
+            else if (osd.ShowDiskIo)
             {
+                List<OsdPart> diskParts =
+                [
+                    new OsdPart($"R {snap.DiskReadMbps:F0} / W {snap.DiskWriteMbps:F0} MB/s", diskBase, "R 9999 / W 9999 MB/s")
+                ];
                 items.Add(CreateItem("DISK", diskParts, null));
             }
         }
@@ -685,17 +693,58 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
 
     private static string ComputeShortCpuLabel()
     {
-        string raw = SystemInfo.GetCpuName();
+        return FormatShortCpuLabel(SystemInfo.GetCpuName());
+    }
+
+    internal static string FormatShortCpuLabel(string? raw)
+    {
         if (string.IsNullOrWhiteSpace(raw))
         {
             return "CPU";
         }
 
-        string cleaned = raw
-            .Replace("Intel(R)", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("Core(TM)", string.Empty, StringComparison.OrdinalIgnoreCase)
+        string cleaned = raw;
+        int atIdx = cleaned.IndexOf('@');
+        if (atIdx >= 0)
+        {
+            cleaned = cleaned[..atIdx];
+        }
+
+        int withIdx = cleaned.IndexOf(" with ", StringComparison.OrdinalIgnoreCase);
+        if (withIdx >= 0)
+        {
+            cleaned = cleaned[..withIdx];
+        }
+
+        int wSlashIdx = cleaned.IndexOf(" w/ ", StringComparison.OrdinalIgnoreCase);
+        if (wSlashIdx >= 0)
+        {
+            cleaned = cleaned[..wSlashIdx];
+        }
+
+        // Qualcomm Snapdragon X strings often append " - X1E80100 - Qualcomm(R) Oryon(TM) CPU"
+        int qualcommIdx = cleaned.IndexOf(" - Qualcomm", StringComparison.OrdinalIgnoreCase);
+        if (qualcommIdx >= 0)
+        {
+            cleaned = cleaned[..qualcommIdx];
+        }
+
+        cleaned = System.Text.RegularExpressions.Regex.Replace(
+            cleaned,
+            @"\b\d+-Core\b",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+            TimeSpan.FromMilliseconds(100));
+
+        cleaned = cleaned
+            .Replace("(R)", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("(TM)", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("Intel", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("Core", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("AMD", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("Ryzen", "R", StringComparison.OrdinalIgnoreCase)
+            .Replace("Qualcomm", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("Oryon", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("Processor", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("CPU", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Trim();
@@ -714,20 +763,33 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         string raw = gpus.FirstOrDefault(static g => g.IsDedicated).Name
             ?? gpus.FirstOrDefault().Name
             ?? string.Empty;
+        return FormatShortGpuLabel(raw);
+    }
+
+    internal static string FormatShortGpuLabel(string? raw)
+    {
         if (string.IsNullOrWhiteSpace(raw))
         {
             return "GPU";
         }
 
         string cleaned = raw
+            .Replace("(R)", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("(TM)", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("NVIDIA", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("GeForce", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("AMD", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("Radeon", "RX", StringComparison.OrdinalIgnoreCase)
+            .Replace("Intel", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("Qualcomm", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("Laptop GPU", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("Intel(R)", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Trim();
+            .Replace("Graphics", string.Empty, StringComparison.OrdinalIgnoreCase)
+            .Replace("GPU", string.Empty, StringComparison.OrdinalIgnoreCase);
 
+        cleaned = cleaned.Contains("RX", StringComparison.OrdinalIgnoreCase)
+            ? cleaned.Replace("Radeon", string.Empty, StringComparison.OrdinalIgnoreCase)
+            : cleaned.Replace("Radeon", "RX", StringComparison.OrdinalIgnoreCase);
+
+        cleaned = cleaned.Trim();
         while (cleaned.Contains("  ", StringComparison.Ordinal))
         {
             cleaned = cleaned.Replace("  ", " ", StringComparison.Ordinal);
@@ -1279,6 +1341,34 @@ public sealed class GamingOsdWindow : NativeWindow, IDisposable
         _sharedMem.Dispose();
         _rtssWriter.Dispose();
         _shadowBrush.Dispose();
+    }
+
+    private static string GetDiskBaseLabel(string rawType)
+    {
+        if (string.IsNullOrWhiteSpace(rawType)) return "DISK";
+        if (rawType.Contains("NVMe", StringComparison.OrdinalIgnoreCase)) return "NVMe";
+        if (rawType.Contains("HDD", StringComparison.OrdinalIgnoreCase)) return "HDD";
+        if (rawType.Contains("SATA", StringComparison.OrdinalIgnoreCase)) return "SATA";
+        return rawType;
+    }
+
+    private static string GetDynamicDiskLabel(List<DiskSnapshot> disks, int targetIdx)
+    {
+        string baseLabel = GetDiskBaseLabel(disks[targetIdx].BusType);
+        int sameTypeCount = 0;
+        int typePos = 0;
+        for (int di = 0; di < disks.Count; di++)
+        {
+            if (GetDiskBaseLabel(disks[di].BusType).Equals(baseLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                sameTypeCount++;
+                if (di <= targetIdx)
+                {
+                    typePos++;
+                }
+            }
+        }
+        return sameTypeCount > 1 ? $"{baseLabel}{typePos}" : baseLabel;
     }
 
     private static OsdItem CreateItem(string label, List<OsdPart> parts, float? barPct = null)

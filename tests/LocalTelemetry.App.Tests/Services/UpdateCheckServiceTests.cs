@@ -307,4 +307,205 @@ public class UpdateCheckServiceTests
         Assert.True(UpdateCheckService.IsPrereleaseVersion("custom-beta"));
         Assert.False(UpdateCheckService.IsPrereleaseVersion("custom"));
     }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_PopulatesOfficialReleaseAssets_AndFiltersUntrustedUrls()
+    {
+        string json = """
+        [
+          {
+            "tag_name": "v99.0.0",
+            "html_url": "https://github.com/Nicconike/LocalTelemetry/releases/tag/v99.0.0",
+            "body": "Release notes",
+            "published_at": "2026-08-15T00:00:00Z",
+            "prerelease": false,
+            "draft": false,
+            "assets": [
+              {
+                "name": "LocalTelemetrySetup.exe",
+                "browser_download_url": "https://github.com/Nicconike/LocalTelemetry/releases/download/v99.0.0/LocalTelemetrySetup.exe",
+                "size": 123456
+              },
+              {
+                "name": "LocalTelemetry-win-x64.zip",
+                "browser_download_url": "https://evil.example.com/LocalTelemetry-win-x64.zip",
+                "size": 654321
+              },
+              {
+                "name": "checksums.txt",
+                "browser_download_url": "https://github.com/Nicconike/LocalTelemetry/releases/download/v99.0.0/checksums.txt",
+                "size": 256
+              }
+            ]
+          }
+        ]
+        """;
+
+        using HttpClient client = new(new MockHttpMessageHandler(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+        }));
+
+        UpdateCheckService service = new(new AppSettings(), client);
+        UpdateCheckResult result = await service.CheckForUpdatesAsync(force: true);
+
+        Assert.Equal("https://github.com/Nicconike/LocalTelemetry/releases/download/v99.0.0/LocalTelemetrySetup.exe", result.InstallerUrl);
+        Assert.Equal(123456, result.InstallerSize);
+        Assert.Equal(string.Empty, result.PortableZipUrl);
+        Assert.Equal("https://github.com/Nicconike/LocalTelemetry/releases/download/v99.0.0/checksums.txt", result.ChecksumsUrl);
+    }
+
+    [Fact]
+    public void ParseExpectedSha256_ParsesStandardFormats()
+    {
+        string expected = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        string checksums = $"""
+            {expected} *./LocalTelemetrySetup.exe
+            aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  LocalTelemetry-win-x64.zip
+            """;
+
+        Assert.Equal(expected, UpdateCheckService.ParseExpectedSha256(checksums, "LocalTelemetrySetup.exe"));
+        Assert.Null(UpdateCheckService.ParseExpectedSha256(checksums, "missing.exe"));
+        Assert.Null(UpdateCheckService.ParseExpectedSha256("invalid line", "LocalTelemetrySetup.exe"));
+    }
+
+    [Fact]
+    public async Task DownloadAndVerifyUpdateAsync_VerifiesSha256_AndRejectsMismatch()
+    {
+        byte[] payloadBytes = "fake-installer-payload"u8.ToArray();
+        string validHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(payloadBytes));
+        string assetUrl = "https://github.com/Nicconike/LocalTelemetry/releases/download/v99.0.0/LocalTelemetrySetup.exe";
+        string checksumsUrl = "https://github.com/Nicconike/LocalTelemetry/releases/download/v99.0.0/checksums.txt";
+
+        using HttpClient client = new(new MockHttpMessageHandler(req =>
+        {
+            string url = req.RequestUri?.ToString() ?? string.Empty;
+            if (url == assetUrl)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(payloadBytes)
+                };
+            }
+            if (url == checksumsUrl)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent($"{validHash}  LocalTelemetrySetup.exe")
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"lt_upd_test_{Guid.NewGuid():N}");
+        try
+        {
+            UpdateCheckService service = new(new AppSettings(), client);
+            string downloaded = await service.DownloadAndVerifyUpdateAsync(
+                assetUrl,
+                checksumsUrl,
+                "LocalTelemetrySetup.exe",
+                destinationDirectory: tempDir,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            Assert.True(File.Exists(downloaded));
+            Assert.Equal(payloadBytes, await File.ReadAllBytesAsync(downloaded, TestContext.Current.CancellationToken));
+
+            // Untrusted URL rejected
+            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                service.DownloadAndVerifyUpdateAsync(
+                    "https://example.com/setup.exe",
+                    null,
+                    "setup.exe",
+                    destinationDirectory: tempDir,
+                    cancellationToken: TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task DownloadAndVerifyUpdateAsync_ThrowsOnHashMismatch_AndCleansPartFile()
+    {
+        byte[] payloadBytes = "corrupted-bytes"u8.ToArray();
+        string wrongHash = new('0', 64);
+        string assetUrl = "https://github.com/Nicconike/LocalTelemetry/releases/download/v99.0.0/LocalTelemetrySetup.exe";
+        string checksumsUrl = "https://github.com/Nicconike/LocalTelemetry/releases/download/v99.0.0/checksums.txt";
+
+        using HttpClient client = new(new MockHttpMessageHandler(req =>
+        {
+            string url = req.RequestUri?.ToString() ?? string.Empty;
+            if (url == assetUrl)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(payloadBytes)
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"{wrongHash}  LocalTelemetrySetup.exe")
+            };
+        }));
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"lt_upd_bad_{Guid.NewGuid():N}");
+        try
+        {
+            UpdateCheckService service = new(new AppSettings(), client);
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                service.DownloadAndVerifyUpdateAsync(
+                    assetUrl,
+                    checksumsUrl,
+                    "LocalTelemetrySetup.exe",
+                    destinationDirectory: tempDir,
+                    cancellationToken: TestContext.Current.CancellationToken));
+
+            Assert.False(File.Exists(Path.Combine(tempDir, "LocalTelemetrySetup.exe.part")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void IsInstalledViaInnoSetup_And_StartInfoBuilders_WorkWithoutLaunchingProcesses()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"lt_inno_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            Assert.False(UpdateCheckService.IsInstalledViaInnoSetup(tempDir));
+            File.WriteAllText(Path.Combine(tempDir, "unins000.exe"), string.Empty);
+            Assert.True(UpdateCheckService.IsInstalledViaInnoSetup(tempDir));
+
+            System.Diagnostics.ProcessStartInfo innoInfo = UpdateCheckService.BuildInstallerStartInfo(@"C:\Temp\LocalTelemetrySetup.exe");
+            Assert.Contains("/SILENT", innoInfo.Arguments);
+            Assert.Contains("/AUTOUPDATE", innoInfo.Arguments);
+            Assert.Equal("runas", innoInfo.Verb);
+
+            System.Diagnostics.ProcessStartInfo portableInfo = UpdateCheckService.BuildPortableUpdaterStartInfo(
+                @"C:\Temp\LocalTelemetry-win-x64.zip",
+                tempDir,
+                currentProcessId: 99999,
+                updateTempDir: tempDir);
+            Assert.EndsWith("powershell.exe", portableInfo.FileName, StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(Path.Combine(tempDir, "apply_portable_update.ps1")));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

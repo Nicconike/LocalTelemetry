@@ -138,4 +138,28 @@ public class AmdMsrReaderTests
         using AmdMsrReader reader = new(transport);
         reader.ReadPowerLimits().Should().Be((142, null));
     }
+
+    [Fact]
+    public void AmdMsrReader_EdgeCases_NullDeviceAndOutOfRangeValues()
+    {
+        using AmdMsrReader nullReader = new(null!);
+        nullReader.ReadPackageLimitReason().Should().BeEmpty();
+        nullReader.ReadPowerLimits().Should().Be((null, null));
+
+        IPawnIoTransport transport = Substitute.For<IPawnIoTransport>();
+        transport.Execute("ioctl_read_smn", Arg.Any<ulong[]>(), 1).Returns([]);
+        transport.Execute("ioctl_resolve_pm_table", null, 2).Returns([]);
+
+        using AmdMsrReader reader = new(transport);
+        reader.ReadPackageLimitReason().Should().BeEmpty();
+        reader.ReadPowerLimits().Should().Be((null, null));
+
+        transport.Execute("ioctl_resolve_pm_table", null, 2).Returns([0x004C0008UL, 0x1000UL]);
+        transport.Execute("ioctl_update_pm_table", null, 0).Returns([]);
+        reader.ReadPowerLimits().Should().Be((null, null));
+
+        transport.Execute("ioctl_update_pm_table", null, 0).Returns([1UL]);
+        transport.Execute("ioctl_read_pm_table", null, 128).Returns([1UL]); // length < 2
+        reader.ReadPowerLimits().Should().Be((null, null));
+    }
 }

@@ -28,6 +28,9 @@ internal static class LiveTelemetryIpc
     private static bool _loggedPublishError;
     private static bool _loggedReadError;
 
+    internal static string MapNameOverride { get; set; } = MapName;
+    internal static string MutexNameOverride { get; set; } = MutexName;
+
     private sealed record LiveEnvelope(
         TelemetrySnapshot Snapshot,
         TelemetryProbeSnapshot? Probes,
@@ -51,8 +54,8 @@ internal static class LiveTelemetryIpc
     {
         try
         {
-            _publisherMutex ??= new Mutex(false, MutexName);
-            _publisherMap ??= MemoryMappedFile.CreateOrOpen(MapName, CapacityBytes);
+            _publisherMutex ??= new Mutex(false, MutexNameOverride);
+            _publisherMap ??= MemoryMappedFile.CreateOrOpen(MapNameOverride, CapacityBytes);
 
             byte[] utf8 = JsonSerializer.SerializeToUtf8Bytes(
                 new LiveEnvelope(
@@ -135,8 +138,8 @@ internal static class LiveTelemetryIpc
         availableSlotWidth = 0;
         try
         {
-            using MemoryMappedFile map = MemoryMappedFile.OpenExisting(MapName);
-            using Mutex mutex = Mutex.OpenExisting(MutexName);
+            using MemoryMappedFile map = MemoryMappedFile.OpenExisting(MapNameOverride);
+            using Mutex mutex = Mutex.OpenExisting(MutexNameOverride);
             if (!mutex.WaitOne(50))
             {
                 return false;

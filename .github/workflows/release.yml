@@ -208,3 +208,62 @@ jobs:
                       ${{ github.workspace }}/LocalTelemetrySetup.exe
                       ${{ github.workspace }}/LocalTelemetry-win-x64.zip
                   show-summary: true
+
+            - name: Sync master back to develop
+              if: success() && env.RELEASE_TAG != '' && github.ref == 'refs/heads/master'
+              continue-on-error: true
+              shell: pwsh
+              env:
+                  GH_TOKEN: ${{ steps.app_token.outputs.token }}
+              run: |
+                  $repo = if ($env:GITHUB_REPOSITORY) { $env:GITHUB_REPOSITORY } else { "Nicconike/LocalTelemetry" }
+                  $commitMsg = "chore(sync): merge master ($env:RELEASE_TAG) into develop [skip ci]"
+                  $payload = @{
+                      base           = "develop"
+                      head           = "master"
+                      commit_message = $commitMsg
+                  } | ConvertTo-Json -Compress
+
+                  Write-Host "Syncing master ($env:RELEASE_TAG) back into develop..."
+                  $mergeExit = 0
+                  try {
+                      $response = Invoke-RestMethod `
+                          -Method Post `
+                          -Uri "https://api.github.com/repos/$repo/merges" `
+                          -Headers @{
+                              Authorization          = "Bearer $env:GH_TOKEN"
+                              Accept                 = "application/vnd.github+json"
+                              "X-GitHub-Api-Version" = "2022-11-28"
+                          } `
+                          -ContentType "application/json" `
+                          -Body $payload `
+                          -StatusCodeVariable statusCode
+
+                      if ($statusCode -eq 204) {
+                          Write-Host "develop is already up to date with master."
+                      }
+                      else {
+                          Write-Host "Successfully merged master into develop ($($response.sha))."
+                      }
+                  }
+                  catch {
+                      $errCode = $_.Exception.Response.StatusCode.value__
+                      if ($errCode -eq 409) {
+                          Write-Warning "Merge conflict when syncing master into develop. Opening a sync PR for manual resolution..."
+                          $existingPr = gh pr list --repo $repo --base develop --head master --state open --json number --jq '.[0].number'
+                          if ([string]::IsNullOrWhiteSpace($existingPr)) {
+                              gh pr create `
+                                  --repo $repo `
+                                  --base develop `
+                                  --head master `
+                                  --title "chore(sync): merge master ($env:RELEASE_TAG) into develop" `
+                                  --body "Automated back-merge after releasing $env:RELEASE_TAG hit a conflict. Resolve conflicts and merge using **Create a merge commit** (do not squash)."
+                          }
+                          else {
+                              Write-Host "Sync PR #$existingPr (master -> develop) is already open."
+                          }
+                      }
+                      else {
+                          Write-Warning "Failed to sync master into develop (HTTP $errCode): $($_.Exception.Message)"
+                      }
+                  }

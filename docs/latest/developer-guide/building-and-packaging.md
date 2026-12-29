@@ -55,6 +55,7 @@ LocalTelemetry uses **Inno Setup 7** to compile `LocalTelemetrySetup.exe` using 
 ### Installer Automation Features
 
 - **Process Detection**: Prompts to close active `LocalTelemetry.exe` or `LocalTelemetry.Notifier.exe` processes before updating.
+- **Silent Auto-Update Relaunch (`/AUTOUPDATE`)**: Supports the `/AUTOUPDATE` CLI flag (`IsAutoUpdate`) for in-app updates to relaunch `LocalTelemetry.exe` automatically after silent installation.
 - **Runtime Bootstrapper**: Detects whether .NET 11 Desktop Runtime is present. If missing, downloads and installs it automatically with a progress bar.
 - **Driver Provisioning**: Registers and starts the `PawnIO` service silently.
 - **Scheduled Task Registration**: Uses Task Scheduler COM automation to create `LocalTelemetry Startup` with highest privileges.

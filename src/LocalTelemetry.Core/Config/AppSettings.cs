@@ -738,4 +738,186 @@ public sealed class GamingOsdConfig
 
     /// <summary>Whether to exclude the OSD from screenshots and screen capture.</summary>
     public bool HideFromScreenshots { get; set; }
+
+    /// <summary>User-saved custom OSD presets keyed by preset name.</summary>
+    public Dictionary<string, GamingOsdPresetProfile> SavedPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Per-game OSD preset overrides keyed by process name without extension.</summary>
+    public Dictionary<string, string> PerGamePresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Ordered list of preset keys cycled by the preset hotkey (empty uses built-in order).</summary>
+    public List<string> HotkeyCyclePresets { get; set; } = [];
+
+    /// <summary>Creates a shallow copy of this configuration for temporary per-game overrides.</summary>
+    public GamingOsdConfig Clone()
+    {
+        return (GamingOsdConfig)MemberwiseClone();
+    }
+}
+
+/// <summary>Snapshot of layout and metric flags for a user-saved Gaming OSD preset.</summary>
+public sealed class GamingOsdPresetProfile
+{
+    /// <summary>Layout mode (<c>vertical</c>, <c>horizontal</c>, <c>compact-grid</c>).</summary>
+    public string Layout { get; set; } = "vertical";
+    /// <summary>Sparkline height in pixels.</summary>
+    public int GraphHeightPx { get; set; } = 32;
+    /// <summary>Show active target process name.</summary>
+    public bool ShowTargetProcess { get; set; }
+    /// <summary>Show inline usage bars.</summary>
+    public bool ShowInlineBars { get; set; }
+    /// <summary>Show current FPS.</summary>
+    public bool ShowFps { get; set; } = true;
+    /// <summary>Show 1% Low FPS.</summary>
+    public bool ShowOnePercentLow { get; set; }
+    /// <summary>Show 0.1% Low FPS.</summary>
+    public bool ShowZeroPointOnePercentLow { get; set; }
+    /// <summary>Show Min FPS.</summary>
+    public bool ShowMinFps { get; set; }
+    /// <summary>Show Avg FPS.</summary>
+    public bool ShowAvgFps { get; set; }
+    /// <summary>Show Max FPS.</summary>
+    public bool ShowMaxFps { get; set; }
+    /// <summary>Show Graphics API label.</summary>
+    public bool ShowPresentMode { get; set; }
+    /// <summary>Show frame time (ms).</summary>
+    public bool ShowFrameTimeMs { get; set; }
+    /// <summary>Show frame-time sparkline.</summary>
+    public bool ShowFrameTimeGraph { get; set; }
+    /// <summary>Show GPU usage %.</summary>
+    public bool ShowGpuUsage { get; set; } = true;
+    /// <summary>Show GPU temperature.</summary>
+    public bool ShowGpuTemp { get; set; } = true;
+    /// <summary>Show GPU core clock.</summary>
+    public bool ShowGpuClock { get; set; }
+    /// <summary>Show GPU memory clock.</summary>
+    public bool ShowGpuMemClock { get; set; }
+    /// <summary>Show GPU power draw.</summary>
+    public bool ShowGpuPower { get; set; } = true;
+    /// <summary>Show GPU VRAM used.</summary>
+    public bool ShowVram { get; set; }
+    /// <summary>Show GPU VRAM %.</summary>
+    public bool ShowVramPct { get; set; }
+    /// <summary>Show GPU fan RPM.</summary>
+    public bool ShowGpuFan { get; set; }
+    /// <summary>Show GPU fan %.</summary>
+    public bool ShowGpuFanPct { get; set; }
+    /// <summary>Show CPU usage %.</summary>
+    public bool ShowCpuUsage { get; set; } = true;
+    /// <summary>Show CPU temperature.</summary>
+    public bool ShowCpuTemp { get; set; } = true;
+    /// <summary>Show CPU clock.</summary>
+    public bool ShowCpuClock { get; set; }
+    /// <summary>Show CPU power draw.</summary>
+    public bool ShowCpuPower { get; set; } = true;
+    /// <summary>Show CPU fan RPM.</summary>
+    public bool ShowCpuFan { get; set; }
+    /// <summary>Show RAM used GB.</summary>
+    public bool ShowRamUsed { get; set; } = true;
+    /// <summary>Show RAM usage %.</summary>
+    public bool ShowRamPct { get; set; } = true;
+    /// <summary>Show Windows commit charge GB.</summary>
+    public bool ShowCommitUsed { get; set; }
+    /// <summary>Show disk read/write MB/s.</summary>
+    public bool ShowDiskIo { get; set; }
+    /// <summary>Show disk temperature.</summary>
+    public bool ShowDiskTemp { get; set; }
+    /// <summary>Show network download.</summary>
+    public bool ShowNetDown { get; set; }
+    /// <summary>Show network upload.</summary>
+    public bool ShowNetUp { get; set; }
+    /// <summary>Show battery %.</summary>
+    public bool ShowBatteryPct { get; set; }
+    /// <summary>Show battery power W.</summary>
+    public bool ShowBatteryPower { get; set; }
+    /// <summary>Show system clock.</summary>
+    public bool ShowSystemClock { get; set; }
+    /// <summary>Show hardware limit indicators.</summary>
+    public bool ShowLimitIndicators { get; set; }
+
+    /// <summary>Captures layout and metric flags from a <see cref="GamingOsdConfig"/>.</summary>
+    public static GamingOsdPresetProfile FromConfig(GamingOsdConfig osd) => new()
+    {
+        Layout = osd.Layout,
+        GraphHeightPx = osd.GraphHeightPx,
+        ShowTargetProcess = osd.ShowTargetProcess,
+        ShowInlineBars = osd.ShowInlineBars,
+        ShowFps = osd.ShowFps,
+        ShowOnePercentLow = osd.ShowOnePercentLow,
+        ShowZeroPointOnePercentLow = osd.ShowZeroPointOnePercentLow,
+        ShowMinFps = osd.ShowMinFps,
+        ShowAvgFps = osd.ShowAvgFps,
+        ShowMaxFps = osd.ShowMaxFps,
+        ShowPresentMode = osd.ShowPresentMode,
+        ShowFrameTimeMs = osd.ShowFrameTimeMs,
+        ShowFrameTimeGraph = osd.ShowFrameTimeGraph,
+        ShowGpuUsage = osd.ShowGpuUsage,
+        ShowGpuTemp = osd.ShowGpuTemp,
+        ShowGpuClock = osd.ShowGpuClock,
+        ShowGpuMemClock = osd.ShowGpuMemClock,
+        ShowGpuPower = osd.ShowGpuPower,
+        ShowVram = osd.ShowVram,
+        ShowVramPct = osd.ShowVramPct,
+        ShowGpuFan = osd.ShowGpuFan,
+        ShowGpuFanPct = osd.ShowGpuFanPct,
+        ShowCpuUsage = osd.ShowCpuUsage,
+        ShowCpuTemp = osd.ShowCpuTemp,
+        ShowCpuClock = osd.ShowCpuClock,
+        ShowCpuPower = osd.ShowCpuPower,
+        ShowCpuFan = osd.ShowCpuFan,
+        ShowRamUsed = osd.ShowRamUsed,
+        ShowRamPct = osd.ShowRamPct,
+        ShowCommitUsed = osd.ShowCommitUsed,
+        ShowDiskIo = osd.ShowDiskIo,
+        ShowDiskTemp = osd.ShowDiskTemp,
+        ShowNetDown = osd.ShowNetDown,
+        ShowNetUp = osd.ShowNetUp,
+        ShowBatteryPct = osd.ShowBatteryPct,
+        ShowBatteryPower = osd.ShowBatteryPower,
+        ShowSystemClock = osd.ShowSystemClock,
+        ShowLimitIndicators = osd.ShowLimitIndicators,
+    };
+
+    /// <summary>Applies this saved profile's layout and metric flags to <paramref name="osd"/>.</summary>
+    public void ApplyTo(GamingOsdConfig osd)
+    {
+        osd.Layout = Layout is "vertical" or "horizontal" or "compact-grid" ? Layout : "vertical";
+        osd.GraphHeightPx = Math.Clamp(GraphHeightPx, 20, 64);
+        osd.ShowTargetProcess = ShowTargetProcess;
+        osd.ShowInlineBars = ShowInlineBars;
+        osd.ShowFps = ShowFps;
+        osd.ShowOnePercentLow = ShowOnePercentLow;
+        osd.ShowZeroPointOnePercentLow = ShowZeroPointOnePercentLow;
+        osd.ShowMinFps = ShowMinFps;
+        osd.ShowAvgFps = ShowAvgFps;
+        osd.ShowMaxFps = ShowMaxFps;
+        osd.ShowPresentMode = ShowPresentMode;
+        osd.ShowFrameTimeMs = ShowFrameTimeMs;
+        osd.ShowFrameTimeGraph = ShowFrameTimeGraph;
+        osd.ShowGpuUsage = ShowGpuUsage;
+        osd.ShowGpuTemp = ShowGpuTemp;
+        osd.ShowGpuClock = ShowGpuClock;
+        osd.ShowGpuMemClock = ShowGpuMemClock;
+        osd.ShowGpuPower = ShowGpuPower;
+        osd.ShowVram = ShowVram;
+        osd.ShowVramPct = ShowVramPct;
+        osd.ShowGpuFan = ShowGpuFan;
+        osd.ShowGpuFanPct = ShowGpuFanPct;
+        osd.ShowCpuUsage = ShowCpuUsage;
+        osd.ShowCpuTemp = ShowCpuTemp;
+        osd.ShowCpuClock = ShowCpuClock;
+        osd.ShowCpuPower = ShowCpuPower;
+        osd.ShowCpuFan = ShowCpuFan;
+        osd.ShowRamUsed = ShowRamUsed;
+        osd.ShowRamPct = ShowRamPct;
+        osd.ShowCommitUsed = ShowCommitUsed;
+        osd.ShowDiskIo = ShowDiskIo;
+        osd.ShowDiskTemp = ShowDiskTemp;
+        osd.ShowNetDown = ShowNetDown;
+        osd.ShowNetUp = ShowNetUp;
+        osd.ShowBatteryPct = ShowBatteryPct;
+        osd.ShowBatteryPower = ShowBatteryPower;
+        osd.ShowSystemClock = ShowSystemClock;
+        osd.ShowLimitIndicators = ShowLimitIndicators;
+    }
 }

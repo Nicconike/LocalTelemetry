@@ -586,6 +586,15 @@ public sealed class GamingOsdDto
 
     /// <summary>Whether to exclude the OSD from screenshots and screen capture.</summary>
     public bool HideFromScreenshots { get; set; }
+
+    /// <summary>User-saved custom OSD presets keyed by preset name.</summary>
+    public Dictionary<string, GamingOsdPresetProfile> SavedPresets { get; set; } = [];
+
+    /// <summary>Per-game OSD preset overrides keyed by process name.</summary>
+    public Dictionary<string, string> PerGamePresets { get; set; } = [];
+
+    /// <summary>Ordered list of preset keys cycled by the preset hotkey.</summary>
+    public List<string> HotkeyCyclePresets { get; set; } = [];
 }
 
 // SettingsDtoMapping
@@ -795,6 +804,9 @@ public static class SettingsDtoMapping
                 ShowLimitIndicators = src.GamingOsd.ShowLimitIndicators,
                 EnableExclusiveFullscreenHook = src.GamingOsd.EnableExclusiveFullscreenHook,
                 HideFromScreenshots = src.GamingOsd.HideFromScreenshots,
+                SavedPresets = new Dictionary<string, GamingOsdPresetProfile>(src.GamingOsd.SavedPresets, StringComparer.OrdinalIgnoreCase),
+                PerGamePresets = new Dictionary<string, string>(src.GamingOsd.PerGamePresets, StringComparer.OrdinalIgnoreCase),
+                HotkeyCyclePresets = [.. src.GamingOsd.HotkeyCyclePresets],
             },
             WindowTheme = src.WindowTheme,
         };
@@ -1050,6 +1062,17 @@ public static class SettingsDtoMapping
         cfg.ShowLimitIndicators = dto.ShowLimitIndicators;
         cfg.EnableExclusiveFullscreenHook = dto.EnableExclusiveFullscreenHook;
         cfg.HideFromScreenshots = dto.HideFromScreenshots;
+        cfg.SavedPresets = dto.SavedPresets is not null
+            ? new Dictionary<string, GamingOsdPresetProfile>(dto.SavedPresets, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, GamingOsdPresetProfile>(StringComparer.OrdinalIgnoreCase);
+        cfg.PerGamePresets = dto.PerGamePresets is not null
+            ? dto.PerGamePresets
+                .Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+                .ToDictionary(kv => kv.Key.Trim(), kv => kv.Value.Trim(), StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        cfg.HotkeyCyclePresets = dto.HotkeyCyclePresets is { Count: > 0 }
+            ? [.. dto.HotkeyCyclePresets.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)]
+            : [];
     }
 
     private const string PositionLeft = "left";

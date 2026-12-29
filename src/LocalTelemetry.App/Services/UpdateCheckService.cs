@@ -1,6 +1,10 @@
+using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Reflection;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text.Json.Serialization;
 using LocalTelemetry.Core.Config;
 using LocalTelemetry.Core.Diagnostics;
@@ -9,22 +13,37 @@ using LocalTelemetry.Core.Models;
 namespace LocalTelemetry.App.Services;
 
 /// <summary>
-/// Checks GitHub Releases API for new application updates.
+/// Progress state reported during an in-app update download and verification.
+/// </summary>
+public sealed record UpdateDownloadProgress(
+    string State,
+    long BytesDownloaded,
+    long? TotalBytes,
+    int Percent,
+    string? ErrorMessage = null);
+
+/// <summary>
+/// Checks GitHub Releases API for new application updates and downloads verified packages.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient = null)
 {
     private readonly AppSettings _cfg = cfg;
-    private readonly HttpClient _httpClient = httpClient ?? CreateDefaultHttpClient();
+    private readonly HttpClient _httpClient = httpClient ?? CreateDefaultHttpClient(TimeSpan.FromSeconds(8));
+    private readonly HttpClient _downloadClient = httpClient ?? CreateDefaultHttpClient(TimeSpan.FromMinutes(10));
     private const string RepositoryPath = "Nicconike/LocalTelemetry";
+    private const string InstallerAssetName = "LocalTelemetrySetup.exe";
+    private const string PortableZipAssetName = "LocalTelemetry-win-x64.zip";
+    private const string ChecksumsAssetName = "checksums.txt";
+    private const string OfficialDownloadPrefix = $"https://github.com/{RepositoryPath}/releases/download/";
     private static readonly string GitHubReleasesUrl = $"https://api.github.com/repos/{RepositoryPath}/releases?per_page=3";
     private static readonly string GitHubReleasesWebUrl = $"https://github.com/{RepositoryPath}/releases";
 
-    private static HttpClient CreateDefaultHttpClient()
+    private static HttpClient CreateDefaultHttpClient(TimeSpan timeout)
     {
         HttpClient client = new()
         {
-            Timeout = TimeSpan.FromSeconds(8)
+            Timeout = timeout
         };
         client.DefaultRequestHeaders.Add("User-Agent", "LocalTelemetry-App");
         client.DefaultRequestHeaders.Add("Accept", "application/vnd.github.v3+json");
@@ -145,6 +164,9 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
 
             string latestVer = targetRelease.TagName.TrimStart('v', 'V');
             bool isNewer = IsVersionNewer(currentVer, latestVer);
+            GitHubAssetDto? installerAsset = FindAsset(targetRelease.Assets, InstallerAssetName);
+            GitHubAssetDto? portableAsset = FindAsset(targetRelease.Assets, PortableZipAssetName);
+            GitHubAssetDto? checksumsAsset = FindAsset(targetRelease.Assets, ChecksumsAssetName);
 
             Log.Info($"Update check completed: Current=v{currentVer}, Latest=v{latestVer}, Update Available: {isNewer}, Pre-release: {targetRelease.Prerelease}");
 
@@ -157,6 +179,11 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
                 ReleaseUrl = targetRelease.HtmlUrl ?? GitHubReleasesWebUrl,
                 ReleaseNotes = targetRelease.Body ?? string.Empty,
                 PublishedAt = targetRelease.PublishedAt ?? string.Empty,
+                InstallerUrl = FilterOfficialUrl(installerAsset?.BrowserDownloadUrl),
+                InstallerSize = installerAsset?.Size ?? 0,
+                PortableZipUrl = FilterOfficialUrl(portableAsset?.BrowserDownloadUrl),
+                PortableZipSize = portableAsset?.Size ?? 0,
+                ChecksumsUrl = FilterOfficialUrl(checksumsAsset?.BrowserDownloadUrl),
                 ErrorMessage = null
             };
         }
@@ -370,5 +397,302 @@ public sealed class UpdateCheckService(AppSettings cfg, HttpClient? httpClient =
 
         [JsonPropertyName("draft")]
         public bool Draft { get; init; }
+
+        [JsonPropertyName("assets")]
+        public List<GitHubAssetDto>? Assets { get; init; }
+    }
+
+    private sealed record GitHubAssetDto
+    {
+        [JsonPropertyName("name")]
+        public string Name { get; init; } = string.Empty;
+
+        [JsonPropertyName("browser_download_url")]
+        public string BrowserDownloadUrl { get; init; } = string.Empty;
+
+        [JsonPropertyName("size")]
+        public long Size { get; init; }
+    }
+
+    /// <summary>
+    /// Returns true if the application appears to be installed via Inno Setup.
+    /// </summary>
+    public static bool IsInstalledViaInnoSetup(string? baseDirectory = null)
+    {
+        string dir = string.IsNullOrWhiteSpace(baseDirectory) ? AppContext.BaseDirectory : baseDirectory;
+        return File.Exists(Path.Combine(dir, "unins000.exe"));
+    }
+
+    /// <summary>
+    /// Validates that a download URL belongs to the official GitHub Releases repository.
+    /// </summary>
+    public static bool IsOfficialReleaseDownloadUrl(string? url)
+    {
+        return !string.IsNullOrWhiteSpace(url)
+            && url.StartsWith(OfficialDownloadPrefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Parses a SHA-256 checksums.txt file and returns the expected lowercase hex hash for the given filename.
+    /// </summary>
+    public static string? ParseExpectedSha256(string checksumsContent, string fileName)
+    {
+        if (string.IsNullOrWhiteSpace(checksumsContent) || string.IsNullOrWhiteSpace(fileName))
+        {
+            return null;
+        }
+
+        string[] lines = checksumsContent.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        foreach (string rawLine in lines)
+        {
+            string line = rawLine.Trim();
+            int spaceIdx = line.IndexOfAny([' ', '\t']);
+            if (spaceIdx <= 0)
+            {
+                continue;
+            }
+
+            string hash = line[..spaceIdx].Trim();
+            string name = line[spaceIdx..].Trim().TrimStart('*');
+            string baseName = Path.GetFileName(name);
+            if (string.Equals(baseName, fileName, StringComparison.OrdinalIgnoreCase) && hash.Length == 64)
+            {
+                return hash.ToLowerInvariant();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Downloads an update asset to a temporary directory and verifies its SHA-256 checksum if available.
+    /// </summary>
+    public async Task<string> DownloadAndVerifyUpdateAsync(
+        string downloadUrl,
+        string? checksumsUrl,
+        string fileName,
+        IProgress<UpdateDownloadProgress>? progress = null,
+        string? destinationDirectory = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsOfficialReleaseDownloadUrl(downloadUrl))
+        {
+            throw new InvalidOperationException("Untrusted update download URL.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(checksumsUrl) && !IsOfficialReleaseDownloadUrl(checksumsUrl))
+        {
+            throw new InvalidOperationException("Untrusted checksums URL.");
+        }
+
+        string safeFileName = Path.GetFileName(fileName);
+        if (string.IsNullOrWhiteSpace(safeFileName))
+        {
+            throw new ArgumentException("Invalid asset filename.", nameof(fileName));
+        }
+
+        string targetDir = string.IsNullOrWhiteSpace(destinationDirectory)
+            ? Path.Combine(Path.GetTempPath(), "LocalTelemetryUpdate")
+            : destinationDirectory;
+        Directory.CreateDirectory(targetDir);
+
+        string targetPath = Path.Combine(targetDir, safeFileName);
+        string tempPartPath = targetPath + ".part";
+
+        try
+        {
+            await DownloadFileWithProgressAsync(downloadUrl, tempPartPath, progress, cancellationToken).ConfigureAwait(false);
+
+            if (!string.IsNullOrWhiteSpace(checksumsUrl))
+            {
+                progress?.Report(new UpdateDownloadProgress("verifying", 0, null, 100));
+                await VerifyDownloadedFileHashAsync(tempPartPath, checksumsUrl, safeFileName, cancellationToken).ConfigureAwait(false);
+            }
+
+            File.Move(tempPartPath, targetPath, overwrite: true);
+            Log.Info($"Update package downloaded and verified: {targetPath}");
+            return targetPath;
+        }
+        catch
+        {
+            TryDeleteFile(tempPartPath);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Builds a <see cref="ProcessStartInfo"/> to run the Inno Setup installer silently and relaunch the app.
+    /// </summary>
+    public static ProcessStartInfo BuildInstallerStartInfo(string installerPath)
+    {
+        return new ProcessStartInfo
+        {
+            FileName = installerPath,
+            Arguments = "/SP- /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /AUTOUPDATE",
+            UseShellExecute = true,
+            Verb = "runas"
+        };
+    }
+
+    /// <summary>
+    /// Writes a PowerShell helper script and returns a <see cref="ProcessStartInfo"/> to update a portable installation.
+    /// </summary>
+    public static ProcessStartInfo BuildPortableUpdaterStartInfo(
+        string zipPath,
+        string targetDirectory,
+        int currentProcessId,
+        string? updateTempDir = null)
+    {
+        string tempDir = string.IsNullOrWhiteSpace(updateTempDir)
+            ? Path.Combine(Path.GetTempPath(), "LocalTelemetryUpdate")
+            : updateTempDir;
+        Directory.CreateDirectory(tempDir);
+
+        string scriptPath = Path.Combine(tempDir, "apply_portable_update.ps1");
+        string stagingDir = Path.Combine(tempDir, "staging").Replace("'", "''");
+        string escapedZip = zipPath.Replace("'", "''");
+        string escapedTarget = targetDirectory.TrimEnd('\\', '/').Replace("'", "''");
+        string exePath = Path.Combine(targetDirectory, "LocalTelemetry.exe").Replace("'", "''");
+
+        string script = $$"""
+            $ErrorActionPreference = 'Stop'
+            $pidToWait = {{currentProcessId}}
+            for ($i = 0; $i -lt 30; $i++) {
+                if (-not (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue)) { break }
+                Start-Sleep -Milliseconds 500
+            }
+            # Stop main tray/overlay and notifier processes so no binaries or wwwroot files remain locked
+            foreach ($procName in @('LocalTelemetry', 'LocalTelemetry.Notifier')) {
+                Get-Process -Name $procName -ErrorAction SilentlyContinue | ForEach-Object {
+                    try {
+                        if (-not $_.CloseMainWindow()) { $_ | Stop-Process -Force -ErrorAction SilentlyContinue }
+                    } catch {
+                        $_ | Stop-Process -Force -ErrorAction SilentlyContinue
+                    }
+                }
+            }
+            for ($i = 0; $i -lt 20; $i++) {
+                $remaining = @(Get-Process -Name 'LocalTelemetry', 'LocalTelemetry.Notifier' -ErrorAction SilentlyContinue)
+                if ($remaining.Count -eq 0) { break }
+                if ($i -eq 10) {
+                    $remaining | Stop-Process -Force -ErrorAction SilentlyContinue
+                }
+                Start-Sleep -Milliseconds 250
+            }
+            if (Test-Path '{{stagingDir}}') {
+                Remove-Item -LiteralPath '{{stagingDir}}' -Recurse -Force
+            }
+            Expand-Archive -LiteralPath '{{escapedZip}}' -DestinationPath '{{stagingDir}}' -Force
+            Copy-Item -Path (Join-Path '{{stagingDir}}' '*') -Destination '{{escapedTarget}}' -Recurse -Force
+            Remove-Item -LiteralPath '{{stagingDir}}' -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path '{{exePath}}') {
+                Start-Process -FilePath '{{exePath}}' -WorkingDirectory '{{escapedTarget}}'
+            }
+            """;
+
+        File.WriteAllText(scriptPath, script);
+
+        string powerShellExe = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            @"WindowsPowerShell\v1.0\powershell.exe");
+
+        return new ProcessStartInfo
+        {
+            FileName = powerShellExe,
+            Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+    }
+
+    private async Task DownloadFileWithProgressAsync(
+        string downloadUrl,
+        string tempPartPath,
+        IProgress<UpdateDownloadProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await _downloadClient
+            .GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+
+        long? totalBytes = response.Content.Headers.ContentLength;
+        await using Stream contentStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using FileStream fileStream = new(tempPartPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
+
+        byte[] buffer = new byte[81920];
+        long totalRead = 0;
+        int lastReportedPct = -1;
+        long lastReportTicks = Environment.TickCount64;
+
+        progress?.Report(new UpdateDownloadProgress("downloading", 0, totalBytes, 0));
+
+        int bytesRead;
+        while ((bytesRead = await contentStream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), cancellationToken).ConfigureAwait(false);
+            totalRead += bytesRead;
+
+            int pct = totalBytes is > 0
+                ? (int)Math.Clamp(totalRead * 100L / totalBytes.Value, 0, 100)
+                : 0;
+            long nowTicks = Environment.TickCount64;
+            if (pct != lastReportedPct || nowTicks - lastReportTicks >= 120)
+            {
+                lastReportedPct = pct;
+                lastReportTicks = nowTicks;
+                progress?.Report(new UpdateDownloadProgress("downloading", totalRead, totalBytes, pct));
+            }
+        }
+
+        progress?.Report(new UpdateDownloadProgress("downloading", totalRead, totalBytes, 100));
+    }
+
+    private async Task VerifyDownloadedFileHashAsync(
+        string filePath,
+        string checksumsUrl,
+        string assetFileName,
+        CancellationToken cancellationToken)
+    {
+        string checksumsText = await _downloadClient.GetStringAsync(checksumsUrl, cancellationToken).ConfigureAwait(false);
+        string? expectedHash = ParseExpectedSha256(checksumsText, assetFileName);
+        if (string.IsNullOrEmpty(expectedHash))
+        {
+            throw new InvalidDataException($"SHA-256 checksum for '{assetFileName}' was not found in checksums.txt.");
+        }
+
+        await using FileStream fs = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        byte[] hashBytes = await SHA256.HashDataAsync(fs, cancellationToken).ConfigureAwait(false);
+        string actualHash = Convert.ToHexStringLower(hashBytes);
+
+        if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"SHA-256 verification failed for '{assetFileName}'.");
+        }
+    }
+
+    private static GitHubAssetDto? FindAsset(List<GitHubAssetDto>? assets, string assetName)
+    {
+        return assets?.FirstOrDefault(a => string.Equals(a.Name, assetName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string FilterOfficialUrl(string? url)
+    {
+        return IsOfficialReleaseDownloadUrl(url) ? url! : string.Empty;
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException ex)
+        {
+            Log.Debug(ex, $"Failed to clean up temporary update file: {path}");
+        }
     }
 }

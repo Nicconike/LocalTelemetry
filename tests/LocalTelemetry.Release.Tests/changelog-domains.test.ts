@@ -397,5 +397,28 @@ describe('changelog-domains', () => {
             // Build System has 1 item -> single line with colon
             assert.ok(notes.includes('* **Build System**: Update global.json SDK ([ccccccc](https://github.com/Nicconike/LocalTelemetry/commit/ccccccc333333333333333333333333333333333))'));
         });
+
+        it('parses conventional, breaking, test, and docs sub-bullets in commit bodies', () => {
+            const entries = parseCommitEntries({
+                hash: 'ddddddd444444444444444444444444444444444',
+                shortHash: 'ddddddd',
+                message: [
+                    'feat(app): bundle release improvements',
+                    '',
+                    '- feat(overlay): support dynamic opacity',
+                    '- breaking: remove deprecated v1 pipe format',
+                    '- Add unit tests for IPC retry',
+                    '- Update documentation for portable mode',
+                    '- Fix blank tray icon on resume',
+                    '- ',
+                ].join('\n'),
+            });
+
+            assert.ok(entries.some((e) => e.category === CHANGE_SECTIONS.FEAT && e.subject.includes('dynamic opacity')));
+            assert.ok(entries.some((e) => e.category === CHANGE_SECTIONS.BREAKING));
+            assert.ok(entries.some((e) => e.category === CHANGE_SECTIONS.TEST));
+            assert.ok(entries.some((e) => e.category === CHANGE_SECTIONS.DOCS));
+            assert.ok(entries.some((e) => e.category === CHANGE_SECTIONS.FIX));
+        });
     });
 });

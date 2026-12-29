@@ -176,4 +176,68 @@ public sealed class TelemetryDiagnosticsTests
         Assert.Equal(2, result.Count);
         Assert.Equal(["browser", "game"], [.. result.Select(p => p.Name)]);
     }
+
+    [Fact]
+    public void SanitizedReportExporter_IncludesFullDiagnosticContextAndHandlesEmptyHardware()
+    {
+        ISystemInfo sysInfo = Substitute.For<ISystemInfo>();
+        sysInfo.GetOsDisplayVersion().Returns("Windows 11");
+        sysInfo.GetSystemTypeLabel().Returns("Desktop");
+        sysInfo.GetSystemModel().Returns("Custom PC");
+        sysInfo.GetCpuName().Returns("AMD Ryzen 9 7950X");
+        sysInfo.GetCpuCoreCount().Returns(16);
+        sysInfo.GetCpuThreadCount().Returns(32);
+        sysInfo.GetInstalledRamGb().Returns(64.0);
+        sysInfo.GetRamType().Returns("DDR5");
+        sysInfo.GetRamSpeed().Returns("6000 MT/s");
+        sysInfo.GetBiosVersion().Returns("1.0");
+        sysInfo.GetBiosIsUefi().Returns(false);
+        sysInfo.GetGpus().Returns([]);
+        sysInfo.GetAllDisks().Returns([]);
+        sysInfo.HasBattery().Returns(false);
+
+        CompatibilityReport compat = new(DateTime.UtcNow, false, []);
+        AppSettings cfg = new();
+        cfg.Overlay.Visible = false;
+        cfg.GamingOsd.Enabled = true;
+
+        DiagnosticReportContext ctx = new(
+            TargetRuntime: "net11.0-windows",
+            DeploymentMode: "self-contained",
+            CpuTdpWatts: 170,
+            CpuPl2Watts: 230,
+            PrimaryGpuTdp: "320 W",
+            TaskbarSpaceConstrained: true,
+            AvailableSlotWidth: 140,
+            RecentLogErrors: ["[WARN] Sample warning", "[ERR] Sample error"]);
+
+        string md = SanitizedReportExporter.ExportMarkdown(sysInfo, compat, cfg, appVersion: null, context: ctx);
+
+        Assert.Contains("**App Version**: unknown", md);
+        Assert.Contains("**Deployment**: self-contained", md);
+        Assert.Contains("**Runtime**: net11.0-windows", md);
+        Assert.Contains("170 W TDP (230 W Max)", md);
+        Assert.Contains("Legacy", md);
+        Assert.Contains("140 px slot", md);
+        Assert.Contains("Recent Warnings & Errors (2)", md);
+        Assert.Contains("Enabled (", md);
+        Assert.Equal(string.Empty, SanitizedReportExporter.SanitizeText(null));
+
+        // Cover complementary branches: CpuPl2Watts <= CpuTdpWatts, null GPU VRAM/driver/TGP, null disk temp, unconstrained slot
+        sysInfo.GetGpus().Returns([("Intel Arc", "Intel", true, null, null)]);
+        sysInfo.GetAllDisks().Returns([new DiskInfo { DiskIndex = 1, Model = "NVMe", BusType = "NVMe", HealthStatus = "Good", TemperatureC = null }]);
+        DiagnosticReportContext ctx2 = new(
+            TargetRuntime: "net11.0-windows",
+            DeploymentMode: "framework-dependent",
+            CpuTdpWatts: 65,
+            CpuPl2Watts: 50,
+            PrimaryGpuTdp: null,
+            TaskbarSpaceConstrained: false,
+            AvailableSlotWidth: 0,
+            RecentLogErrors: []);
+
+        string md2 = SanitizedReportExporter.ExportMarkdown(sysInfo, compat, cfg, appVersion: "1.0.0", context: ctx2);
+        Assert.Contains("65 W TDP)", md2);
+        Assert.Contains("**Taskbar Space Constrained**: No", md2);
+    }
 }

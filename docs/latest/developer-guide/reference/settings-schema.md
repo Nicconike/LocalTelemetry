@@ -317,7 +317,7 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
 | `enabled` | `boolean` | `true`, `false` | `false` | Master toggle for the Gaming OSD. |
 | `autoShowInGames` | `boolean` | `true`, `false` | `true` | Automatically shows the OSD when a detected game is active. |
 | `previewOnDesktop` | `boolean` | `true`, `false` | `false` | Keeps the OSD visible on the desktop for previewing. |
-| `preset` | `string` | `"minimal"`, `"compact"`, `"esports"`, `"thermals"`, `"laptop"`, `"enthusiast"`, `"benchmark"`, `"custom"` | `"compact"` | Active Gaming OSD layout preset. |
+| `preset` | `string` | `"minimal"`, `"compact"`, `"esports"`, `"thermals"`, `"laptop"`, `"enthusiast"`, `"benchmark"`, `"custom"`, or a key from `savedPresets` | `"compact"` | Active Gaming OSD layout preset. |
 | `refreshIntervalMs` | `integer` | `1000`, `2000`, `5000` | `1000` | OSD refresh interval in milliseconds. |
 | `targetProcessName` | `string` | Process name or `""` | `""` | Fixed target process name, or empty for auto detection. |
 | `autoDetectInstalledGames` | `boolean` | `true`, `false` | `true` | Scans installed Steam, Epic, Xbox, and GOG libraries. |
@@ -348,6 +348,7 @@ The mode is determined at launch by checking for the `app.mode` marker file in t
 | `showSystemClock` / `clockFormat` | `boolean` / `string` | `"system"`, `"24h"`, `"12h"` | `false` / `"system"` | In-OSD clock display and format. |
 | `showTargetProcess` / `showInlineBars` / `showHardwareNames` / `showLimitIndicators` | `boolean` | `true`, `false` | `false` | Extra OSD layout and diagnostic indicators. |
 | `enableExclusiveFullscreenHook` / `hideFromScreenshots` | `boolean` | `true`, `false` | `false` / `false` | Enables `LocalTelemetry.OsdHook.dll` injection and hides OSD from screenshots. |
+| `savedPresets` / `perGamePresets` / `hotkeyCyclePresets` | `object` / `object` / `string[]` | Preset maps / keys | `{}` / `{}` / `[]` | User-saved custom OSD presets, per-game preset overrides, and hotkey cycle filter list. |
 
 ---
 

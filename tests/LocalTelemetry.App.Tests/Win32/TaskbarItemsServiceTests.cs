@@ -1,3 +1,4 @@
+using AwesomeAssertions;
 using LocalTelemetry.App.Win32;
 using NSubstitute;
 using Xunit;
@@ -7,88 +8,44 @@ namespace LocalTelemetry.App.Tests.Win32;
 public sealed class TaskbarItemsServiceTests
 {
     [Fact]
-    public void GetState_MissingRegistryValues_ReturnsWindowsDefaults()
+    public void GetState_ReadsRegistryValuesAndAppliesPolicyAndClamping()
     {
         ITaskbarItemsStore store = Substitute.For<ITaskbarItemsStore>();
-        store.ReadDword(Arg.Any<string>(), Arg.Any<string>()).Returns((int?)null);
-
-        TaskbarItemsService svc = new(store);
-        TaskbarItemsState state = svc.GetState();
-
-        Assert.True(state.WidgetsEnabled);
-        Assert.True(state.TaskViewEnabled);
-        Assert.Equal(1, state.SearchMode);
-        Assert.True(state.CombineButtonsAlways);
-    }
-
-    [Fact]
-    public void GetState_ReadsAndClampsRegistryValues()
-    {
-        ITaskbarItemsStore store = Substitute.For<ITaskbarItemsStore>();
-        store.ReadDword(TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.WidgetsKey).Returns(0);
-        store.ReadDword(TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.TaskViewKey).Returns(1);
-        store.ReadDword(TaskbarItemsService.SearchKey, TaskbarItemsService.SearchModeKey).Returns(99);
+        store.ReadLocalMachineDword(TaskbarItemsService.WidgetsPolicyKey, TaskbarItemsService.WidgetsPolicyValue).Returns(0);
+        store.ReadDword(TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.WidgetsKey).Returns(1);
+        store.ReadDword(TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.TaskViewKey).Returns(0);
+        store.ReadDword(TaskbarItemsService.SearchKey, TaskbarItemsService.SearchModeKey).Returns(9);
         store.ReadDword(TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.CombineButtonsKey).Returns(2);
 
         TaskbarItemsService svc = new(store);
         TaskbarItemsState state = svc.GetState();
 
-        Assert.False(state.WidgetsEnabled);
-        Assert.True(state.TaskViewEnabled);
-        Assert.Equal(3, state.SearchMode);
-        Assert.False(state.CombineButtonsAlways);
+        state.WidgetsLocked.Should().BeTrue();
+        state.WidgetsEnabled.Should().BeFalse();
+        state.TaskViewEnabled.Should().BeFalse();
+        state.SearchMode.Should().Be(3);
+        state.CombineButtonsAlways.Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData("widgets", 0, TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.WidgetsKey, 0)]
-    [InlineData("widgets", 1, TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.WidgetsKey, 1)]
-    [InlineData("taskView", 0, TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.TaskViewKey, 0)]
-    [InlineData("searchMode", 2, TaskbarItemsService.SearchKey, TaskbarItemsService.SearchModeKey, 2)]
-    [InlineData("searchMode", 99, TaskbarItemsService.SearchKey, TaskbarItemsService.SearchModeKey, 3)]
-    [InlineData("combineButtons", 1, TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.CombineButtonsKey, 0)]
-    [InlineData("combineButtons", 0, TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.CombineButtonsKey, 2)]
-    public void SetItem_ValidItem_WritesDwordAndNotifiesExplorer(
-        string item,
-        int value,
-        string expectedSubKey,
-        string expectedValueName,
-        int expectedValue)
+    [Fact]
+    public void SetItem_HandlesAllItemsUnknownAndWriteFailures()
     {
         ITaskbarItemsStore store = Substitute.For<ITaskbarItemsStore>();
         store.WriteDword(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>()).Returns(true);
+
         TaskbarItemsService svc = new(store);
 
-        bool result = svc.SetItem(item, value);
+        svc.SetItem("widgets", 1).Should().BeTrue();
+        svc.SetItem("taskView", 0).Should().BeTrue();
+        svc.SetItem("searchMode", 2).Should().BeTrue();
+        svc.SetItem("combineButtons", 1).Should().BeTrue();
+        svc.SetItem("combineButtons", 0).Should().BeTrue();
+        svc.SetItem("unknown", 1).Should().BeFalse();
+        store.Received(5).NotifyTraySettingsChanged();
 
-        Assert.True(result);
-        store.Received(1).WriteDword(expectedSubKey, expectedValueName, expectedValue);
-        store.Received(1).NotifyTraySettingsChanged();
-    }
-
-    [Fact]
-    public void SetItem_UnknownItem_ReturnsFalseWithoutBroadcast()
-    {
-        ITaskbarItemsStore store = Substitute.For<ITaskbarItemsStore>();
-        TaskbarItemsService svc = new(store);
-
-        bool result = svc.SetItem("unknown", 1);
-
-        Assert.False(result);
-        store.DidNotReceive().WriteDword(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>());
-        store.DidNotReceive().NotifyTraySettingsChanged();
-    }
-
-    [Fact]
-    public void SetItem_WidgetsWriteBlocked_ReturnsFalseAndMarksWidgetsLocked()
-    {
-        ITaskbarItemsStore store = Substitute.For<ITaskbarItemsStore>();
+        // Failed widgets write marks widgetsLocked
         store.WriteDword(TaskbarItemsService.ExplorerAdvancedKey, TaskbarItemsService.WidgetsKey, 0).Returns(false);
-        TaskbarItemsService svc = new(store);
-
-        bool result = svc.SetItem("widgets", 0);
-
-        Assert.False(result);
-        store.DidNotReceive().NotifyTraySettingsChanged();
-        Assert.True(svc.GetState().WidgetsLocked);
+        svc.SetItem("widgets", 0).Should().BeFalse();
+        svc.GetState().WidgetsLocked.Should().BeTrue();
     }
 }

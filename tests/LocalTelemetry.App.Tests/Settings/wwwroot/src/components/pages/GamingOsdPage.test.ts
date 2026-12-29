@@ -1,7 +1,7 @@
 import { mount, unmount, tick } from 'svelte';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { get } from 'svelte/store';
-import { settings, discoveredGames, runningProcesses } from '../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store';
+import { settings, discoveredGames, runningProcesses, telemetrySnapshot, systemInfo } from '../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store';
 import GamingOsdPage from '../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/components/pages/GamingOsdPage.svelte';
 
 describe('GamingOsdPage.svelte', () => {
@@ -125,12 +125,28 @@ describe('GamingOsdPage.svelte', () => {
     });
 
     it('applies HUD preset when preset select changes', async () => {
+        const messageHandlers: ((e: MessageEvent) => void)[] = [];
+        (globalThis as any).window.chrome.webview.addEventListener = vi.fn((type: string, fn: any) => {
+            if (type === 'message') messageHandlers.push(fn);
+        });
+        const emitMessage = (msg: any) => messageHandlers.forEach((fn) => fn({ data: msg } as MessageEvent));
+
         component = mount(GamingOsdPage, { target: document.body });
         await tick();
 
         const select = document.querySelector('select') as HTMLSelectElement;
         select.value = 'minimal';
         select.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+
+        expect((globalThis as any).window.chrome.webview.postMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ type: 'applyOsdPreset', payload: expect.objectContaining({ preset: 'minimal' }) }),
+        );
+
+        emitMessage({
+            type: 'osdPresetApplied',
+            payload: { preset: 'minimal', layout: 'horizontal', showGpuUsage: false, showCpuUsage: false, showFps: true },
+        });
         await tick();
 
         const osd = get(settings)?.gamingOsd;
@@ -275,7 +291,13 @@ describe('GamingOsdPage.svelte', () => {
         expect(preview!.textContent).toContain('51%');
     });
 
-    it('applies all remaining HUD presets', async () => {
+    it('applies all remaining HUD presets and supports saving/deleting custom presets', async () => {
+        const messageHandlers: ((e: MessageEvent) => void)[] = [];
+        (globalThis as any).window.chrome.webview.addEventListener = vi.fn((type: string, fn: any) => {
+            if (type === 'message') messageHandlers.push(fn);
+        });
+        const emitMessage = (msg: any) => messageHandlers.forEach((fn) => fn({ data: msg } as MessageEvent));
+
         component = mount(GamingOsdPage, { target: document.body });
         await tick();
 
@@ -289,13 +311,46 @@ describe('GamingOsdPage.svelte', () => {
             await tick();
             expect(get(settings)?.gamingOsd?.preset).toBe(preset);
         }
-        const benchIdx = Array.from(select.options).findIndex((o) => o.value === 'benchmark');
-        select.selectedIndex = benchIdx;
-        select.value = 'benchmark';
-        select.dispatchEvent(new Event('input', { bubbles: true }));
-        select.dispatchEvent(new Event('change', { bubbles: true }));
+
+        emitMessage({
+            type: 'osdPresetApplied',
+            payload: { preset: 'benchmark', showFrameTimeGraph: true },
+        });
         await tick();
         expect(get(settings)?.gamingOsd?.showFrameTimeGraph).toBe(true);
+
+        // Save As is hidden on built-in presets, shown only when preset === 'custom'
+        expect(Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save As...')).toBeUndefined();
+
+        settings.update((s) => s ? { ...s, gamingOsd: { ...s.gamingOsd!, preset: 'custom' as any } } : s);
+        await tick();
+
+        const saveAsBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save As...') as HTMLButtonElement;
+        expect(saveAsBtn).toBeTruthy();
+        saveAsBtn.click();
+        await tick();
+        const nameInput = document.querySelector('input[placeholder="Custom preset name..."]') as HTMLInputElement;
+        const saveBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save') as HTMLButtonElement;
+        expect(saveBtn.disabled).toBe(true);
+
+        nameInput.value = 'compact';
+        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await tick();
+        expect(saveBtn.disabled).toBe(true);
+        expect(document.body.textContent).toContain('Cannot overwrite a built-in preset name.');
+
+        nameInput.value = 'MyStreamHud';
+        nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+        await tick();
+        expect(saveBtn.disabled).toBe(false);
+        saveBtn.click();
+        await tick();
+        expect(get(settings)?.gamingOsd?.savedPresets?.['MyStreamHud']).toBeTruthy();
+
+        const deleteBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Delete Saved Preset') as HTMLButtonElement;
+        deleteBtn.click();
+        await tick();
+        expect(get(settings)?.gamingOsd?.savedPresets?.['MyStreamHud']).toBeUndefined();
     });
 
     it('handles general tab target process, show all apps, screenshot hide, and hook warning', async () => {
@@ -552,14 +607,151 @@ describe('GamingOsdPage.svelte', () => {
         });
         await tick();
 
-        expect(get(settings)?.gamingOsd?.fontFamily).toBe('CustomGamer');
-        expect(get(settings)?.gamingOsd?.customFontPath).toBe('C:\\fonts\\CustomGamer.ttf');
-        expect(document.body.textContent).toContain('CustomGamer.ttf');
+        // Exercise registerCustomFontFace both success and error branches
+        const origFontFace = (globalThis as any).FontFace;
+        const origFonts = (document as any).fonts;
+        (globalThis as any).FontFace = class {
+            constructor(public family: string, public source: any) {}
+            load() { return Promise.resolve(this); }
+        };
+        Object.defineProperty(document, 'fonts', { value: { add: vi.fn() }, configurable: true });
+        try {
+            emitMessage({
+                type: 'osdFontImported',
+                payload: { fontFamily: 'MockFace', customFontPath: 'C:\\fonts\\MockFace.ttf', fontDataBase64: 'AQID' },
+            });
+            await tick();
+            emitMessage({
+                type: 'osdFontImported',
+                payload: { fontFamily: 'BadFace', customFontPath: 'C:\\fonts\\BadFace.ttf', fontDataBase64: '!!!invalid!!!' },
+            });
+            await tick();
+        } finally {
+            (globalThis as any).FontFace = origFontFace;
+            if (origFonts !== undefined) {
+                Object.defineProperty(document, 'fonts', { value: origFonts, configurable: true });
+            }
+        }
+
+        expect(get(settings)?.gamingOsd?.fontFamily).toBe('BadFace');
+        expect(get(settings)?.gamingOsd?.customFontPath).toBe('C:\\fonts\\BadFace.ttf');
+        expect(document.body.textContent).toContain('BadFace.ttf');
 
         const clearBtn = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Clear') as HTMLButtonElement;
         clearBtn.click();
         await tick();
         expect(get(settings)?.gamingOsd?.customFontPath).toBe('');
         expect(get(settings)?.gamingOsd?.fontFamily).toBe('Segoe UI');
+    });
+
+    it('toggles cycle pills, assigns per-game presets, and renders Fahrenheit / crit preview', async () => {
+        const messageHandlers: ((e: MessageEvent) => void)[] = [];
+        (globalThis as any).window.chrome.webview.addEventListener = vi.fn((type: string, fn: any) => {
+            if (type === 'message') messageHandlers.push(fn);
+        });
+        const emitMessage = (msg: any) => messageHandlers.forEach((fn) => fn({ data: msg } as MessageEvent));
+
+        settings.update((s) => s ? {
+            ...s,
+            monitoring: { ...s.monitoring, useFahrenheit: true, hasBattery: true },
+            gamingOsd: {
+                ...s.gamingOsd!,
+                enabled: true,
+                orientation: 'horizontal',
+                hotkeyCyclePresets: ['compact'],
+                useThresholdColors: true,
+                showCpuTemp: true,
+                showGpuTemp: true,
+                showBattery: true,
+            },
+        } : s);
+        telemetrySnapshot.update((s) => s ? {
+            ...s,
+            cpuTempPackageC: 96,
+            gpuTempC: 95,
+            batteryIsCharging: true,
+        } : s);
+
+        component = mount(GamingOsdPage, { target: document.body });
+        await tick();
+
+        const preview = document.querySelector('.preview-stage');
+        expect(preview?.textContent).toContain('CPU');
+
+        // Navigate to Games / Hotkeys tabs if present and interact with cycle-pill and game-preset-select
+        const tabs = Array.from(document.querySelectorAll('[role="tab"]')) as HTMLButtonElement[];
+        for (const tab of tabs) {
+            tab.click();
+            await tick();
+            if (tab.textContent?.includes('Games')) {
+                emitMessage({
+                    type: 'discoveredGames',
+                    payload: [{ processName: 'eldenring', displayName: 'Elden Ring', source: 'Steam' }],
+                });
+                await tick();
+                const gameSelect = document.querySelector('.game-preset-select') as HTMLSelectElement | null;
+                if (gameSelect) {
+                    gameSelect.value = 'esports';
+                    gameSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                    await tick();
+                    expect(get(settings)?.gamingOsd?.perGamePresets?.cs2).toBe('esports');
+                    gameSelect.value = '';
+                    gameSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                    await tick();
+                    expect(get(settings)?.gamingOsd?.perGamePresets?.cs2).toBeUndefined();
+                }
+            }
+            const pills = Array.from(document.querySelectorAll('.cycle-pill')) as HTMLButtonElement[];
+            if (pills.length > 0) {
+                pills[0].click();
+                await tick();
+                if (pills.length > 1) {
+                    pills[1].click();
+                    await tick();
+                }
+            }
+        }
+    });
+
+    it('allows selecting Custom preset, switches to Custom on metric toggle, and previews dynamic disks', async () => {
+        systemInfo.update((info) => ({
+            ...info,
+            disks: [
+                { model: 'Disk 1', vendor: 'Samsung', busType: 'NVMe', boot: true },
+                { model: 'Disk 2', vendor: 'Samsung', busType: 'NVMe', boot: false },
+            ],
+        }));
+        settings.update((s) => s ? {
+            ...s,
+            gamingOsd: { ...s.gamingOsd!, enabled: true, preset: 'compact', showDiskIo: true, showDiskTemp: true },
+        } : s);
+        component = mount(GamingOsdPage, { target: document.body });
+        await tick();
+
+        // Live preview shows NVMe1 and NVMe2 when 2 NVMe disks are present
+        expect(document.body.textContent).toContain('NVMe1');
+        expect(document.body.textContent).toContain('NVMe2');
+
+        // Selecting Custom from dropdown is enabled and preserves metrics
+        const presetSelect = document.querySelectorAll('select')[0] as HTMLSelectElement;
+        const customOpt = Array.from(presetSelect.options).find((o) => o.value === 'custom');
+        expect(customOpt?.disabled).toBe(false);
+        presetSelect.value = 'custom';
+        presetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        expect(get(settings)?.gamingOsd?.preset).toBe('custom');
+        expect(Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Save As...')).toBeTruthy();
+
+        // Reset back to compact, then toggle a metric -> auto-switches to custom
+        settings.update((s) => s ? { ...s, gamingOsd: { ...s.gamingOsd!, preset: 'compact' } } : s);
+        await tick();
+        const metricsTab = Array.from(document.querySelectorAll('[role="tab"]')).find((t) => t.textContent?.includes('Metrics')) as HTMLButtonElement;
+        metricsTab.click();
+        await tick();
+        const cpuToggle = Array.from(document.querySelectorAll('input[type="checkbox"]')).find((c) => c.getAttribute('aria-label') === 'CPU Usage (%)') as HTMLInputElement;
+        cpuToggle.checked = !cpuToggle.checked;
+        cpuToggle.dispatchEvent(new Event('change', { bubbles: true }));
+        await tick();
+        expect(get(settings)?.gamingOsd?.preset).toBe('custom');
     });
 });

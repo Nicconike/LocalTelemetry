@@ -158,8 +158,9 @@ jobs:
                       local base_ref="$5"
                       local review_decision="$6"
 
-                      if [ "$head_ref" = "develop" ] && [ "$base_ref" = "master" ]; then
-                          echo "Skipping auto-merge for release PR #$pr_num ($head_ref -> $base_ref)."
+                      if { [ "$head_ref" = "develop" ] && [ "$base_ref" = "master" ]; } || \
+                         { [ "$head_ref" = "master" ] && [ "$base_ref" = "develop" ]; }; then
+                          echo "Skipping auto-squash-merge for channel sync PR #$pr_num ($head_ref -> $base_ref). Use a merge commit."
                           return 0
                       fi
 
@@ -209,6 +210,12 @@ jobs:
                           head_ref=$(echo "$pr" | jq -r '.headRefName')
                           merge_state=$(echo "$pr" | jq -r '.mergeStateStatus')
                           review_decision=$(echo "$pr" | jq -r '.reviewDecision')
+
+                          if { [ "$head_ref" = "develop" ] && [ "$base_ref" = "master" ]; } || \
+                             { [ "$head_ref" = "master" ] && [ "$base_ref" = "develop" ]; }; then
+                              echo "Skipping auto-update/auto-merge for channel sync PR #$pr_num ($head_ref -> $base_ref)."
+                              continue
+                          fi
 
                           clean_title=$(normalize_title "$pr_num" "$pr_title" | tail -n 1)
                           sanitize_dependabot_body "$pr_num" "$pr_author" "$clean_title"

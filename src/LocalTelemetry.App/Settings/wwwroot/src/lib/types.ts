@@ -97,6 +97,9 @@ export interface GamingOsdDto {
     showLimitIndicators?: boolean;
     enableExclusiveFullscreenHook?: boolean;
     hideFromScreenshots?: boolean;
+    savedPresets?: Record<string, Record<string, unknown>>;
+    perGamePresets?: Record<string, string>;
+    hotkeyCyclePresets?: string[];
 }
 
 export interface DiscoveredGameDto {
@@ -219,6 +222,19 @@ export interface UpdateCheckResultDto {
     releaseUrl: string;
     releaseNotes: string;
     publishedAt: string;
+    installerUrl?: string;
+    installerSize?: number;
+    portableZipUrl?: string;
+    portableZipSize?: number;
+    checksumsUrl?: string;
+    errorMessage?: string | null;
+}
+
+export interface UpdateDownloadProgressDto {
+    state: "downloading" | "verifying" | "installing" | "error" | "cancelled";
+    bytesDownloaded: number;
+    totalBytes?: number | null;
+    percent: number;
     errorMessage?: string | null;
 }
 
@@ -423,12 +439,15 @@ export type BridgeMessageType =
     | "browseOsdGameFolder"
     | "getInstalledFonts"
     | "browseOsdFont"
+    | "applyOsdPreset"
     | "getTrafficHistoryAll"
     | "getHistoryData"
     | "getHistoryMonths"
     | "importDat"
     | "importWindowsUsage"
     | "checkForUpdates"
+    | "downloadAndInstallUpdate"
+    | "cancelUpdateDownload"
     | "openFolder"
     | "openUrl"
     | "exportDatabase"
@@ -451,6 +470,7 @@ export type BridgeEventType =
     | "installedFonts"
     | "osdFontImported"
     | "osdCustomFontData"
+    | "osdPresetApplied"
     | "trafficHistoryAll"
     | "trafficHistory"
     | "trafficMonths"
@@ -459,6 +479,7 @@ export type BridgeEventType =
     | "windowsUsageImportResult"
     | "exportDatabaseResult"
     | "updateCheckResult"
+    | "updateDownloadProgress"
     | "diagnosticReportResult"
     | "telemetrySnapshot"
     | "taskbarSlotChanged"

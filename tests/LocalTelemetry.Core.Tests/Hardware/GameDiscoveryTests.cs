@@ -101,6 +101,19 @@ public sealed class GameDiscoveryTests
             Assert.True(GameDiscovery.IsExcludedExe("unins000"));
             Assert.True(GameDiscovery.IsExcludedExe("   "));
             Assert.False(GameDiscovery.IsExcludedExe("Cyberpunk2077"));
+
+            // Null/missing inputs do not throw and return early cleanly
+            _ = GameDiscovery.DiscoverInstalledGames(null);
+            GameDiscovery.DiscoverEpicGamesFromDir(Path.Combine(tempRoot, "MissingEpic"), found);
+            GameDiscovery.DiscoverRiotGamesFromDir(Path.Combine(tempRoot, "MissingRiot"), found);
+            GameDiscovery.DiscoverEaGamesFromDir(Path.Combine(tempRoot, "MissingEa"), found);
+            GameDiscovery.AddPrimaryExecutable(Path.Combine(tempRoot, "MissingGame"), "Missing", "Custom", found);
+
+            // Empty installdir and missing steamapps/libraryfolders branches
+            string emptySteam = Path.Combine(tempRoot, "EmptySteam");
+            Directory.CreateDirectory(Path.Combine(emptySteam, "steamapps"));
+            File.WriteAllText(Path.Combine(emptySteam, "steamapps", "appmanifest_999.acf"), "\"AppState\" { \"name\" \"NoDir\" }");
+            GameDiscovery.DiscoverSteamGamesFromPath(emptySteam, found);
         }
         finally
         {

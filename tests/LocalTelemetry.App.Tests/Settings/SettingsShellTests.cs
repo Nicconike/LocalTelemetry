@@ -2674,7 +2674,8 @@ public class SettingsShellTests
             "gamingosd.showtargetprocess", "gamingosd.fpswarningthreshold", "gamingosd.fpscriticalthreshold",
             "gamingosd.thresholdgoodcolor", "gamingosd.thresholdwarningcolor", "gamingosd.thresholdcriticalcolor",
             "gamingosd.groupcolors.cpu", "gamingosd.enableexclusivefullscreenhook", "gamingosd.hidefromscreenshots",
-            "gamingosd.customgamefolders", "gamingosd.includedprocesses", "gamingosd.excludedprocesses"
+            "gamingosd.customgamefolders", "gamingosd.includedprocesses", "gamingosd.excludedprocesses",
+            "gamingosd.savedpresets", "gamingosd.pergamepresets", "gamingosd.hotkeycyclepresets"
         ];
 
         foreach (string key in keys)

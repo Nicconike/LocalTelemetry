@@ -287,6 +287,27 @@ public sealed class HardwareInventoryTests : IDisposable
             HardwareState? reloaded = HardwareInventory.ReadPreviousState(path);
             reloaded.Should().NotBeNull();
             reloaded.GpuDetails.Should().ContainSingle(g => g.TdpW == "100 W (115 W Max)");
+
+            // Cover SaveCachedPowerLimitsIfMissing & LoadCachedPowerLimits
+            HardwareInventory.SaveCachedPowerLimitsIfMissing(string.Empty, 65, 115, 100f, 115f);
+            HardwareInventory.SaveCachedPowerLimitsIfMissing(path + ".missing", 65, 115, 100f, 115f);
+            HardwareInventory.SaveCachedPowerLimitsIfMissing(path, 65, 115, 100f, 115f);
+            (int? cpuTdp, int? cpuPl2, float? gpuTdp, float? gpuMax) = HardwareInventory.LoadCachedPowerLimits(path);
+            cpuTdp.Should().Be(65);
+            cpuPl2.Should().Be(115);
+            gpuTdp.Should().Be(100f);
+            gpuMax.Should().Be(115f);
+
+            // Empty battery fields + empty motherboard/processor/memory lines
+            sysInfo.HasBattery().Returns(true);
+            sysInfo.GetBatteryManufacturer().Returns(string.Empty);
+            sysInfo.GetBatteryDeviceName().Returns(string.Empty);
+            sysInfo.GetBatteryDesignCapacity().Returns(string.Empty);
+            sysInfo.GetBatteryFullChargedCapacity().Returns(string.Empty);
+            sysInfo.GetBatteryCycleCount().Returns(0);
+            sysInfo.GetBatteryHealthPct().Returns(0);
+            HardwareState batState = HardwareInventory.LogHardwareConfiguration(sysInfo, path);
+            batState.Battery.Should().Be("Standard Battery");
         }
         finally
         {

@@ -75,7 +75,11 @@ public sealed partial class SettingsShell : Window, IDisposable
     private readonly AppSettings _cfg;
     private readonly string _wwwRoot;
     private readonly UpdateCheckService _updateChecker;
+    private Action? _cancelUpdateDownload;
     private bool _webViewReady;
+
+    internal static Func<ProcessStartInfo, Process?>? ProcessStarterOverride { get; set; }
+    internal static Action? ShutdownAppOverride { get; set; }
 
     // NIC list caching and real-time updates
     private List<string>? _lastNics;
@@ -259,7 +263,7 @@ public sealed partial class SettingsShell : Window, IDisposable
             {
                 _webViewReady = true;
                 RefreshTrafficHistory();
-                await Task.Delay(1000);
+                await Task.Delay(1000, CancellationToken.None);
                 try
                 {
                     NativeMethods.EmptyWorkingSet(Process.GetCurrentProcess().Handle);
@@ -297,12 +301,11 @@ public sealed partial class SettingsShell : Window, IDisposable
             string indexPath = Path.Combine(_wwwRoot, SettingsEntryPoint);
             if (!File.Exists(indexPath))
             {
-                // Show inline error page instead of crashing
+                Log.Error($"Settings UI entry point missing at: {indexPath}");
                 WebView.CoreWebView2.NavigateToString(
                     "<html><body style='background:#1c1b19;color:#cdccca;font-family:Segoe UI;padding:2rem'>" +
-                    "<h2>Settings UI not built</h2>" +
-                    "<p>Run <code>bun run build</code> inside <code>Settings/wwwroot</code> first.</p>" +
-                    "<p>Expected: <code>" + indexPath.Replace(@"\\", "/") + "</code></p>" +
+                    "<h2>Settings UI unavailable</h2>" +
+                    "<p>Some application files are missing or damaged. Please reinstall LocalTelemetry to repair the installation.</p>" +
                     "</body></html>");
             }
             else
@@ -315,18 +318,19 @@ public sealed partial class SettingsShell : Window, IDisposable
         catch (Exception ex)
         {
             Log.Error(ex, "Settings window failed to initialise WebView2");
+            string safeMessage = SanitizedReportExporter.SanitizeForUi(ex.Message);
             if (MessageBoxAction is not null)
             {
-                MessageBoxAction("LocalTelemetry - Settings Error", ex.Message);
+                MessageBoxAction("LocalTelemetry - Settings Error", safeMessage);
             }
             else if (MessageBoxFunc is not null)
             {
-                MessageBoxFunc(ex.Message, "LocalTelemetry - Settings Error");
+                MessageBoxFunc(safeMessage, "LocalTelemetry - Settings Error");
             }
             else
             {
                 System.Windows.MessageBox.Show(
-                    $"Settings window failed to initialise WebView2:\n\n{ex.Message}\n\n" +
+                    $"Settings window failed to initialise WebView2:\n\n{safeMessage}\n\n" +
                     "Install the WebView2 Runtime from:\nhttps://developer.microsoft.com/en-us/microsoft-edge/webview2/",
                     "LocalTelemetry - Settings Error",
                     MessageBoxButton.OK,
@@ -460,6 +464,7 @@ public sealed partial class SettingsShell : Window, IDisposable
                 case "browseOsdGameFolder": HandleBrowseOsdGameFolder(); break;
                 case "getInstalledFonts": SendInstalledFonts(); break;
                 case "browseOsdFont": HandleBrowseOsdFont(); break;
+                case "applyOsdPreset": HandleApplyOsdPreset(root); break;
                 case "copyDiagnosticReport": HandleCopyDiagnosticReport(); break;
                 case "getTelemetrySnapshot": SendTelemetrySnapshot(); break;
                 case "openUrl": HandleOpenUrl(root); break;
@@ -473,18 +478,20 @@ public sealed partial class SettingsShell : Window, IDisposable
                         {
                             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240))
                             {
-                                await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(TrafficHistoryStore.HistoryFile);
+                                await WindowsNetworkUsageProvider.RefreshTodayUsageAsync(TrafficHistoryStore.HistoryFile, CancellationToken.None);
                             }
                         }
                         catch (Exception ex)
                         {
                             Log.Debug(ex, "Background today traffic refresh failed");
                         }
-                    });
+                    }, CancellationToken.None);
                     break;
                 case "importDat": HandleImportJson(json); break;
                 case "importWindowsUsage": LastImportTask = HandleImportWindowsUsage(root); break;
                 case "checkForUpdates": HandleCheckForUpdatesMsg(root); break;
+                case "downloadAndInstallUpdate": HandleDownloadAndInstallUpdateMsg(root); break;
+                case "cancelUpdateDownload": HandleCancelUpdateDownload(); break;
                 case "getTaskbarItems": SendTaskbarItems(); break;
                 case "setTaskbarItem": HandleSetTaskbarItem(root); break;
                 case "checkTaskbarSpace": HandleCheckTaskbarSpace(); break;
@@ -567,7 +574,7 @@ public sealed partial class SettingsShell : Window, IDisposable
         {
             try
             {
-                await Task.Delay(350);
+                await Task.Delay(350, CancellationToken.None);
                 if (TaskbarSlotStatusProvider is not null)
                 {
                     (bool constrained, int availableWidth) = TaskbarSlotStatusProvider();
@@ -578,7 +585,7 @@ public sealed partial class SettingsShell : Window, IDisposable
             {
                 Log.Debug(ex, "Failed to refresh taskbar slot status after taskbar item update");
             }
-        });
+        }, CancellationToken.None);
     }
 
     private static string FormatTaskbarItemLabel(string item)
@@ -832,7 +839,7 @@ public sealed partial class SettingsShell : Window, IDisposable
                 payload = new
                 {
                     success = false,
-                    error = ex.Message
+                    error = SanitizedReportExporter.SanitizeForUi(ex.Message)
                 }
             }, JsonOut));
         }
@@ -1104,7 +1111,7 @@ public sealed partial class SettingsShell : Window, IDisposable
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to import network usage database content");
-            PostImportError(ex.Message);
+            PostImportError(SanitizedReportExporter.SanitizeForUi(ex.Message));
         }
     }
 
@@ -1157,7 +1164,7 @@ public sealed partial class SettingsShell : Window, IDisposable
             catch (Exception ex)
             {
                 Log.Error(ex, "Traffic history file access failed during import");
-                PostWindowsImportResult(false, 0, 0, 0, $"Traffic history not initialized: {ex.Message}");
+                PostWindowsImportResult(false, 0, 0, 0, $"Traffic history not initialized: {SanitizedReportExporter.SanitizeForUi(ex.Message)}");
                 return;
             }
 
@@ -1168,8 +1175,13 @@ public sealed partial class SettingsShell : Window, IDisposable
             }
 
             Log.Info($"Manual Windows usage import requested ({start:dd-MM-yyyy} to {end:dd-MM-yyyy})");
-            WindowsUsageImportResult result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end);
-            PostWindowsImportResult(result.Success, result.DaysImported, result.DownBytes, result.UpBytes, result.Message ?? result.ErrorMessage);
+            WindowsUsageImportResult result = await WindowsNetworkUsageProvider.ImportDateRangeAsync(historyFile, start, end, CancellationToken.None);
+            PostWindowsImportResult(
+                result.Success,
+                result.DaysImported,
+                result.DownBytes,
+                result.UpBytes,
+                SanitizedReportExporter.SanitizeForUi(result.Message ?? result.ErrorMessage));
 
             if (result.Success && result.DaysImported > 0)
             {
@@ -1181,7 +1193,7 @@ public sealed partial class SettingsShell : Window, IDisposable
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to handle importWindowsUsage message");
-            PostWindowsImportResult(false, 0, 0, 0, ex.Message);
+            PostWindowsImportResult(false, 0, 0, 0, SanitizedReportExporter.SanitizeForUi(ex.Message));
         }
     }
 
@@ -1246,10 +1258,124 @@ public sealed partial class SettingsShell : Window, IDisposable
             {
                 IsUpdateAvailable = false,
                 CurrentVersion = UpdateCheckService.GetCurrentVersionString(),
-                ErrorMessage = ex.Message
+                ErrorMessage = SanitizedReportExporter.SanitizeForUi(ex.Message)
             };
             string resJson = JsonSerializer.Serialize(new { type = "updateCheckResult", payload = errResult }, JsonOut);
             await Dispatcher.InvokeAsync(() => PostJson(resJson));
+        }
+    }
+
+    private void HandleDownloadAndInstallUpdateMsg(JsonElement root)
+    {
+        if (!root.TryGetProperty(PayloadProp, out JsonElement payload))
+        {
+            SendUpdateDownloadProgress(new UpdateDownloadProgress("error", 0, null, 0, "Missing update download payload."));
+            return;
+        }
+
+        string installerUrl = payload.TryGetProperty("installerUrl", out JsonElement instEl) ? instEl.GetString() ?? string.Empty : string.Empty;
+        string portableZipUrl = payload.TryGetProperty("portableZipUrl", out JsonElement zipEl) ? zipEl.GetString() ?? string.Empty : string.Empty;
+        string checksumsUrl = payload.TryGetProperty("checksumsUrl", out JsonElement chkEl) ? chkEl.GetString() ?? string.Empty : string.Empty;
+
+        _ = HandleDownloadAndInstallUpdateAsync(installerUrl, portableZipUrl, checksumsUrl);
+    }
+
+    private void HandleCancelUpdateDownload()
+    {
+        _cancelUpdateDownload?.Invoke();
+    }
+
+    private async Task HandleDownloadAndInstallUpdateAsync(
+        string installerUrl,
+        string portableZipUrl,
+        string checksumsUrl)
+    {
+        _cancelUpdateDownload?.Invoke();
+        using CancellationTokenSource cts = new();
+        _cancelUpdateDownload = () =>
+        {
+            try { _ = cts.CancelAsync(); }
+            catch (ObjectDisposedException ex) { Log.Debug(ex, "Update download token already disposed"); }
+        };
+        CancellationToken ct = cts.Token;
+
+        try
+        {
+            bool useInnoInstaller = UpdateCheckService.IsInstalledViaInnoSetup()
+                ? !string.IsNullOrWhiteSpace(installerUrl)
+                : string.IsNullOrWhiteSpace(portableZipUrl) && !string.IsNullOrWhiteSpace(installerUrl);
+
+            string downloadUrl = useInnoInstaller ? installerUrl : portableZipUrl;
+            string assetFileName = useInnoInstaller ? "LocalTelemetrySetup.exe" : "LocalTelemetry-win-x64.zip";
+
+            if (string.IsNullOrWhiteSpace(downloadUrl))
+            {
+                SendUpdateDownloadProgress(new UpdateDownloadProgress("error", 0, null, 0, "No downloadable release asset was found."));
+                return;
+            }
+
+            Progress<UpdateDownloadProgress> progress = new(SendUpdateDownloadProgress);
+            string localAssetPath = await _updateChecker
+                .DownloadAndVerifyUpdateAsync(downloadUrl, checksumsUrl, assetFileName, progress, cancellationToken: ct)
+                .ConfigureAwait(false);
+
+            SendUpdateDownloadProgress(new UpdateDownloadProgress("installing", 0, null, 100));
+
+            ProcessStartInfo startInfo = useInnoInstaller
+                ? UpdateCheckService.BuildInstallerStartInfo(localAssetPath)
+                : UpdateCheckService.BuildPortableUpdaterStartInfo(localAssetPath, AppContext.BaseDirectory, Environment.ProcessId);
+
+            if (ProcessStarterOverride is not null)
+            {
+                ProcessStarterOverride(startInfo);
+            }
+            else
+            {
+                Process.Start(startInfo);
+            }
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (ShutdownAppOverride is not null)
+                {
+                    ShutdownAppOverride();
+                }
+                else
+                {
+                    System.Windows.Application.Current?.Shutdown();
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Info("In-app update download cancelled by user.");
+            SendUpdateDownloadProgress(new UpdateDownloadProgress("cancelled", 0, null, 0));
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "In-app update download or installation failed");
+            SendUpdateDownloadProgress(new UpdateDownloadProgress("error", 0, null, 0, SanitizedReportExporter.SanitizeForUi(ex.Message)));
+        }
+        finally
+        {
+            _cancelUpdateDownload = null;
+        }
+    }
+
+    private void SendUpdateDownloadProgress(UpdateDownloadProgress progress)
+    {
+        string json = JsonSerializer.Serialize(new
+        {
+            type = "updateDownloadProgress",
+            payload = progress
+        }, JsonOut);
+        if (Dispatcher.CheckAccess())
+        {
+            PostJson(json);
+        }
+        else
+        {
+            _ = Dispatcher.InvokeAsync(() => PostJson(json));
         }
     }
 
@@ -1282,7 +1408,7 @@ public sealed partial class SettingsShell : Window, IDisposable
                 }
                 PostJson(JsonSerializer.Serialize(new { type = "runningProcesses", payload = procs }, JsonOut));
             });
-        });
+        }, CancellationToken.None);
     }
 
     private void HandleBrowseOsdExe(JsonElement root)
@@ -1415,6 +1541,34 @@ public sealed partial class SettingsShell : Window, IDisposable
         }
     }
 
+    private void HandleApplyOsdPreset(JsonElement root)
+    {
+        if (!root.TryGetProperty("payload", out JsonElement p) || !p.TryGetProperty("preset", out JsonElement presetEl))
+        {
+            return;
+        }
+
+        string preset = presetEl.GetString() ?? "compact";
+        GamingOsdConfig copy = _cfg.GamingOsd.Clone();
+        if (p.TryGetProperty("savedPresets", out JsonElement savedEl) && savedEl.ValueKind == JsonValueKind.Object)
+        {
+            Dictionary<string, GamingOsdPresetProfile>? savedMap = JsonSerializer.Deserialize<Dictionary<string, GamingOsdPresetProfile>>(savedEl.GetRawText(), JsonIn);
+            if (savedMap is not null)
+            {
+                copy.SavedPresets = new Dictionary<string, GamingOsdPresetProfile>(savedMap, StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        else
+        {
+            copy.SavedPresets = new Dictionary<string, GamingOsdPresetProfile>(_cfg.GamingOsd.SavedPresets, StringComparer.OrdinalIgnoreCase);
+        }
+
+        LocalTelemetry.App.Overlay.GamingOsdManager.ApplyPreset(copy, preset);
+        AppSettings temp = new() { GamingOsd = copy };
+        GamingOsdDto dto = SettingsDtoMapping.ToDto(temp, false, 0).GamingOsd;
+        PostJson(JsonSerializer.Serialize(new { type = "osdPresetApplied", payload = dto }, JsonOut));
+    }
+
     private void SendDiscoveredGames(JsonElement root)
     {
         List<string> customFolders = [.. _cfg.GamingOsd.CustomGameFolders];
@@ -1439,7 +1593,7 @@ public sealed partial class SettingsShell : Window, IDisposable
                 }
                 PostJson(JsonSerializer.Serialize(new { type = "discoveredGames", payload = games }, JsonOut));
             });
-        });
+        }, CancellationToken.None);
     }
 
     // System info
@@ -1661,7 +1815,7 @@ public sealed partial class SettingsShell : Window, IDisposable
             PostJson(JsonSerializer.Serialize(new
             {
                 type = "diagnosticReportResult",
-                payload = new { success = false, error = ex.Message },
+                payload = new { success = false, error = SanitizedReportExporter.SanitizeForUi(ex.Message) },
             }, JsonOut));
         }
     }
@@ -1973,7 +2127,7 @@ public sealed partial class SettingsShell : Window, IDisposable
         catch (Exception ex)
         {
             Log.Error(ex, "Failed to apply configuration settings");
-            PostJson(JsonSerializer.Serialize(new { type = "saved", error = ex.Message }));
+            PostJson(JsonSerializer.Serialize(new { type = "saved", error = SanitizedReportExporter.SanitizeForUi(ex.Message) }));
         }
     }
 
@@ -2482,6 +2636,9 @@ public sealed partial class SettingsShell : Window, IDisposable
                 $"OSD {CapitalizeGroupName(path[22..])} metric color changed from {oldVal} to {newVal}",
             "gamingosd.enableexclusivefullscreenhook" => $"OSD Exclusive Fullscreen hook {ToggleStr(newVal)}",
             "gamingosd.hidefromscreenshots" => $"OSD hide from screenshots & capture {ToggleStr(newVal)}",
+            "gamingosd.savedpresets" => "OSD saved custom presets updated",
+            "gamingosd.pergamepresets" => "OSD per-game preset overrides updated",
+            "gamingosd.hotkeycyclepresets" => "OSD hotkey preset cycle order updated",
             _ when normPath.StartsWith("gamingosd.customgamefolders", StringComparison.Ordinal) => "OSD custom game folders updated",
             _ when normPath.StartsWith("gamingosd.includedprocesses", StringComparison.Ordinal) => "OSD included process rules updated",
             _ when normPath.StartsWith("gamingosd.excludedprocesses", StringComparison.Ordinal) => "OSD excluded process rules updated",

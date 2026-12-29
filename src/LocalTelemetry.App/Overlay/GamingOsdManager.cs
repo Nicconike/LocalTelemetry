@@ -79,15 +79,34 @@ public sealed class GamingOsdManager : IDisposable
         EvaluateAndRender();
     }
 
-    /// <summary>Cycles to the next OSD preset (<c>minimal</c>, <c>compact</c>, <c>enthusiast</c>, <c>benchmark</c>).</summary>
+    /// <summary>Cycles to the next OSD preset using <see cref="GamingOsdConfig.HotkeyCyclePresets"/> or the default order.</summary>
     public string CyclePreset()
     {
-        int idx = Array.IndexOf(PresetOrder, _cfg.GamingOsd.Preset?.ToLowerInvariant());
-        string next = PresetOrder[(idx + 1) % PresetOrder.Length];
+        List<string> cycleList = GetEffectiveCyclePresets(_cfg.GamingOsd);
+        string current = _cfg.GamingOsd.Preset ?? string.Empty;
+        int idx = cycleList.FindIndex(p => p.Equals(current, StringComparison.OrdinalIgnoreCase));
+        string next = cycleList[(idx + 1) % cycleList.Count];
         ApplyPreset(_cfg.GamingOsd, next);
         Log.Info($"On-Screen Display (OSD) preset cycled to '{next}'");
         EvaluateAndRender();
         return next;
+    }
+
+    internal static List<string> GetEffectiveCyclePresets(GamingOsdConfig osd)
+    {
+        if (osd.HotkeyCyclePresets is { Count: > 0 })
+        {
+            List<string> customCycle = [.. osd.HotkeyCyclePresets
+                .Where(p => Array.Exists(PresetOrder, b => b.Equals(p, StringComparison.OrdinalIgnoreCase)) || osd.SavedPresets.ContainsKey(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)];
+            if (customCycle.Count > 0)
+            {
+                return customCycle;
+            }
+        }
+
+        bool hasBattery = SystemInfo.HasBattery();
+        return [.. PresetOrder.Where(p => hasBattery || !p.Equals("laptop", StringComparison.OrdinalIgnoreCase))];
     }
 
     /// <summary>Resets accumulated FPS/lows benchmark statistics.</summary>
@@ -162,172 +181,92 @@ public sealed class GamingOsdManager : IDisposable
         }
     }
 
-    /// <summary>Applies a named preset to a <see cref="GamingOsdConfig"/>.</summary>
+    /// <summary>Applies a built-in or user-saved OSD preset to <paramref name="osd"/>.</summary>
     public static void ApplyPreset(GamingOsdConfig osd, string preset)
     {
-        osd.Preset = preset;
-        switch (preset)
+        string rawName = preset?.Trim() ?? "compact";
+        if (osd.SavedPresets.TryGetValue(rawName, out GamingOsdPresetProfile? savedProfile))
+        {
+            osd.Preset = rawName;
+            ResetAllMetrics(osd);
+            savedProfile.ApplyTo(osd);
+            return;
+        }
+
+        string normalized = rawName.ToLowerInvariant();
+        if (normalized == "custom")
+        {
+            osd.Preset = "custom";
+            return;
+        }
+
+        osd.Preset = normalized;
+        ResetAllMetrics(osd);
+
+        switch (normalized)
         {
             case "minimal":
                 osd.Layout = "horizontal";
                 osd.ShowFps = true;
-                osd.ShowOnePercentLow = false;
-                osd.ShowZeroPointOnePercentLow = false;
-                osd.ShowMinFps = false;
-                osd.ShowAvgFps = false;
-                osd.ShowMaxFps = false;
-                osd.ShowPresentMode = false;
-                osd.ShowFrameTimeMs = false;
-                osd.ShowFrameTimeGraph = false;
-                osd.ShowInlineBars = false;
-                osd.ShowGpuUsage = false;
-                osd.ShowGpuTemp = false;
-                osd.ShowGpuClock = false;
-                osd.ShowGpuPower = false;
-                osd.ShowVram = false;
-                osd.ShowCpuUsage = false;
-                osd.ShowCpuTemp = false;
-                osd.ShowCpuClock = false;
-                osd.ShowCpuPower = false;
-                osd.ShowRamUsed = false;
-                osd.ShowRamPct = false;
-                osd.ShowNetDown = false;
-                osd.ShowNetUp = false;
-                osd.ShowBatteryPct = false;
-                osd.ShowBatteryPower = false;
-                osd.ShowSystemClock = false;
                 break;
 
             case "esports":
                 osd.Layout = "vertical";
                 osd.ShowFps = true;
                 osd.ShowOnePercentLow = true;
-                osd.ShowZeroPointOnePercentLow = false;
-                osd.ShowMinFps = false;
-                osd.ShowAvgFps = false;
-                osd.ShowMaxFps = false;
-                osd.ShowPresentMode = false;
                 osd.ShowFrameTimeMs = true;
-                osd.ShowFrameTimeGraph = false;
-                osd.ShowInlineBars = false;
-                osd.ShowGpuUsage = false;
                 osd.ShowGpuTemp = true;
-                osd.ShowGpuClock = false;
-                osd.ShowGpuPower = false;
-                osd.ShowVram = false;
-                osd.ShowVramPct = false;
-                osd.ShowGpuFan = false;
-                osd.ShowCpuUsage = false;
                 osd.ShowCpuTemp = true;
-                osd.ShowCpuClock = false;
-                osd.ShowCpuPower = false;
-                osd.ShowCpuFan = false;
-                osd.ShowRamUsed = false;
-                osd.ShowRamPct = false;
-                osd.ShowNetDown = false;
-                osd.ShowNetUp = false;
-                osd.ShowBatteryPct = false;
-                osd.ShowBatteryPower = false;
-                osd.ShowSystemClock = false;
-                osd.ShowLimitIndicators = false;
                 break;
 
             case "thermals":
                 osd.Layout = "vertical";
                 osd.ShowFps = true;
-                osd.ShowOnePercentLow = false;
-                osd.ShowZeroPointOnePercentLow = false;
-                osd.ShowMinFps = false;
-                osd.ShowAvgFps = false;
-                osd.ShowMaxFps = false;
-                osd.ShowPresentMode = false;
-                osd.ShowFrameTimeMs = false;
-                osd.ShowFrameTimeGraph = false;
-                osd.ShowInlineBars = false;
                 osd.ShowGpuUsage = true;
                 osd.ShowGpuTemp = true;
-                osd.ShowGpuClock = false;
                 osd.ShowGpuPower = true;
-                osd.ShowVram = false;
-                osd.ShowVramPct = false;
                 osd.ShowGpuFan = true;
                 osd.ShowCpuUsage = true;
                 osd.ShowCpuTemp = true;
-                osd.ShowCpuClock = false;
                 osd.ShowCpuPower = true;
                 osd.ShowCpuFan = true;
-                osd.ShowRamUsed = false;
-                osd.ShowRamPct = false;
-                osd.ShowNetDown = false;
-                osd.ShowNetUp = false;
-                osd.ShowBatteryPct = false;
-                osd.ShowBatteryPower = false;
-                osd.ShowSystemClock = false;
+                osd.ShowDiskTemp = true;
                 osd.ShowLimitIndicators = true;
                 break;
 
             case "laptop":
                 osd.Layout = "vertical";
                 osd.ShowFps = true;
-                osd.ShowOnePercentLow = false;
-                osd.ShowZeroPointOnePercentLow = false;
-                osd.ShowMinFps = false;
-                osd.ShowAvgFps = false;
-                osd.ShowMaxFps = false;
-                osd.ShowPresentMode = false;
-                osd.ShowFrameTimeMs = false;
-                osd.ShowFrameTimeGraph = false;
-                osd.ShowInlineBars = false;
                 osd.ShowGpuUsage = true;
                 osd.ShowGpuTemp = true;
-                osd.ShowGpuClock = false;
                 osd.ShowGpuPower = true;
-                osd.ShowVram = false;
-                osd.ShowVramPct = false;
-                osd.ShowGpuFan = false;
                 osd.ShowCpuUsage = true;
                 osd.ShowCpuTemp = true;
-                osd.ShowCpuClock = false;
                 osd.ShowCpuPower = true;
-                osd.ShowCpuFan = false;
                 osd.ShowRamUsed = true;
                 osd.ShowRamPct = true;
-                osd.ShowNetDown = false;
-                osd.ShowNetUp = false;
                 osd.ShowBatteryPct = true;
                 osd.ShowBatteryPower = true;
                 osd.ShowSystemClock = true;
-                osd.ShowLimitIndicators = false;
                 break;
 
             case "enthusiast":
-                osd.Layout = "compact-grid";
+                osd.Layout = "vertical";
                 osd.ShowFps = true;
                 osd.ShowOnePercentLow = true;
-                osd.ShowZeroPointOnePercentLow = true;
-                osd.ShowMinFps = true;
-                osd.ShowAvgFps = true;
-                osd.ShowMaxFps = true;
-                osd.ShowPresentMode = true;
                 osd.ShowFrameTimeMs = true;
-                osd.ShowFrameTimeGraph = true;
                 osd.ShowGpuUsage = true;
                 osd.ShowGpuTemp = true;
                 osd.ShowGpuClock = true;
+                osd.ShowGpuMemClock = true;
                 osd.ShowGpuPower = true;
                 osd.ShowVram = true;
-                osd.ShowVramPct = true;
-                osd.ShowGpuFan = true;
                 osd.ShowCpuUsage = true;
                 osd.ShowCpuTemp = true;
                 osd.ShowCpuClock = true;
                 osd.ShowCpuPower = true;
-                osd.ShowCpuFan = true;
                 osd.ShowRamUsed = true;
                 osd.ShowRamPct = true;
-                osd.ShowNetDown = true;
-                osd.ShowNetUp = true;
-                osd.ShowSystemClock = true;
                 osd.ShowLimitIndicators = true;
                 break;
 
@@ -345,52 +284,67 @@ public sealed class GamingOsdManager : IDisposable
                 osd.GraphHeightPx = 48;
                 osd.ShowGpuUsage = true;
                 osd.ShowGpuTemp = true;
-                osd.ShowGpuClock = false;
                 osd.ShowGpuPower = true;
-                osd.ShowVram = false;
                 osd.ShowCpuUsage = true;
                 osd.ShowCpuTemp = true;
-                osd.ShowCpuClock = false;
                 osd.ShowCpuPower = true;
-                osd.ShowRamUsed = false;
-                osd.ShowRamPct = false;
-                osd.ShowNetDown = false;
-                osd.ShowNetUp = false;
-                osd.ShowSystemClock = false;
                 break;
 
             default:
                 osd.Preset = "compact";
                 osd.Layout = "vertical";
                 osd.ShowFps = true;
-                osd.ShowOnePercentLow = false;
-                osd.ShowZeroPointOnePercentLow = false;
-                osd.ShowMinFps = false;
-                osd.ShowAvgFps = false;
-                osd.ShowMaxFps = false;
-                osd.ShowPresentMode = false;
-                osd.ShowFrameTimeMs = false;
-                osd.ShowFrameTimeGraph = false;
-                osd.ShowInlineBars = false;
-                osd.GraphHeightPx = 32;
                 osd.ShowGpuUsage = true;
                 osd.ShowGpuTemp = true;
-                osd.ShowGpuClock = false;
                 osd.ShowGpuPower = true;
-                osd.ShowVram = false;
                 osd.ShowCpuUsage = true;
                 osd.ShowCpuTemp = true;
-                osd.ShowCpuClock = false;
                 osd.ShowCpuPower = true;
                 osd.ShowRamUsed = true;
                 osd.ShowRamPct = true;
-                osd.ShowNetDown = false;
-                osd.ShowNetUp = false;
-                osd.ShowBatteryPct = false;
-                osd.ShowBatteryPower = false;
-                osd.ShowSystemClock = false;
                 break;
         }
+    }
+
+    private static void ResetAllMetrics(GamingOsdConfig osd)
+    {
+        osd.ShowTargetProcess = false;
+        osd.ShowInlineBars = false;
+        osd.ShowFps = false;
+        osd.ShowOnePercentLow = false;
+        osd.ShowZeroPointOnePercentLow = false;
+        osd.ShowMinFps = false;
+        osd.ShowAvgFps = false;
+        osd.ShowMaxFps = false;
+        osd.ShowPresentMode = false;
+        osd.ShowFrameTimeMs = false;
+        osd.ShowFrameTimeGraph = false;
+        osd.GraphHeightPx = 32;
+        osd.ShowGpuUsage = false;
+        osd.ShowGpuTemp = false;
+        osd.ShowGpuClock = false;
+        osd.ShowGpuMemClock = false;
+        osd.ShowGpuPower = false;
+        osd.ShowVram = false;
+        osd.ShowVramPct = false;
+        osd.ShowGpuFan = false;
+        osd.ShowGpuFanPct = false;
+        osd.ShowCpuUsage = false;
+        osd.ShowCpuTemp = false;
+        osd.ShowCpuClock = false;
+        osd.ShowCpuPower = false;
+        osd.ShowCpuFan = false;
+        osd.ShowRamUsed = false;
+        osd.ShowRamPct = false;
+        osd.ShowCommitUsed = false;
+        osd.ShowDiskIo = false;
+        osd.ShowDiskTemp = false;
+        osd.ShowNetDown = false;
+        osd.ShowNetUp = false;
+        osd.ShowBatteryPct = false;
+        osd.ShowBatteryPower = false;
+        osd.ShowSystemClock = false;
+        osd.ShowLimitIndicators = false;
     }
 
     internal void UpdateDiscoveredGamesForTesting(IEnumerable<string> games)
@@ -530,10 +484,11 @@ public sealed class GamingOsdManager : IDisposable
                 return;
             }
 
+            GamingOsdConfig effectiveOsd = ResolveEffectiveOsdConfig(activeProcLabel);
             if (isHooked)
             {
                 _window.HideExternalWindowOnly();
-                _window.UpdateSnapshot(snap, ft, bounds, isRecording, publishToWindow: false, activeProcessName: activeProcLabel);
+                _window.UpdateSnapshot(snap, ft, bounds, isRecording, publishToWindow: false, activeProcessName: activeProcLabel, osdOverride: effectiveOsd);
                 return;
             }
 
@@ -541,9 +496,33 @@ public sealed class GamingOsdManager : IDisposable
             {
                 _window.Show();
             }
-            _window.UpdateSnapshot(snap, ft, bounds, isRecording, publishToWindow: true, activeProcessName: activeProcLabel);
+            _window.UpdateSnapshot(snap, ft, bounds, isRecording, publishToWindow: true, activeProcessName: activeProcLabel, osdOverride: effectiveOsd);
             _window.MaintainTopMostZOrder();
         }, null);
+    }
+
+    internal GamingOsdConfig ResolveEffectiveOsdConfig(string? activeProcessName)
+    {
+        if (string.IsNullOrWhiteSpace(activeProcessName)
+            || _cfg.GamingOsd.PerGamePresets is not { Count: > 0 })
+        {
+            return _cfg.GamingOsd;
+        }
+
+        string key = activeProcessName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? activeProcessName[..^4]
+            : activeProcessName;
+
+        if (_cfg.GamingOsd.PerGamePresets.TryGetValue(key, out string? gamePreset)
+            && !string.IsNullOrWhiteSpace(gamePreset)
+            && !gamePreset.Equals(_cfg.GamingOsd.Preset, StringComparison.OrdinalIgnoreCase))
+        {
+            GamingOsdConfig copy = _cfg.GamingOsd.Clone();
+            ApplyPreset(copy, gamePreset);
+            return copy;
+        }
+
+        return _cfg.GamingOsd;
     }
 
     private bool IsUiFrameworkProcess(int pid)

@@ -316,6 +316,74 @@ public sealed class GamingOsdManagerTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("minimal", false)]
+    [InlineData("compact", false)]
+    [InlineData("esports", false)]
+    [InlineData("thermals", false)]
+    [InlineData("laptop", false)]
+    [InlineData("enthusiast", false)]
+    [InlineData("benchmark", true)]
+    public void ApplyPreset_EnablesPresentModeOnlyForBenchmark(string preset, bool expectedShowPresentMode)
+    {
+        GamingOsdConfig osd = new();
+        GamingOsdManager.ApplyPreset(osd, preset);
+        Assert.Equal(expectedShowPresentMode, osd.ShowPresentMode);
+    }
+
+    [Fact]
+    public void ApplyPreset_SupportsSavedPresetsAndPerGameOverridesAndCycleFilter()
+    {
+        AppSettings cfg = new();
+        cfg.GamingOsd.Preset = "compact";
+        cfg.GamingOsd.SavedPresets["StreamHud"] = new GamingOsdPresetProfile
+        {
+            Layout = "horizontal",
+            ShowFps = true,
+            ShowSystemClock = true,
+            ShowGpuUsage = false,
+        };
+        cfg.GamingOsd.PerGamePresets["cs2"] = "esports";
+        cfg.GamingOsd.HotkeyCyclePresets = ["minimal", "StreamHud"];
+
+        // Custom saved preset applies cleanly
+        GamingOsdConfig copy = cfg.GamingOsd.Clone();
+        GamingOsdManager.ApplyPreset(copy, "StreamHud");
+        Assert.Equal("horizontal", copy.Layout);
+        Assert.True(copy.ShowSystemClock);
+        Assert.False(copy.ShowGpuUsage);
+
+        // Hotkey cycle list respects custom order including saved presets
+        List<string> cycle = GamingOsdManager.GetEffectiveCyclePresets(cfg.GamingOsd);
+        Assert.Equal(["minimal", "StreamHud"], cycle);
+
+        // Per-game override returns cloned config without mutating global preset
+        using GamingOsdManager mgr = new(cfg, new FakeFpsCaptureProvider(), new ImmediateSyncContext());
+        GamingOsdConfig cs2Osd = mgr.ResolveEffectiveOsdConfig("cs2.exe");
+        Assert.Equal("esports", cs2Osd.Preset);
+        Assert.True(cs2Osd.ShowOnePercentLow);
+        Assert.Equal("compact", cfg.GamingOsd.Preset);
+    }
+
+    [Fact]
+    public void ApplyPreset_CustomPreservesExistingMetrics()
+    {
+        GamingOsdConfig osd = new()
+        {
+            Preset = "compact",
+            ShowFps = true,
+            ShowCpuTemp = true,
+            ShowDiskIo = true,
+        };
+
+        GamingOsdManager.ApplyPreset(osd, "custom");
+
+        Assert.Equal("custom", osd.Preset);
+        Assert.True(osd.ShowFps);
+        Assert.True(osd.ShowCpuTemp);
+        Assert.True(osd.ShowDiskIo);
+    }
+
     private sealed class ImmediateSyncContext : SynchronizationContext
     {
         public override void Post(SendOrPostCallback d, object? state)

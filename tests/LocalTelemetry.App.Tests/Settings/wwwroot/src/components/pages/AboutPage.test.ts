@@ -84,6 +84,10 @@ describe('AboutPage.svelte', () => {
         const docsBtn = Array.from(document.body.querySelectorAll('button')).find(b => b.textContent?.includes('Documentation'));
         docsBtn?.click();
         expect(openUrlSpy).toHaveBeenCalledWith('https://nicconike.github.io/LocalTelemetry/');
+
+        const supportBtn = Array.from(document.body.querySelectorAll('button')).find(b => b.textContent?.includes('Support'));
+        supportBtn?.click();
+        expect(openUrlSpy).toHaveBeenCalledWith('https://github.com/sponsors/nicconike');
     });
 
     it('handles checking for updates and receives update check result payload', async () => {

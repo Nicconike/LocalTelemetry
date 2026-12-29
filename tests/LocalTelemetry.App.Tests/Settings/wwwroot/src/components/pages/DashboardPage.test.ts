@@ -1,5 +1,5 @@
 import { mount, unmount, tick } from "svelte";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import DashboardPage from "../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/components/pages/DashboardPage.svelte";
 import { telemetrySnapshot, systemInfo, settings, trafficToday } from "../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store";
 import type { SettingsDto, SystemInfo, TelemetrySnapshotDto } from "../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/types";
@@ -154,5 +154,78 @@ describe("DashboardPage", () => {
         systemInfo.set(null);
         await tick();
         expect(document.body.textContent).toContain("Waiting");
+    });
+
+    it("covers B/s speed, zero temps, fallback liveDisks, history trimming, timer, and custom groupColors", async () => {
+        vi.useFakeTimers();
+        try {
+            settings.set({
+                monitoring: { useFahrenheit: false, hasBattery: false },
+                overlay: {
+                    groupColors: {
+                        cpu: "#111111",
+                        gpu: "#222222",
+                        ram: "#333333",
+                        disk: "#444444",
+                        network: "#555555",
+                        battery: "#666666",
+                    },
+                },
+            } as unknown as SettingsDto);
+
+            systemInfo.set({
+                cpu: "",
+                gpus: [{ name: "Integrated GPU", vendor: "AMD", dedicated: false }],
+                disks: [],
+            } as unknown as SystemInfo);
+
+            component = mount(DashboardPage, { target: document.body });
+            await tick();
+
+            // Trigger interval callback
+            vi.advanceTimersByTime(1000);
+
+            // Push > 30 history points and exercise 0 / <1024 B/s branches
+            for (let i = 0; i < 32; i++) {
+                telemetrySnapshot.set({
+                    cpuUsagePct: i,
+                    cpuTempPackageC: 0,
+                    cpuFreqGhz: 0,
+                    cpuPackagePowerW: 0,
+                    ramUsagePct: i,
+                    ramUsedGb: 0,
+                    gpuUsagePct: i,
+                    gpuTempC: 0,
+                    gpuVramUsedMb: 0,
+                    gpuFreqMHz: 0,
+                    gpuPowerW: 0,
+                    netDownBps: 500,
+                    netUpBps: 200,
+                    netInterfaceName: "",
+                    netTotalBytes: 0,
+                    diskReadMbps: 0,
+                    diskWriteMbps: 0,
+                    primaryDiskType: "",
+                    disks: [{ id: "disk0", label: "RawDisk0", busType: "", readMBps: 1, writeMBps: 2 }],
+                    batteryPct: 0,
+                    batteryIsCharging: false,
+                    isOnACPower: false,
+                    batteryChargeRateW: 0,
+                    gpuProcesses: [],
+                } as unknown as TelemetrySnapshotDto);
+                await tick();
+            }
+
+            expect(document.body.textContent).toContain("500 B/s");
+            expect(document.body.textContent).toContain("--");
+
+            const storageBtn = Array.from(document.body.querySelectorAll("button.tile-card"))
+                .find((b) => b.textContent?.includes("Storage")) as HTMLButtonElement | undefined;
+            storageBtn?.click();
+            await tick();
+            expect(document.body.textContent).toContain("RawDisk0");
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

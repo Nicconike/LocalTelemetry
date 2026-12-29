@@ -57,4 +57,61 @@ public sealed class GpuProcessMonitorTests
         Assert.NotNull(withoutNvml);
         Assert.NotNull(withNvml);
     }
+
+    [Fact]
+    public void GetActiveGpuProcesses_WithMockNvmlDelegates_CoversResizeDedupAndExceptions()
+    {
+        try
+        {
+            GpuProcessMonitor.GetHandleByIndexFunc = (int _, out IntPtr dev) =>
+            {
+                dev = (IntPtr)0x1234;
+                return 0;
+            };
+            GpuProcessMonitor.ResolveProcessNameFunc = pid => pid == 100 ? "Cyberpunk2077" : null;
+
+            bool firstComputeCall = true;
+            GpuProcessMonitor.GetComputeProcessesFunc = (IntPtr _, ref uint count, GpuProcessMonitor.NvmlProcessInfo[] infos) =>
+            {
+                if (firstComputeCall)
+                {
+                    firstComputeCall = false;
+                    count = 2;
+                    return 7; // NvmlErrorInsufficientSize
+                }
+                count = 2;
+                infos[0] = new GpuProcessMonitor.NvmlProcessInfo { Pid = 4, UsedGpuMemory = 1024 };
+                infos[1] = new GpuProcessMonitor.NvmlProcessInfo { Pid = 100, UsedGpuMemory = 512UL * 1024 * 1024 };
+                return 0;
+            };
+
+            GpuProcessMonitor.GetGraphicsProcessesFunc = (IntPtr _, ref uint count, GpuProcessMonitor.NvmlProcessInfo[] infos) =>
+            {
+                count = 2;
+                infos[0] = new GpuProcessMonitor.NvmlProcessInfo { Pid = 100, UsedGpuMemory = 1024UL * 1024 * 1024 }; // larger VRAM -> updates
+                infos[1] = new GpuProcessMonitor.NvmlProcessInfo { Pid = 200, UsedGpuMemory = ulong.MaxValue };
+                return 0;
+            };
+
+            List<GpuProcessInfo> procs = GpuProcessMonitor.GetActiveGpuProcesses(nvmlAvailable: true);
+            Assert.Equal(2, procs.Count);
+            Assert.Equal("Cyberpunk2077", procs[0].Name);
+            Assert.Equal(1024, procs[0].UsedVramMb);
+            Assert.Equal("pid:200", procs[1].Name);
+
+            // Exception catch paths
+            GpuProcessMonitor.GetHandleByIndexFunc = (int _, out IntPtr _) => throw new DllNotFoundException("no nvml");
+            _ = GpuProcessMonitor.GetActiveGpuProcesses(nvmlAvailable: true);
+
+            GpuProcessMonitor.GetHandleByIndexFunc = (int _, out IntPtr _) => throw new EntryPointNotFoundException("no ep");
+            _ = GpuProcessMonitor.GetActiveGpuProcesses(nvmlAvailable: true);
+
+            GpuProcessMonitor.GetHandleByIndexFunc = (int _, out IntPtr _) => throw new InvalidOperationException("err");
+            _ = GpuProcessMonitor.GetActiveGpuProcesses(nvmlAvailable: true);
+        }
+        finally
+        {
+            GpuProcessMonitor.ResetHooks();
+        }
+    }
 }

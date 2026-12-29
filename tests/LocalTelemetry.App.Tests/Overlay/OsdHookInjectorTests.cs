@@ -38,4 +38,39 @@ public sealed class OsdHookInjectorTests
         _ = injector.TryEnsureInjected(1234, "cs2").Should().BeTrue();
         _ = injectCalls.Should().Be(1);
     }
+
+    [Fact]
+    public void OsdHookInjector_InjectRemoteDllAndSyncVulkanLayer_HandlesMissingNativeFilesSafely()
+    {
+        OsdHookInjector injector = new()
+        {
+            DllExistsOverride = () => true,
+        };
+
+        // Calling InjectRemoteDll on current process with non-existent LocalTelemetry.OsdHook.dll
+        // executes OpenProcess -> VirtualAllocEx -> WriteProcessMemory -> CreateRemoteThread(LoadLibraryW)
+        // cleanly and returns false when LoadLibraryW returns NULL.
+        _ = injector.TryEnsureInjected(Environment.ProcessId, "self.exe").Should().BeFalse();
+
+        string jsonPath = OsdHookInjector.VulkanLayerJsonPath;
+        bool createdTempJson = false;
+        try
+        {
+            if (!File.Exists(jsonPath))
+            {
+                File.WriteAllText(jsonPath, "{}");
+                createdTempJson = true;
+            }
+
+            injector.SyncVulkanImplicitLayer(true);
+            injector.SyncVulkanImplicitLayer(false);
+        }
+        finally
+        {
+            if (createdTempJson && File.Exists(jsonPath))
+            {
+                File.Delete(jsonPath);
+            }
+        }
+    }
 }

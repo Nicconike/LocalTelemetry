@@ -113,14 +113,9 @@ public sealed class OemFanMonitor : IDisposable
             using ManagementBaseObject inParams = _asusWmi.GetMethodParameters("DSTS");
             inParams["Device_ID"] = deviceId;
             using ManagementBaseObject outParams = _asusWmi.InvokeMethod("DSTS", inParams, null);
-            if (outParams?["device_status"] is uint status && (status & 0x00010000u) != 0)
+            if (outParams?["device_status"] is uint status)
             {
-                int rpm = (int)(status & 0xFFFFu);
-                if (rpm is > 0 and < 100)
-                {
-                    rpm *= 100;
-                }
-                return rpm is > 0 and <= 20000 ? rpm : 0;
+                return ParseAsusDeviceStatus(status);
             }
         }
         catch (Exception ex)
@@ -144,19 +139,43 @@ public sealed class OemFanMonitor : IDisposable
             using ManagementBaseObject inParams = _lenovoOtherMethod.GetMethodParameters("GetFeatureValue");
             inParams["IDs"] = featureId;
             using ManagementBaseObject outParams = _lenovoOtherMethod.InvokeMethod("GetFeatureValue", inParams, null);
-            if (outParams?["value"] is uint val && val is > 0 and <= 20000)
-            {
-                return (int)val;
-            }
-            if (outParams?["value"] is int intVal && intVal is > 0 and <= 20000)
-            {
-                return intVal;
-            }
+            return ParseLenovoFeatureValue(outParams?["value"]);
         }
         catch (Exception ex)
         {
             Log.Debug(ex, $"Failed to query Lenovo fan feature 0x{featureId:X8}");
             IsAvailable = false;
+        }
+
+        return 0;
+    }
+
+    internal static int ParseAsusDeviceStatus(uint status)
+    {
+        if ((status & 0x00010000u) == 0)
+        {
+            return 0;
+        }
+
+        int rpm = (int)(status & 0xFFFFu);
+        if (rpm is > 0 and < 100)
+        {
+            rpm *= 100;
+        }
+
+        return rpm is > 0 and <= 20000 ? rpm : 0;
+    }
+
+    internal static int ParseLenovoFeatureValue(object? raw)
+    {
+        if (raw is uint val && val is > 0 and <= 20000)
+        {
+            return (int)val;
+        }
+
+        if (raw is int intVal && intVal is > 0 and <= 20000)
+        {
+            return intVal;
         }
 
         return 0;

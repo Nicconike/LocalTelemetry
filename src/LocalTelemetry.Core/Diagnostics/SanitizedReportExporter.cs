@@ -31,6 +31,12 @@ public static partial class SanitizedReportExporter
     [GeneratedRegex(@"(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")]
     private static partial Regex MacAddressRegex();
 
+    [GeneratedRegex(@"[A-Za-z]:\\[^\r\n""'<>|*?]+", RegexOptions.IgnoreCase)]
+    private static partial Regex WindowsDrivePathRegex();
+
+    [GeneratedRegex(@"\\\\[^\r\n""'<>|*?]+")]
+    private static partial Regex UncPathRegex();
+
     /// <summary>Builds a sanitized Markdown report from system info, compatibility matrix, and optional settings.</summary>
     public static string ExportMarkdown(
         ISystemInfo sysInfo,
@@ -110,6 +116,23 @@ public static partial class SanitizedReportExporter
             result = result.Replace(machineName, "<host>", StringComparison.OrdinalIgnoreCase);
         }
 
+        return result;
+    }
+
+    /// <summary>
+    /// Redacts all local drive paths, UNC paths, usernames, machine names, and MAC addresses
+    /// before displaying error text or messages in the UI.
+    /// </summary>
+    public static string SanitizeForUi(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return string.Empty;
+        }
+
+        string result = SanitizeText(input);
+        result = WindowsDrivePathRegex().Replace(result, "<path-redacted>");
+        result = UncPathRegex().Replace(result, "<path-redacted>");
         return result;
     }
 

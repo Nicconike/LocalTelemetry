@@ -26,6 +26,21 @@ public sealed record UpdateCheckResult
     /// <summary>UTC ISO timestamp when the release was published.</summary>
     public string PublishedAt { get; init; } = string.Empty;
 
+    /// <summary>Direct download URL for the Inno Setup installer executable, if attached.</summary>
+    public string InstallerUrl { get; init; } = string.Empty;
+
+    /// <summary>Size in bytes of the installer executable, or 0 if unknown.</summary>
+    public long InstallerSize { get; init; }
+
+    /// <summary>Direct download URL for the portable ZIP archive, if attached.</summary>
+    public string PortableZipUrl { get; init; } = string.Empty;
+
+    /// <summary>Size in bytes of the portable ZIP archive, or 0 if unknown.</summary>
+    public long PortableZipSize { get; init; }
+
+    /// <summary>Direct download URL for the SHA-256 checksums file, if attached.</summary>
+    public string ChecksumsUrl { get; init; } = string.Empty;
+
     /// <summary>Error message if the update check failed, or null on success.</summary>
     public string? ErrorMessage { get; init; }
 }

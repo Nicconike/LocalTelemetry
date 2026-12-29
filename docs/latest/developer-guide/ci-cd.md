@@ -98,7 +98,7 @@ flowchart LR
 - **Versioning**: Calculates semantic versions automatically using conventional commit history.
 - **Packaging**: Compiles single-file win-x64 binaries, builds `LocalTelemetry.OsdHook.dll` with CMake, packs `LocalTelemetry.Core` for NuGet, downloads PawnIO setup, and builds `LocalTelemetrySetup.exe` with Inno Setup 7.
 - **Signing & Attestation**: Signs release binaries using Sigstore Cosign (keyless OIDC) and generates SLSA build provenance attestations.
-- **Distribution**: Publishes GitHub Releases with ZIP archives, installers, and SHA-256 hashes, pushes `LocalTelemetry.Core` to NuGet via Trusted Publishing (`NuGet/login`) before WinGet submission, and synchronizes Scoop and WinGet package manifests on stable releases.
+- **Distribution**: Publishes GitHub Releases with ZIP archives, installers, and SHA-256 hashes, pushes `LocalTelemetry.Core` to NuGet via Trusted Publishing (`NuGet/login`) before WinGet submission, synchronizes Scoop and WinGet package manifests on stable releases, and merges `master` back into `develop` (`[skip ci]`, or opens a `chore(sync): merge master (<tag>) into develop` PR on conflict).
 
 ### 3. Documentation Site (`docs.yml`)
 - **Triggers**: Pushes to `master` and `develop` affecting `docs/**` or `.github/workflows/docs.yml`, published releases, and `workflow_dispatch`.
@@ -121,7 +121,7 @@ flowchart LR
 
 ### 7. Branch Auto-Sync & Approval Merge (`sync.yml`)
 - **Triggers**: Pushes to `master`/`develop`, pull request lifecycle events, pull request review approvals, and completed `CI` workflows.
-- **Automation**: Normalizes Dependabot PR titles, rebases stale PR branches onto their base branch via `update-branch`, and enables squash auto-merge only after code owner approval (skipping `develop -> master` release PRs).
+- **Automation**: Normalizes Dependabot PR titles, rebases stale PR branches onto their base branch via `update-branch`, and enables squash auto-merge only after code owner approval (skipping `develop -> master` release PRs and `master -> develop` channel sync PRs).
 
 ### 8. GitHub Projects v2 Triage Automation (`project.yml`)
 - **Triggers**: Issues and pull requests opened, closed, reopened, or converted.

@@ -5,9 +5,14 @@
         openUrl,
         openFolder,
         checkForUpdates,
+        downloadAndInstallUpdate,
+        cancelUpdateDownload,
         onMessage,
     } from "../../lib/bridge.ts";
-    import type { UpdateCheckResultDto } from "../../lib/types.ts";
+    import type {
+        UpdateCheckResultDto,
+        UpdateDownloadProgressDto,
+    } from "../../lib/types.ts";
     import Select from "../ui/Select.svelte";
     import Toggle from "../ui/Toggle.svelte";
 
@@ -15,6 +20,13 @@
         "idle" | "checking" | "upToDate" | "updateAvailable" | "error"
     >("idle");
     let updateResult = $state<UpdateCheckResultDto | null>(null);
+    let downloadState = $state<
+        "idle" | "downloading" | "verifying" | "installing" | "error"
+    >("idle");
+    let downloadPercent = $state(0);
+    let downloadBytes = $state(0);
+    let downloadTotalBytes = $state<number | null>(null);
+    let downloadError = $state<string | null>(null);
 
     const freqOptions = [
         { value: "weekly", label: "Weekly (Every 7 days)" },
@@ -52,6 +64,11 @@
                 releaseUrl: res.releaseUrl ?? "",
                 releaseNotes: res.releaseNotes ?? "",
                 publishedAt: res.publishedAt ?? "",
+                installerUrl: res.installerUrl ?? "",
+                installerSize: res.installerSize ?? 0,
+                portableZipUrl: res.portableZipUrl ?? "",
+                portableZipSize: res.portableZipSize ?? 0,
+                checksumsUrl: res.checksumsUrl ?? "",
                 errorMessage: errMsg,
             };
 
@@ -69,12 +86,54 @@
                 }, 3500);
             }
         });
+        const cleanupProgress = onMessage(
+            "updateDownloadProgress",
+            (payload) => {
+                const p = payload as UpdateDownloadProgressDto;
+                if (!p?.state) return;
+
+                if (p.state === "cancelled") {
+                    downloadState = "idle";
+                    downloadPercent = 0;
+                    downloadBytes = 0;
+                    downloadTotalBytes = null;
+                    downloadError = null;
+                    return;
+                }
+
+                downloadState = p.state;
+                downloadPercent = p.percent ?? 0;
+                downloadBytes = p.bytesDownloaded ?? 0;
+                downloadTotalBytes = p.totalBytes ?? null;
+                downloadError = p.errorMessage ?? null;
+            },
+        );
         return () => {
             if (checkTimeoutTimer) clearTimeout(checkTimeoutTimer);
             if (autoResetTimer) clearTimeout(autoResetTimer);
             cleanup();
+            cleanupProgress();
         };
     });
+
+    function handleStartAutoUpdate() {
+        if (!updateResult) return;
+        downloadState = "downloading";
+        downloadPercent = 0;
+        downloadBytes = 0;
+        downloadTotalBytes =
+            updateResult.installerSize || updateResult.portableZipSize || null;
+        downloadError = null;
+        downloadAndInstallUpdate({
+            installerUrl: updateResult.installerUrl,
+            portableZipUrl: updateResult.portableZipUrl,
+            checksumsUrl: updateResult.checksumsUrl,
+        });
+    }
+
+    function formatMb(bytes: number): string {
+        return (bytes / (1024 * 1024)).toFixed(1);
+    }
 
     function handleCheckForUpdates() {
         if (checkTimeoutTimer) clearTimeout(checkTimeoutTimer);
@@ -121,6 +180,11 @@
             label: "License",
             url: "https://github.com/Nicconike/LocalTelemetry/blob/master/LICENSE",
             svg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+        },
+        {
+            label: "Support",
+            url: "https://github.com/sponsors/nicconike",
+            svg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
         },
     ];
 
@@ -270,17 +334,76 @@
                             {#if updateResult?.isPrerelease}
                                 <span class="update-badge beta">Beta</span>
                             {/if}
-                            <button
-                                class="download-btn"
-                                onclick={() =>
-                                    openUrl(
-                                        updateResult?.releaseUrl ||
-                                            "https://github.com/Nicconike/LocalTelemetry/releases",
-                                    )}
-                            >
-                                Download
-                            </button>
+                            {#if updateResult?.installerUrl || updateResult?.portableZipUrl}
+                                {#if downloadState === "idle" || downloadState === "error"}
+                                    <button
+                                        class="download-btn"
+                                        onclick={handleStartAutoUpdate}
+                                    >
+                                        Update &amp; Restart
+                                    </button>
+                                    <button
+                                        class="secondary-link-btn"
+                                        title="Open release page on GitHub"
+                                        onclick={() =>
+                                            openUrl(
+                                                updateResult?.releaseUrl ||
+                                                    "https://github.com/Nicconike/LocalTelemetry/releases",
+                                            )}
+                                    >
+                                        GitHub
+                                    </button>
+                                {:else if downloadState === "downloading"}
+                                    <div class="update-progress-box">
+                                        <div class="progress-track">
+                                            <div
+                                                class="progress-fill"
+                                                style="width: {downloadPercent}%"
+                                            ></div>
+                                        </div>
+                                        <span class="progress-text">
+                                            {downloadTotalBytes
+                                                ? `${formatMb(downloadBytes)} / ${formatMb(downloadTotalBytes)} MB (${downloadPercent}%)`
+                                                : `${formatMb(downloadBytes)} MB`}
+                                        </span>
+                                        <button
+                                            class="secondary-link-btn"
+                                            onclick={() =>
+                                                cancelUpdateDownload()}
+                                        >
+                                            Cancel
+                                        </button>
+                                    </div>
+                                {:else if downloadState === "verifying"}
+                                    <span class="update-badge checking">
+                                        Verifying checksum...
+                                    </span>
+                                {:else if downloadState === "installing"}
+                                    <span class="update-badge checking">
+                                        Launching installer...
+                                    </span>
+                                {/if}
+                            {:else}
+                                <button
+                                    class="download-btn"
+                                    onclick={() =>
+                                        openUrl(
+                                            updateResult?.releaseUrl ||
+                                                "https://github.com/Nicconike/LocalTelemetry/releases",
+                                        )}
+                                >
+                                    Download
+                                </button>
+                            {/if}
                         </div>
+                        {#if downloadState === "error" && downloadError}
+                            <div
+                                class="update-download-error"
+                                title={downloadError}
+                            >
+                                Update failed: {downloadError}
+                            </div>
+                        {/if}
                     {:else if updateStatus === "error"}
                         <span
                             class="update-badge error"
@@ -627,9 +750,8 @@
     .specs-list {
         display: flex;
         flex-direction: column;
-        justify-content: space-between;
-        flex: 1;
-        gap: var(--space-2);
+        justify-content: flex-start;
+        gap: var(--space-3);
     }
     .spec-item {
         display: flex;
@@ -758,6 +880,52 @@
     }
     .download-btn:hover {
         opacity: 0.9;
+    }
+    .secondary-link-btn {
+        background: transparent;
+        color: var(--color-text-muted);
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm);
+        padding: 3px 10px;
+        font-size: var(--text-xs);
+        font-weight: 500;
+        cursor: pointer;
+        transition:
+            color var(--transition),
+            border-color var(--transition);
+    }
+    .secondary-link-btn:hover {
+        color: var(--color-text);
+        border-color: var(--color-text-muted);
+    }
+    .update-progress-box {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+    }
+    .progress-track {
+        width: 96px;
+        height: 6px;
+        background: var(--color-border);
+        border-radius: 999px;
+        overflow: hidden;
+    }
+    .progress-fill {
+        height: 100%;
+        background: var(--color-primary);
+        transition: width 120ms ease;
+    }
+    .progress-text {
+        font-size: var(--text-xs);
+        color: var(--color-text-muted);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+    .update-download-error {
+        margin-top: 6px;
+        font-size: var(--text-xs);
+        color: var(--color-danger, #ef4444);
+        text-align: right;
     }
     .update-settings-sub {
         margin-top: 0;
@@ -905,6 +1073,7 @@
         padding: 4px 12px;
         border-radius: var(--radius-sm);
         background: color-mix(in srgb, var(--color-accent) 8%, transparent);
-        border: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
+        border: 1px solid
+            color-mix(in srgb, var(--color-accent) 22%, transparent);
     }
 </style>

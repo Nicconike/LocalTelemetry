@@ -74,5 +74,22 @@ public sealed class EtwFpsCaptureProviderTests
         Assert.Equal("cs2", provider.ResolveProcessName(100, null));
         Assert.NotEmpty(provider.ResolveProcessName(Environment.ProcessId, null));
         Assert.Equal(string.Empty, provider.ResolveProcessName(9999999, null));
+
+        // Cover IFpsCaptureProvider default interface methods
+        IFpsCaptureProvider defaultImpl = new MinimalFpsProvider();
+        Assert.False(defaultImpl.IsBenchmarkRecording);
+        Assert.False(defaultImpl.ToggleBenchmarkRecording(null, "game", string.Empty, out string? csv));
+        Assert.Null(csv);
+    }
+
+    private sealed class MinimalFpsProvider : IFpsCaptureProvider
+    {
+        public bool IsRunning => false;
+        public void StartCapture() { }
+        public void StopCapture() { }
+        public FrameTimeSnapshot GetSnapshot(int? preferredProcessId = null) => FrameTimeSnapshot.Empty;
+        public bool IsProcessPresenting(int processId) => false;
+        public void ResetStats() { }
+        public void Dispose() { }
     }
 }

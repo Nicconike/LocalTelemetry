@@ -355,6 +355,11 @@ public sealed record UpdateCheckResult
     public string ReleaseNotes { get; init; } = string.Empty;
     public string PublishedAt { get; init; } = string.Empty;
     public string? ErrorMessage { get; init; }
+    public string InstallerUrl { get; init; } = string.Empty;
+    public long InstallerSize { get; init; }
+    public string PortableZipUrl { get; init; } = string.Empty;
+    public long PortableZipSize { get; init; }
+    public string ChecksumsUrl { get; init; } = string.Empty;
 }
 ```
 
@@ -368,6 +373,11 @@ public sealed record UpdateCheckResult
 | `ReleaseNotes` | `string` | Changelog and release notes body text. |
 | `PublishedAt` | `string` | ISO 8601 UTC timestamp of release publication. |
 | `ErrorMessage` | `string?` | Failure description if the GitHub Releases API query encountered an error. |
+| `InstallerUrl` | `string` | Direct download URL for `LocalTelemetrySetup.exe`. |
+| `InstallerSize` | `long` | Installer asset size in bytes. |
+| `PortableZipUrl` | `string` | Direct download URL for `LocalTelemetry-win-x64.zip`. |
+| `PortableZipSize` | `long` | Portable ZIP asset size in bytes. |
+| `ChecksumsUrl` | `string` | Direct download URL for `checksums.txt` SHA-256 verification. |
 
 ---
 
@@ -477,6 +487,7 @@ public sealed record GpuProcessInfo(int Pid, string Name, long UsedVramMb);
 - **Namespace:** `LocalTelemetry.Core.Diagnostics`
 - `TelemetryCompatibilityEvaluator.Evaluate(ISystemInfo sysInfo, TelemetryProbeSnapshot probes)` builds a `CompatibilityReport` with `TelemetryProbeState` (`Active`, `Fallback`, `Unavailable`).
 - `SanitizedReportExporter.ExportMarkdown(...)` builds a privacy-safe Markdown report, redacting usernames, hostnames, user profile paths, and MAC addresses.
+- `SanitizedReportExporter.SanitizeForUi(string? input)` redacts drive paths, UNC paths, usernames, machine names, and MAC addresses for UI error messages.
 
 ### `DemoTelemetryProvider`
 

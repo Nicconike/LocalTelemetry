@@ -25,7 +25,7 @@ interface WebMessageEnvelope<T = unknown> {
 
 ## :log-in: Inbound WebMessage Catalog (Frontend -> C# Host)
 
-The C# controller handles 13 inbound message types in `SettingsShell.xaml.cs`.
+The C# controller handles 27 inbound message types in `SettingsShell.xaml.cs`.
 
 ### 1. `getSettings`
 
@@ -242,11 +242,27 @@ Opens a native file picker for `.ttf` / `.otf` fonts, copies the selected font i
 - **Payload:** None.
 - **Response:** Dispatches outbound `osdFontImported` message.
 
+### 25. `applyOsdPreset`
+Applies a built-in or user-saved Gaming OSD preset (`{ preset, savedPresets? }`) without mutating saved configuration on disk.
+
+- **Response:** Dispatches outbound `osdPresetApplied` message.
+
+### 26. `downloadAndInstallUpdate`
+Downloads the release installer or portable ZIP (`{ installerUrl?, portableZipUrl?, checksumsUrl? }`), verifies SHA-256 against `checksums.txt`, launches the updater (`/AUTOUPDATE` or `apply_portable_update.ps1`), and shuts down the app.
+
+- **Response:** Emits outbound `updateDownloadProgress` events.
+
+### 27. `cancelUpdateDownload`
+Cancels an active in-app update download.
+
+- **Payload:** None.
+- **Response:** Emits `updateDownloadProgress` with `state: "cancelled"`.
+
 ---
 
 ## :log-out: Outbound WebMessage Catalog (C# Host -> Frontend)
 
-The C# controller emits 21 outbound event types.
+The C# controller emits 23 outbound event types.
 
 ### 1. `settings`
 
@@ -540,7 +556,12 @@ Dispatched upon completion of an update check.
   "releaseUrl": "https://github.com/Nicconike/LocalTelemetry/releases/tag/v1.3.0",
   "releaseNotes": "Official release notes markdown...",
   "publishedAt": "2026-10-31T12:00:00Z",
-  "errorMessage": null
+  "errorMessage": null,
+  "installerUrl": "https://github.com/Nicconike/LocalTelemetry/releases/download/v1.3.0/LocalTelemetrySetup.exe",
+  "installerSize": 5242880,
+  "portableZipUrl": "https://github.com/Nicconike/LocalTelemetry/releases/download/v1.3.0/LocalTelemetry-win-x64.zip",
+  "portableZipSize": 4718592,
+  "checksumsUrl": "https://github.com/Nicconike/LocalTelemetry/releases/download/v1.3.0/checksums.txt"
 }
 ```
 
@@ -644,6 +665,18 @@ Returns sorted system font family names for Gaming OSD font selection.
 Returns `{ fontFamily, customFontPath, fontDataBase64 }` after importing a custom `.ttf` or `.otf` font file.
 
 - **Type:** `"osdFontImported"`
+
+### 22. `osdPresetApplied`
+
+Returns the resolved `GamingOsdDto` after applying a built-in or saved preset via `applyOsdPreset`.
+
+- **Type:** `"osdPresetApplied"`
+
+### 23. `updateDownloadProgress`
+
+Reports in-app update download, checksum verification, and launch progress (`{ state, bytesDownloaded, totalBytes, percent, errorMessage }`).
+
+- **Type:** `"updateDownloadProgress"`
 
 ---
 

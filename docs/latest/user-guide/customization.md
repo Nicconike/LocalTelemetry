@@ -119,7 +119,7 @@ The **General** and **About** tabs manage application lifecycle, updates, and di
 - **Start with Windows**: Registers an elevated Windows Task Scheduler task for silent launch at login without UAC prompts.
 - **Polling Interval**: Switch sensor refresh rates between `1 s` and `5 s`.
 - **Temperature Scale**: Switch between Celsius (`°C`) and Fahrenheit (`°F`).
-- **Software Updates**: Check for new releases on GitHub on demand or configure automatic weekly/monthly checks.
+- **Software Updates**: Check for new releases on GitHub on demand or configure automatic weekly/monthly checks, and click **Update & Restart** to download, SHA-256 verify, and install updates in-app.
 - **Directory Shortcuts**: Direct "→" buttons open the **Installation Folder** (or **Portable Application Folder**), **Settings & Data Folder**, and **Logs Folder** in Windows File Explorer.
 
 ---

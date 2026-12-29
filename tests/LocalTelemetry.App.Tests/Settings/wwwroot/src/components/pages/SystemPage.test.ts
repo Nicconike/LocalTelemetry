@@ -1,5 +1,5 @@
 import { mount, unmount, tick } from 'svelte';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { systemInfo } from '../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/lib/store';
 import SystemPage from '../../../../../../../src/LocalTelemetry.App/Settings/wwwroot/src/components/pages/SystemPage.svelte';
 
@@ -375,5 +375,64 @@ describe('SystemPage.svelte', () => {
         expect(text).toContain('91% life');
         expect(text).toContain('Total Writes: 60.1 TBW');
         expect(text).toContain('Total Reads: 71.6 TBR');
+    });
+
+    it('renders telemetry compatibility items and handles copyDiagnosticReport results', async () => {
+        vi.useFakeTimers();
+        try {
+            const messageHandlers: ((e: MessageEvent) => void)[] = [];
+            (globalThis as any).window.chrome = {
+                webview: {
+                    postMessage: vi.fn(),
+                    addEventListener: vi.fn((type: string, fn: any) => {
+                        if (type === 'message') messageHandlers.push(fn);
+                    }),
+                    removeEventListener: vi.fn(),
+                },
+            };
+            const emitMessage = (msg: any) => messageHandlers.forEach((fn) => fn({ data: msg } as MessageEvent));
+
+            systemInfo.set({
+                os: 'Windows 11 Pro',
+                cpu: 'Test CPU',
+                ramGb: 32,
+                gpus: [],
+                disks: [],
+                nics: [],
+                compatibility: [
+                    { name: 'CPU Temp', provider: 'PawnIO', reason: 'Direct MSR access', state: 'Active' },
+                    { name: 'GPU Telemetry', provider: 'WDDM', reason: 'Fallback counters', state: 'Fallback' },
+                    { name: 'OEM Fan', provider: 'WMI', reason: 'Not supported', state: 'Unavailable' },
+                ],
+            } as any);
+
+            component = mount(SystemPage, { target: document.body });
+            await tick();
+
+            const copyBtn = document.querySelector('.compat-copy-btn') as HTMLButtonElement;
+            expect(copyBtn).toBeTruthy();
+            expect(copyBtn.textContent).toContain('Copy Sanitized Report');
+
+            copyBtn.click();
+            await tick();
+
+            emitMessage({ type: 'diagnosticReportResult', payload: { success: true } });
+            await tick();
+            expect(copyBtn.textContent).toContain('Copied Sanitized Report');
+
+            vi.advanceTimersByTime(3000);
+            await tick();
+            expect(copyBtn.textContent).toContain('Copy Sanitized Report');
+
+            emitMessage({ type: 'diagnosticReportResult', payload: { success: false } });
+            await tick();
+            expect(copyBtn.textContent).toContain('Export Failed');
+
+            emitMessage({ type: 'diagnosticReportResult', payload: null });
+            await tick();
+            expect(copyBtn.textContent).toContain('Export Failed');
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

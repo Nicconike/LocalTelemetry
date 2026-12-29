@@ -59,6 +59,7 @@ Name: "{commondesktop}\LocalTelemetry"; Filename: "{app}\LocalTelemetry.exe"; Ta
 
 [Run]
 Filename: "{app}\LocalTelemetry.exe"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,LocalTelemetry}"; Flags: nowait postinstall skipifsilent runascurrentuser
+Filename: "{app}\LocalTelemetry.exe"; WorkingDir: "{app}"; Flags: nowait postinstall runascurrentuser; Check: IsAutoUpdate
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
@@ -112,6 +113,11 @@ var
     UninstallChkSettings: TNewCheckBox;
     UninstallChkTraffic: TNewCheckBox;
     UninstallChkLogs: TNewCheckBox;
+
+function IsAutoUpdate: Boolean;
+begin
+    Result := Pos('/AUTOUPDATE', UpperCase(GetCmdTail)) > 0;
+end;
 
 function CreateStartupTask: Boolean;
 var
