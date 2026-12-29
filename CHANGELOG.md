@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres to [Semantic Versioning](https://semver.org) & [Conventional Commits](https://conventionalcommits.org).
 
+## [1.4.0-beta.3](https://github.com/Nicconike/LocalTelemetry/compare/v1.4.0-beta.2...v1.4.0-beta.3) (29-12-2026)
+
+### Features
+
+* **app:** add in-app updater and Gaming OSD custom presets ([47f023c](https://github.com/Nicconike/LocalTelemetry/commit/47f023c39b08aae1cfafaa230b58aecb75af9a62))
+
+### Continuous Integration
+
+* **release:** fix NuGet package path, mock esentutl runner in reader tests, and update NuGet badge ([ace9768](https://github.com/Nicconike/LocalTelemetry/commit/ace9768fa29b3c0d2c9c05144c56b7d75145189b))
+
 ## [1.4.0-beta.2](https://github.com/Nicconike/LocalTelemetry/compare/v1.4.0-beta.1...v1.4.0-beta.2) (28-12-2026)
 
 ### Features
