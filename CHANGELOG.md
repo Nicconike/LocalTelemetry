@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com), and this project adheres to [Semantic Versioning](https://semver.org) & [Conventional Commits](https://conventionalcommits.org).
 
+## [1.4.0-beta.4](https://github.com/Nicconike/LocalTelemetry/compare/v1.4.0-beta.3...v1.4.0-beta.4) (30-12-2026)
+
+### Bug Fixes
+
+* backfill missing network history days on startup and align About page rows ([a09723c](https://github.com/Nicconike/LocalTelemetry/commit/a09723c49e0ac9323a25697c35d21d8bb02ae279))
+
 ## [1.4.0-beta.3](https://github.com/Nicconike/LocalTelemetry/compare/v1.4.0-beta.2...v1.4.0-beta.3) (29-12-2026)
 
 ### Features
