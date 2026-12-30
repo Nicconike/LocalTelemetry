@@ -740,10 +740,10 @@ public sealed class GamingOsdConfig
     public bool HideFromScreenshots { get; set; }
 
     /// <summary>User-saved custom OSD presets keyed by preset name.</summary>
-    public Dictionary<string, GamingOsdPresetProfile> SavedPresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, GamingOsdPresetProfile> SavedPresets { get; set; } = [with(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Per-game OSD preset overrides keyed by process name without extension.</summary>
-    public Dictionary<string, string> PerGamePresets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> PerGamePresets { get; set; } = [with(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Ordered list of preset keys cycled by the preset hotkey (empty uses built-in order).</summary>
     public List<string> HotkeyCyclePresets { get; set; } = [];
@@ -836,47 +836,50 @@ public sealed class GamingOsdPresetProfile
     public bool ShowLimitIndicators { get; set; }
 
     /// <summary>Captures layout and metric flags from a <see cref="GamingOsdConfig"/>.</summary>
-    public static GamingOsdPresetProfile FromConfig(GamingOsdConfig osd) => new()
+    public static GamingOsdPresetProfile FromConfig(GamingOsdConfig osd)
     {
-        Layout = osd.Layout,
-        GraphHeightPx = osd.GraphHeightPx,
-        ShowTargetProcess = osd.ShowTargetProcess,
-        ShowInlineBars = osd.ShowInlineBars,
-        ShowFps = osd.ShowFps,
-        ShowOnePercentLow = osd.ShowOnePercentLow,
-        ShowZeroPointOnePercentLow = osd.ShowZeroPointOnePercentLow,
-        ShowMinFps = osd.ShowMinFps,
-        ShowAvgFps = osd.ShowAvgFps,
-        ShowMaxFps = osd.ShowMaxFps,
-        ShowPresentMode = osd.ShowPresentMode,
-        ShowFrameTimeMs = osd.ShowFrameTimeMs,
-        ShowFrameTimeGraph = osd.ShowFrameTimeGraph,
-        ShowGpuUsage = osd.ShowGpuUsage,
-        ShowGpuTemp = osd.ShowGpuTemp,
-        ShowGpuClock = osd.ShowGpuClock,
-        ShowGpuMemClock = osd.ShowGpuMemClock,
-        ShowGpuPower = osd.ShowGpuPower,
-        ShowVram = osd.ShowVram,
-        ShowVramPct = osd.ShowVramPct,
-        ShowGpuFan = osd.ShowGpuFan,
-        ShowGpuFanPct = osd.ShowGpuFanPct,
-        ShowCpuUsage = osd.ShowCpuUsage,
-        ShowCpuTemp = osd.ShowCpuTemp,
-        ShowCpuClock = osd.ShowCpuClock,
-        ShowCpuPower = osd.ShowCpuPower,
-        ShowCpuFan = osd.ShowCpuFan,
-        ShowRamUsed = osd.ShowRamUsed,
-        ShowRamPct = osd.ShowRamPct,
-        ShowCommitUsed = osd.ShowCommitUsed,
-        ShowDiskIo = osd.ShowDiskIo,
-        ShowDiskTemp = osd.ShowDiskTemp,
-        ShowNetDown = osd.ShowNetDown,
-        ShowNetUp = osd.ShowNetUp,
-        ShowBatteryPct = osd.ShowBatteryPct,
-        ShowBatteryPower = osd.ShowBatteryPower,
-        ShowSystemClock = osd.ShowSystemClock,
-        ShowLimitIndicators = osd.ShowLimitIndicators,
-    };
+        return new()
+        {
+            Layout = osd.Layout,
+            GraphHeightPx = osd.GraphHeightPx,
+            ShowTargetProcess = osd.ShowTargetProcess,
+            ShowInlineBars = osd.ShowInlineBars,
+            ShowFps = osd.ShowFps,
+            ShowOnePercentLow = osd.ShowOnePercentLow,
+            ShowZeroPointOnePercentLow = osd.ShowZeroPointOnePercentLow,
+            ShowMinFps = osd.ShowMinFps,
+            ShowAvgFps = osd.ShowAvgFps,
+            ShowMaxFps = osd.ShowMaxFps,
+            ShowPresentMode = osd.ShowPresentMode,
+            ShowFrameTimeMs = osd.ShowFrameTimeMs,
+            ShowFrameTimeGraph = osd.ShowFrameTimeGraph,
+            ShowGpuUsage = osd.ShowGpuUsage,
+            ShowGpuTemp = osd.ShowGpuTemp,
+            ShowGpuClock = osd.ShowGpuClock,
+            ShowGpuMemClock = osd.ShowGpuMemClock,
+            ShowGpuPower = osd.ShowGpuPower,
+            ShowVram = osd.ShowVram,
+            ShowVramPct = osd.ShowVramPct,
+            ShowGpuFan = osd.ShowGpuFan,
+            ShowGpuFanPct = osd.ShowGpuFanPct,
+            ShowCpuUsage = osd.ShowCpuUsage,
+            ShowCpuTemp = osd.ShowCpuTemp,
+            ShowCpuClock = osd.ShowCpuClock,
+            ShowCpuPower = osd.ShowCpuPower,
+            ShowCpuFan = osd.ShowCpuFan,
+            ShowRamUsed = osd.ShowRamUsed,
+            ShowRamPct = osd.ShowRamPct,
+            ShowCommitUsed = osd.ShowCommitUsed,
+            ShowDiskIo = osd.ShowDiskIo,
+            ShowDiskTemp = osd.ShowDiskTemp,
+            ShowNetDown = osd.ShowNetDown,
+            ShowNetUp = osd.ShowNetUp,
+            ShowBatteryPct = osd.ShowBatteryPct,
+            ShowBatteryPower = osd.ShowBatteryPower,
+            ShowSystemClock = osd.ShowSystemClock,
+            ShowLimitIndicators = osd.ShowLimitIndicators,
+        };
+    }
 
     /// <summary>Applies this saved profile's layout and metric flags to <paramref name="osd"/>.</summary>
     public void ApplyTo(GamingOsdConfig osd)

@@ -934,27 +934,6 @@ public sealed partial class App : WpfApplication, IDisposable
                 return;
             }
 
-            DateTime today = DateTime.Now;
-            bool hasHistoricalRecords = historyFile.GetAllRecords().Any(r =>
-                (r.DownBytes > 0 || r.UpBytes > 0) &&
-                (r.Year != today.Year || r.Month != today.Month || r.Day != today.Day ||
-                 string.Equals(r.Source, "WindowsImport", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(r.Source, "Windows", StringComparison.OrdinalIgnoreCase)));
-            if (hasHistoricalRecords)
-            {
-                Log.Debug("Historical traffic records already present; refreshing today's Windows baseline");
-                Task todayTask = Task.Factory.StartNew(
-                    () => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240)
-                        ? WindowsNetworkUsageProvider.RefreshTodayUsageAsync(historyFile)
-                        : Task.CompletedTask,
-                    CancellationToken.None,
-                    TaskCreationOptions.None,
-                    TaskScheduler.Default).Unwrap();
-                todayTask.GetAwaiter().GetResult();
-                SignalTrafficUpdated();
-                return;
-            }
-
             Task srumTask = Task.Factory.StartNew(
                 () => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 10240)
                     ? WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile)
@@ -963,7 +942,7 @@ public sealed partial class App : WpfApplication, IDisposable
                 TaskCreationOptions.None,
                 TaskScheduler.Default).Unwrap();
             srumTask.GetAwaiter().GetResult();
-            Log.Debug("Historical network usage import completed");
+            Log.Debug("Network usage history sync completed");
             SignalTrafficUpdated();
         }
         catch (Exception ex)

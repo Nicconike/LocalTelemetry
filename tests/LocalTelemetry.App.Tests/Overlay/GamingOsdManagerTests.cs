@@ -120,22 +120,37 @@ public sealed class GamingOsdManagerTests : IDisposable
     [Fact]
     public void CyclePreset_CyclesThroughPresets()
     {
-        AppSettings cfg = new();
-        cfg.GamingOsd.Preset = "minimal";
-        FakeFpsCaptureProvider fps = new();
-
-        using GamingOsdManager manager = new(cfg, fps, new ImmediateSyncContext())
+        Func<bool> origHasBattery = GamingOsdManager.HasBatteryChecker;
+        try
         {
-            GetForegroundInfoOverride = () => (0, string.Empty, false, new Rectangle(0, 0, 1920, 1080)),
-        };
+            GamingOsdManager.HasBatteryChecker = () => true;
 
-        Assert.Equal("compact", manager.CyclePreset());
-        Assert.Equal("esports", manager.CyclePreset());
-        Assert.Equal("thermals", manager.CyclePreset());
-        Assert.Equal("laptop", manager.CyclePreset());
-        Assert.Equal("enthusiast", manager.CyclePreset());
-        Assert.Equal("benchmark", manager.CyclePreset());
-        Assert.Equal("minimal", manager.CyclePreset());
+            AppSettings cfg = new();
+            cfg.GamingOsd.Preset = "minimal";
+            FakeFpsCaptureProvider fps = new();
+
+            using GamingOsdManager manager = new(cfg, fps, new ImmediateSyncContext())
+            {
+                GetForegroundInfoOverride = () => (0, string.Empty, false, new Rectangle(0, 0, 1920, 1080)),
+            };
+
+            Assert.Equal("compact", manager.CyclePreset());
+            Assert.Equal("esports", manager.CyclePreset());
+            Assert.Equal("thermals", manager.CyclePreset());
+            Assert.Equal("laptop", manager.CyclePreset());
+            Assert.Equal("enthusiast", manager.CyclePreset());
+            Assert.Equal("benchmark", manager.CyclePreset());
+            Assert.Equal("minimal", manager.CyclePreset());
+
+            // Desktop / VM without battery skips the "laptop" preset
+            GamingOsdManager.HasBatteryChecker = () => false;
+            cfg.GamingOsd.Preset = "thermals";
+            Assert.Equal("enthusiast", manager.CyclePreset());
+        }
+        finally
+        {
+            GamingOsdManager.HasBatteryChecker = origHasBattery;
+        }
     }
 
     [Fact]

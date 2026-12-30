@@ -92,6 +92,8 @@ public sealed class GamingOsdManager : IDisposable
         return next;
     }
 
+    internal static Func<bool> HasBatteryChecker { get; set; } = SystemInfo.HasBattery;
+
     internal static List<string> GetEffectiveCyclePresets(GamingOsdConfig osd)
     {
         if (osd.HotkeyCyclePresets is { Count: > 0 })
@@ -105,7 +107,7 @@ public sealed class GamingOsdManager : IDisposable
             }
         }
 
-        bool hasBattery = SystemInfo.HasBattery();
+        bool hasBattery = HasBatteryChecker();
         return [.. PresetOrder.Where(p => hasBattery || !p.Equals("laptop", StringComparison.OrdinalIgnoreCase))];
     }
 

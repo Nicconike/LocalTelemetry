@@ -318,23 +318,19 @@ public static class WindowsNetworkUsageProvider
         {
             DateTime todayDate = DateTime.Today;
             DateTime yesterday = todayDate.AddDays(-1);
+            DateTime minStart = GetRetentionStart(todayDate);
 
-            bool hasHistorical = historyFile.GetAllRecords().Any(r => new DateTime(r.Year, r.Month, r.Day, 0, 0, 0, DateTimeKind.Unspecified) < todayDate);
+            (DateTime Start, DateTime End)? backfillRange = ResolveBackfillRange(historyFile, minStart, yesterday);
             int historicalAdded = 0;
 
-            if (!hasHistorical)
+            if (backfillRange is (DateTime rangeStart, DateTime rangeEnd))
             {
-                DateTime start = GetWindowsInstallDate().Date;
-                DateTime maxRetentionStart = todayDate.AddDays(-60);
-                if (start < maxRetentionStart)
-                {
-                    start = maxRetentionStart;
-                }
+                historicalAdded = await ImportHistoricalRecordsAsync(historyFile, rangeStart, rangeEnd, todayDate, ct);
+            }
 
-                if (start <= yesterday)
-                {
-                    historicalAdded = await ImportHistoricalRecordsAsync(historyFile, start, yesterday, todayDate, ct);
-                }
+            if (minStart <= yesterday)
+            {
+                WriteReconcileWatermark(historyFile.FilePath, yesterday);
             }
 
             bool todayUpdated = await ImportTodayBaselineAsync(historyFile, todayDate, ct);
@@ -349,6 +345,103 @@ public static class WindowsNetworkUsageProvider
         {
             Diagnostics.Log.Error(ex, "ImportAndSaveHistoryAsync failed");
         }
+    }
+
+    private static DateTime GetRetentionStart(DateTime todayDate)
+    {
+        DateTime start = GetWindowsInstallDate().Date;
+        DateTime maxRetentionStart = todayDate.AddDays(-60);
+        return start < maxRetentionStart ? maxRetentionStart : start;
+    }
+
+    internal static string GetReconcileWatermarkPath(string historyFilePath)
+    {
+        return historyFilePath + ".reconciled";
+    }
+
+    internal static DateTime? ReadReconcileWatermark(string historyFilePath)
+    {
+        try
+        {
+            string path = GetReconcileWatermarkPath(historyFilePath);
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            string raw = File.ReadAllText(path).Trim();
+            return DateTime.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed)
+                ? parsed.Date
+                : null;
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Log.Debug(ex, "Failed to read SRUM reconcile watermark");
+            return null;
+        }
+    }
+
+    internal static void WriteReconcileWatermark(string historyFilePath, DateTime date)
+    {
+        try
+        {
+            string path = GetReconcileWatermarkPath(historyFilePath);
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            File.WriteAllText(path, date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex)
+        {
+            Diagnostics.Log.Debug(ex, "Failed to write SRUM reconcile watermark");
+        }
+    }
+
+    internal static (DateTime Start, DateTime End)? ResolveBackfillRange(
+        TrafficHistoryFile historyFile, DateTime minStart, DateTime yesterday)
+    {
+        if (minStart > yesterday)
+        {
+            return null;
+        }
+
+        DateTime? reconciledDate = ReadReconcileWatermark(historyFile.FilePath);
+        if (reconciledDate is DateTime wm)
+        {
+            DateTime nextStart = wm.AddDays(1);
+            DateTime effectiveStart = nextStart > minStart ? nextStart : minStart;
+            return effectiveStart <= yesterday ? (effectiveStart, yesterday) : null;
+        }
+
+        HashSet<DateTime> nonImportedDays = [];
+        foreach (DailyRecord r in historyFile.GetAllRecords())
+        {
+            if (r.Year < 1 || r.Month is < 1 or > 12 || r.Day < 1)
+            {
+                continue;
+            }
+
+            if (!string.Equals(r.Source, "WindowsImport", StringComparison.OrdinalIgnoreCase))
+            {
+                nonImportedDays.Add(new DateTime(r.Year, r.Month, r.Day, 0, 0, 0, DateTimeKind.Unspecified));
+            }
+        }
+
+        DateTime? earliest = null;
+        DateTime? latest = null;
+        for (DateTime d = minStart; d <= yesterday; d = d.AddDays(1))
+        {
+            if (!historyFile.HasRecordOn(d) || nonImportedDays.Contains(d))
+            {
+                earliest ??= d;
+                latest = d;
+            }
+        }
+
+        return earliest.HasValue && latest.HasValue ? (earliest.Value, latest.Value) : null;
     }
 
     /// <summary>
@@ -467,6 +560,13 @@ public static class WindowsNetworkUsageProvider
                 Diagnostics.Log.Info($"Windows network usage import checked ({startDate:dd-MM-yyyy} to {endDate:dd-MM-yyyy}): no new data");
             }
 
+            DateTime yesterday = DateTime.Today.AddDays(-1);
+            DateTime minStart = GetRetentionStart(DateTime.Today);
+            if (startDate <= minStart && endDate >= yesterday && minStart <= yesterday)
+            {
+                WriteReconcileWatermark(historyFile.FilePath, yesterday);
+            }
+
             string? infoMsg = null;
             if (addedCount == 0)
             {
@@ -555,6 +655,12 @@ public static class WindowsNetworkUsageProvider
             long srumTotal = r.UpBytes + r.DownBytes;
             if (srumTotal <= existingTotal)
             {
+                if (!string.Equals(existing.Value.Source, "WindowsImport", StringComparison.OrdinalIgnoreCase))
+                {
+                    historyFile.SetDay(year, month, day, existing.Value.DownBytes, existing.Value.UpBytes, r.InterfaceType, "WindowsImport");
+                    return true;
+                }
+
                 return false;
             }
         }

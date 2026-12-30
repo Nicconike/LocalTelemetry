@@ -6,60 +6,60 @@
     <details>
         <summary align="center">
             <a href="https://github.com/Nicconike/LocalTelemetry/releases">
-                <img src="https://img.shields.io/github/v/release/nicconike/LocalTelemetry?include_prereleases&sort=semver&logo=github&logoColor=white&label=Release&color=0DBCBF&labelColor=101318" alt="GitHub Release" />
+                <img src="https://img.shields.io/github/v/release/nicconike/LocalTelemetry?include_prereleases&sort=semver&logo=github&logoColor=white&label=Release&color=0DBCBF&labelColor=0F1418" alt="GitHub Release" />
             </a>
             <a href="https://www.nuget.org/packages/LocalTelemetry.Core">
-                <img src="https://img.shields.io/nuget/vpre/LocalTelemetry.Core?logo=nuget&logoColor=white&color=0DBCBF&labelColor=101318&label=NuGet" alt="NuGet" />
+                <img src="https://img.shields.io/nuget/vpre/LocalTelemetry.Core?logo=nuget&logoColor=white&color=0DBCBF&labelColor=0F1418&label=NuGet" alt="NuGet" />
+            </a>
+            <a href="https://www.nuget.org/packages/LocalTelemetry.Core">
+                <img src="https://img.shields.io/nuget/dt/LocalTelemetry.Core?logo=nuget&logoColor=white&color=0DBCBF&labelColor=0F1418&label=NuGet%20Downloads" alt="NuGet Downloads" />
             </a>
             <a href="https://github.com/Nicconike/LocalTelemetry/releases">
-                <img src="https://img.shields.io/github/downloads/nicconike/LocalTelemetry/total?logo=github&logoColor=white&color=0DBCBF&labelColor=101318&label=Downloads" alt="GitHub Downloads" />
+                <img src="https://img.shields.io/github/downloads/nicconike/LocalTelemetry/total?logo=github&logoColor=white&color=0DBCBF&labelColor=0F1418&label=Downloads" alt="GitHub Downloads" />
             </a>
             <a href="https://github.com/Nicconike/LocalTelemetry">
-                <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0DBCBF?logo=windows11&logoColor=white&labelColor=101318" alt="Platform" />
-            </a>
-            <a href="https://github.com/Nicconike/LocalTelemetry/blob/main/LICENSE">
-                <img src="https://img.shields.io/github/license/nicconike/localtelemetry?logo=github&logoColor=white&color=0DBCBF&labelColor=101318" alt="License" />
+                <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0DBCBF?logo=windows11&logoColor=white&labelColor=0F1418" alt="Platform" />
             </a>
             <a href="https://discord.gg/M2QevSgW3S">
-                <img src="https://img.shields.io/badge/Join-Discord-0DBCBF?logo=discord&logoColor=5865F2&labelColor=101318" alt="Discord" />
+                <img src="https://img.shields.io/badge/Join-Discord-0DBCBF?logo=discord&logoColor=5865F2&labelColor=0F1418" alt="Discord" />
             </a>
         </summary>
         <br />
         <p align="center">
             <a href="https://github.com/Nicconike/LocalTelemetry/actions/workflows/release.yml">
-                <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/release.yml?logo=githubactions&logoColor=white&labelColor=101318&label=Release" alt="Release" />
+                <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/release.yml?logo=githubactions&logoColor=white&labelColor=0F1418&label=Release" alt="Release" />
             </a>
             <a href="https://github.com/Nicconike/LocalTelemetry/actions/workflows/ci.yml">
-                <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/ci.yml?logo=githubactions&logoColor=white&labelColor=101318&label=CI" alt="CI" />
+                <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/ci.yml?logo=githubactions&logoColor=white&labelColor=0F1418&label=CI" alt="CI" />
             </a>
             <a href="https://github.com/Nicconike/LocalTelemetry/actions/workflows/docs.yml">
-                <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/docs.yml?logo=githubactions&logoColor=white&labelColor=101318&label=Deploy%20Docs" alt="Deploy Docs" />
+                <img src="https://img.shields.io/github/actions/workflow/status/Nicconike/LocalTelemetry/docs.yml?logo=githubactions&logoColor=white&labelColor=0F1418&label=Deploy%20Docs" alt="Deploy Docs" />
             </a>
             <a href="https://sonarcloud.io/summary/new_code?id=LocalTelemetry">
-                <img src="https://img.shields.io/sonar/quality_gate/LocalTelemetry?server=https%3A%2F%2Fsonarcloud.io&logo=sonarqubecloud&logoColor=F3702A&labelColor=101318&label=SonarCloud" alt="SonarCloud" />
+                <img src="https://img.shields.io/sonar/quality_gate/LocalTelemetry?server=https%3A%2F%2Fsonarcloud.io&logo=sonarqubecloud&logoColor=F3702A&labelColor=0F1418&label=SonarCloud" alt="SonarCloud" />
             </a>
             <a href="https://codecov.io/gh/Nicconike/LocalTelemetry">
-                <img src="https://img.shields.io/codecov/c/github/Nicconike/LocalTelemetry?token=OQ25T5D97Q&logo=codecov&logoColor=F01F7A&labelColor=101318&label=Codecov" alt="Codecov" />
+                <img src="https://img.shields.io/codecov/c/github/Nicconike/LocalTelemetry?token=OQ25T5D97Q&logo=codecov&logoColor=F01F7A&labelColor=0F1418&label=Codecov" alt="Codecov" />
             </a>
         </p>
         <p align="center">
             <a href="https://dotnet.microsoft.com/">
-                <img src="https://img.shields.io/badge/.NET-11.0-0DBCBF?logo=dotnet&logoColor=white&labelColor=101318" alt=".NET 11" />
+                <img src="https://img.shields.io/badge/.NET-11.0-0DBCBF?logo=dotnet&logoColor=white&labelColor=0F1418" alt=".NET 11" />
             </a>
             <a href="https://svelte.dev/">
-                <img src="https://img.shields.io/badge/Frontend-Svelte%205-0DBCBF?logo=svelte&logoColor=FF3E00&labelColor=101318" alt="Svelte 5" />
+                <img src="https://img.shields.io/badge/Frontend-Svelte%205-0DBCBF?logo=svelte&logoColor=FF3E00&labelColor=0F1418" alt="Svelte 5" />
             </a>
             <a href="https://www.bestpractices.dev/projects/13911">
-                <img src="https://img.shields.io/cii/level/13911?labelColor=101318&label=OpenSSF%20Best%20Practices" alt="OpenSSF Best Practices" />
+                <img src="https://img.shields.io/cii/level/13911?labelColor=0F1418&label=OpenSSF%20Best%20Practices" alt="OpenSSF Best Practices" />
             </a>
             <a href="https://scorecard.dev/viewer/?uri=github.com/Nicconike/LocalTelemetry">
-                <img src="https://img.shields.io/ossf-scorecard/github.com/Nicconike/LocalTelemetry?labelColor=101318&label=Scorecard" alt="Scorecard" />
+                <img src="https://img.shields.io/ossf-scorecard/github.com/Nicconike/LocalTelemetry?labelColor=0F1418&label=Scorecard" alt="Scorecard" />
             </a>
             <a href="https://alternativeto.net/software/localtelemetry/about/?utm_source=badge&utm_medium=referral" target="_blank">
-                <img src="https://img.shields.io/badge/Like_on-AlternativeTo-0DBCBF?logo=alternativeto&logoColor=white&labelColor=101318" alt="AlternativeTo" />
+                <img src="https://img.shields.io/badge/Like_on-AlternativeTo-0DBCBF?logo=alternativeto&logoColor=white&labelColor=0F1418" alt="AlternativeTo" />
             </a>
             <a href="https://wakatime.com/badge/user/018e538b-3f55-4e8e-95fa-6c3225418eed/project/4a017698-b6e1-4859-a4f2-b5379b9a36ef">
-                <img src="https://wakatime.com/badge/user/018e538b-3f55-4e8e-95fa-6c3225418eed/project/4a017698-b6e1-4859-a4f2-b5379b9a36ef.svg?color=0DBCBF&label_color=101318" alt="wakatime" />
+                <img src="https://wakatime.com/badge/user/018e538b-3f55-4e8e-95fa-6c3225418eed/project/4a017698-b6e1-4859-a4f2-b5379b9a36ef.svg?color=0DBCBF&label_color=0F1418" alt="wakatime" />
             </a>
         </p>
     </details>

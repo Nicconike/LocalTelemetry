@@ -952,4 +952,142 @@ public sealed class WindowsNetworkUsageProviderTests : IDisposable
             try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
         }
     }
+
+    [Fact]
+    public void ResolveBackfillRange_HandlesWatermarkAndLiveDays()
+    {
+        string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficBackfill_{Guid.NewGuid():N}.jsonl");
+        string watermarkPath = WindowsNetworkUsageProvider.GetReconcileWatermarkPath(tempPath);
+        try
+        {
+            TrafficHistoryFile historyFile = new(tempPath);
+            DateTime today = DateTime.Today;
+            DateTime yesterday = today.AddDays(-1);
+            DateTime threeDaysAgo = today.AddDays(-3);
+
+            // Fill all days except twoDaysAgo and leave yesterday as "Live"
+            for (DateTime d = threeDaysAgo; d <= yesterday; d = d.AddDays(1))
+            {
+                if (d == today.AddDays(-2))
+                {
+                    continue;
+                }
+
+                string src = d == yesterday ? "Live" : "WindowsImport";
+                historyFile.SetDay(d.Year, d.Month, d.Day, 1000, 500, "Ethernet", src);
+            }
+
+            // Without watermark: detects gap at twoDaysAgo through non-WindowsImport yesterday
+            (DateTime Start, DateTime End)? range = WindowsNetworkUsageProvider.ResolveBackfillRange(historyFile, threeDaysAgo, yesterday);
+            range.Should().Be((today.AddDays(-2), yesterday));
+
+            // With watermark at yesterday: skips backfill
+            WindowsNetworkUsageProvider.WriteReconcileWatermark(tempPath, yesterday);
+            WindowsNetworkUsageProvider.ResolveBackfillRange(historyFile, threeDaysAgo, yesterday).Should().BeNull();
+
+            // With watermark 3 days ago: backfills from 2 days ago to yesterday
+            WindowsNetworkUsageProvider.WriteReconcileWatermark(tempPath, threeDaysAgo);
+            WindowsNetworkUsageProvider.ResolveBackfillRange(historyFile, threeDaysAgo, yesterday).Should().Be((today.AddDays(-2), yesterday));
+        }
+        finally
+        {
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(watermarkPath)) { File.Delete(watermarkPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
+    }
+
+    [Fact]
+    public async Task ImportAndSaveHistoryAsync_BackfillsGapsWithWatermark()
+    {
+        string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficStartupBackfill_{Guid.NewGuid():N}.jsonl");
+        string watermarkPath = WindowsNetworkUsageProvider.GetReconcileWatermarkPath(tempPath);
+        Func<WindowsNetworkUsageProvider.INetworkUsageAdapter?>? origFactory = WindowsNetworkUsageProvider.AdapterFactory;
+        try
+        {
+            DateTime today = DateTime.Today;
+            DateTime yesterday = today.AddDays(-1);
+            DateTime fiveDaysAgo = today.AddDays(-5);
+
+            TrafficHistoryFile historyFile = new(tempPath);
+            // Simulate existing history with an old WindowsImport day and a partial Live day yesterday
+            historyFile.SetDay(fiveDaysAgo.Year, fiveDaysAgo.Month, fiveDaysAgo.Day, 1000, 500, "Ethernet", "WindowsImport");
+            historyFile.SetDay(yesterday.Year, yesterday.Month, yesterday.Day, 200, 100, "Ethernet", "Live");
+            historyFile.Save();
+
+            int adapterQueryCount = 0;
+            WindowsNetworkUsageProvider.AdapterFactory = () => new MockTestNetworkAdapter(
+                "MockAdapter",
+                "guid-backfill",
+                6u,
+                (start, end, _) =>
+                {
+                    adapterQueryCount++;
+                    int days = Math.Max(1, (int)(end.Date - start.Date).TotalDays + 1);
+                    List<(ulong, ulong)> entries = [with(days)];
+                    for (int i = 0; i < days; i++)
+                    {
+                        entries.Add((4000UL, 1500UL));
+                    }
+
+                    return Task.FromResult<IReadOnlyList<(ulong, ulong)>>(entries);
+                });
+
+            // 1. First run without watermark backfills gaps and reconciles yesterday
+            await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, TestContext.Current.CancellationToken);
+
+            File.Exists(watermarkPath).Should().BeTrue();
+            WindowsNetworkUsageProvider.ReadReconcileWatermark(tempPath).Should().Be(yesterday);
+            DailyRecord? reconciledYesterday = historyFile.Find(yesterday.Year, yesterday.Month, yesterday.Day, "Ethernet");
+            reconciledYesterday.HasValue.Should().BeTrue();
+            reconciledYesterday!.Value.Source.Should().Be("WindowsImport");
+            reconciledYesterday.Value.DownBytes.Should().BeGreaterThanOrEqualTo(4000);
+
+            // 2. Second run with watermark at yesterday only queries today (1 query) and skips historical backfill
+            int queriesBeforeSecondRun = adapterQueryCount;
+            await WindowsNetworkUsageProvider.ImportAndSaveHistoryAsync(historyFile, TestContext.Current.CancellationToken);
+            (adapterQueryCount - queriesBeforeSecondRun).Should().Be(1);
+        }
+        finally
+        {
+            WindowsNetworkUsageProvider.AdapterFactory = origFactory;
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+            try { if (File.Exists(watermarkPath)) { File.Delete(watermarkPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
+    }
+
+    [Fact]
+    public void MergeHistoricalRecord_PromotesLiveSource()
+    {
+        string tempPath = Path.Combine(Path.GetTempPath(), $"TrafficPromote_{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            TrafficHistoryFile historyFile = new(tempPath);
+            DateTime yesterday = DateTime.Today.AddDays(-1);
+            string yesterdayStr = yesterday.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
+
+            historyFile.SetDay(yesterday.Year, yesterday.Month, yesterday.Day, 9000, 4000, "Ethernet", "Live");
+
+            MethodInfo mergeRecord = typeof(WindowsNetworkUsageProvider).GetMethod(
+                "MergeHistoricalRecord", BindingFlags.NonPublic | BindingFlags.Static)!;
+
+            WindowsNetworkUsageRecord lowerSrum = new()
+            {
+                Date = yesterdayStr,
+                InterfaceType = "Ethernet",
+                DownBytes = 1000,
+                UpBytes = 500
+            };
+
+            ((bool)mergeRecord.Invoke(null, [historyFile, lowerSrum, DateTime.Today])!).Should().BeTrue();
+            DailyRecord? updated = historyFile.Find(yesterday.Year, yesterday.Month, yesterday.Day, "Ethernet");
+            updated.HasValue.Should().BeTrue();
+            updated!.Value.DownBytes.Should().Be(9000);
+            updated.Value.UpBytes.Should().Be(4000);
+            updated.Value.Source.Should().Be("WindowsImport");
+        }
+        finally
+        {
+            try { if (File.Exists(tempPath)) { File.Delete(tempPath); } } catch (IOException ex) { System.Diagnostics.Trace.WriteLine(ex.Message); }
+        }
+    }
 }

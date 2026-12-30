@@ -751,12 +751,14 @@
         display: flex;
         flex-direction: column;
         justify-content: flex-start;
-        gap: var(--space-3);
+        gap: var(--space-1);
     }
     .spec-item {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        padding: 6px 0;
+        border: 1px solid transparent;
         font-size: var(--text-sm);
     }
     .spec-label {
@@ -946,7 +948,7 @@
         display: flex;
         align-items: center;
         width: 100%;
-        padding: var(--space-2) var(--space-3);
+        padding: 6px var(--space-3);
         background: transparent;
         border: 1px solid transparent;
         border-radius: var(--radius-md);
@@ -1029,7 +1031,7 @@
         align-items: center;
         justify-content: space-between;
         gap: var(--space-2);
-        padding: var(--space-2) var(--space-3);
+        padding: 6px var(--space-3);
         background: var(--color-surface-offset);
         border: 1px solid var(--color-border);
         border-radius: var(--radius-md);
