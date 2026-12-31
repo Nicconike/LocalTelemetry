@@ -190,7 +190,7 @@ function getDownloadEmbed(latestRelease: GitHubRelease | null) {
                     }
                 ],
                 footer: {
-                    text: 'LocalTelemetry • 100% Offline Hardware Monitoring'
+                    text: 'LocalTelemetry • Local-First Hardware Monitoring'
                 }
             }
         ]
@@ -221,8 +221,8 @@ function getFeaturesEmbed() {
                         inline: false
                     },
                     {
-                        name: '🔒 100% Offline & Private',
-                        value: 'No third-party telemetry, no cloud sync, and zero outbound network connections. Your hardware data stays on your machine.',
+                        name: '🔒 Local-First & Private',
+                        value: 'No third-party telemetry, no cloud accounts, and no metric uploads. Your hardware data stays on your machine (optional GitHub update checks only).',
                         inline: false
                     },
                     {
@@ -254,7 +254,7 @@ function getStatusEmbed(latestRelease: GitHubRelease | null) {
                     { name: 'Framework', value: '.NET 11.0 + Svelte 5', inline: true },
                     { name: 'Platform', value: 'Windows 10 / 11 (x64)', inline: true },
                     { name: 'Kernel Driver', value: 'Signed PawnIo Driver (MSR & SMU)', inline: true },
-                    { name: 'Privacy', value: '100% Local (Zero Network Calls)', inline: true },
+                    { name: 'Privacy', value: 'Local-First (No Metric Uploads)', inline: true },
                     { name: 'False Positives', value: 'Zero Temp File Drops', inline: true }
                 ],
                 footer: {
@@ -412,7 +412,7 @@ function getHelpEmbed() {
                 color: 0x52d5d6,
                 fields: [
                     { name: '`/download`', value: 'Get direct download links for the latest installer and zip release.', inline: true },
-                    { name: '`/features`', value: 'Overview of core features, taskbar embedding, and offline privacy.', inline: true },
+                    { name: '`/features`', value: 'Overview of core features, taskbar embedding, and local-first privacy.', inline: true },
                     { name: '`/status`', value: 'View latest release tag, runtime framework, and driver state.', inline: true },
                     { name: '`/verify`', value: 'Instructions to verify binary authenticity via SLSA provenance.', inline: true },
                     { name: '`/requirements`', value: 'Supported CPU/GPU hardware and Windows OS compatibility matrix.', inline: true },

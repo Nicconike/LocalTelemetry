@@ -23,7 +23,7 @@ To read the motivation and philosophy behind this project, see [**Why I Built Lo
 - :battery-plus: **Battery Telemetry**: Shows real-time battery percentage, charge rate in Watts, and battery health on portable devices.
 - :bell-ring: **Safety Alerts**: Provides in-place taskbar flashing and desktop toast alerts without minimizing full-screen games.
 - :palette: **Settings Dashboard**: Controls metric visibility, column layouts, custom colors, and warning limits.
-- :shield-check: **Local & Private**: Stores all sensor data and traffic history locally. Operates offline without user accounts or tracking.
+- :shield-check: **Local-First & Private**: Stores all sensor data and traffic history locally without user accounts or tracking (optional GitHub update checks only; see the [Privacy Policy](https://github.com/Nicconike/LocalTelemetry/blob/master/.github/PRIVACY.md)).
 
 ## :book-open-text: User Guide Chapters
 

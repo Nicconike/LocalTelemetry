@@ -110,7 +110,7 @@ LocalTelemetry and PawnIO comply with strict Windows 11 security policies:
 
 AMD Ryzen processors expose telemetry through System Management Network (SMN) registers and the System Management Unit (SMU) mailbox:
 
-- Primary temperature reading via SMN register `0x00059800` (`THM_TCON_CUR_TMP`) across Zen 1–5 architectures.
+- Primary temperature reading via SMN register `0x00059800` (`THM_TCON_CUR_TMP`) across Zen 1-5 architectures.
 - Writes SMU commands through PCI configuration registers to request the power management (PM) table address.
 - Maps physical table addresses into user-mode memory via PawnIO to decode package power, core clocks, and fallback temperatures.
 

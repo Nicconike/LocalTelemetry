@@ -892,3 +892,26 @@ html:not(.dark) .vp-doc .mermaid g rect[fill="#11322b"] {
     padding-bottom: 18px;
     border-top: 1px solid var(--vp-c-divider);
 }
+
+.doc-privacy-footer {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid var(--vp-c-divider);
+    text-align: center;
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--vp-c-text-2);
+}
+
+.doc-privacy-footer a {
+    color: var(--vp-c-brand-1);
+    text-decoration: none;
+}
+
+.doc-privacy-footer a:hover {
+    text-decoration: underline;
+}
+
+.doc-privacy-copyright {
+    margin-top: 2px;
+}

@@ -75,7 +75,7 @@ flowchart TD
 ## :map: Guide Subsystems
 
 ### :microchip: Hardware Sensing & Kernel Drivers
-- Low-level processor register reading via `PawnIO` (Intel MSRs, AMD Zen 1–5 SMN registers, and Ryzen SMU PM tables).
+- Low-level processor register reading via `PawnIO` (Intel MSRs, AMD Zen 1-5 SMN registers, and Ryzen SMU PM tables).
 - Vendor GPU interfaces (NVML, ADL, ControlLib) and WDDM fallbacks.
 - Physical storage query interfaces via Win32 IOCTLs (`DiskQuery.cs`).
 - See [Hardware Drivers Architecture](./hardware-drivers.md).

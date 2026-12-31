@@ -22,7 +22,7 @@ Welcome to the **LocalTelemetry** support hub! This document provides complete g
 ### Privacy & Data Handling
 
 * **Q: Is my telemetry data transmitted over the internet or logged externally?**
-  * **A:** No. LocalTelemetry is **100% local-only and offline**. The application contains zero remote telemetry, tracking, analytics or external API calls. All hardware monitoring data remains strictly in system memory on your local machine.
+  * **A:** No. LocalTelemetry is **local-first and private**. Hardware monitoring data, network history, settings, and logs always stay on your local machine and are never uploaded. The only optional network requests are GitHub Releases update checks (and a fallback PawnIO driver download if `PawnIO_setup.exe` is not bundled). See the [Privacy Policy](PRIVACY.md) for full details.
 
 ---
 

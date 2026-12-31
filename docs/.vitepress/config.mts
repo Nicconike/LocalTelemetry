@@ -312,8 +312,8 @@ export default defineConfig({
         ],
 
         footer: {
-            message: 'Released under the GNU General Public License v3.0',
-            copyright: 'Copyright © 2026 Nicconike'
+            message: 'Released under the <a href="https://github.com/Nicconike/LocalTelemetry/blob/master/LICENSE" target="_blank" rel="noreferrer">GNU General Public License v3.0</a>',
+            copyright: `Copyright © ${new Date().getFullYear() > 2026 ? `2026-${new Date().getFullYear()}` : '2026'} Nicconike · <a href="https://github.com/Nicconike/LocalTelemetry/blob/master/.github/PRIVACY.md" target="_blank" rel="noreferrer">Privacy Policy</a>`
         }
     }
 });

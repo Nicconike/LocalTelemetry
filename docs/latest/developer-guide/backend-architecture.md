@@ -125,7 +125,7 @@ flowchart TD
 
 `HardwareMonitor.cs` coordinates periodic polling across all hardware subsystems:
 
-- Runs an asynchronous polling loop configured by `PollIntervalMs` (`1000`–`10000` ms; `1 s` or `5 s` in Settings UI).
+- Runs an asynchronous polling loop configured by `PollIntervalMs` (`1000`-`10000` ms; `1 s` or `5 s` in Settings UI).
 - Queries CPU registers, vendor GPU APIs, network adapter deltas, and storage performance counters.
 - Generates immutable `TelemetrySnapshot` records consumed by the taskbar overlay, tray tooltip, and alert service.
 - Halts inactive sensor loops when components are toggled off in Settings.

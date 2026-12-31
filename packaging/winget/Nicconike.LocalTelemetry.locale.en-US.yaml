@@ -7,9 +7,10 @@ PublisherUrl: https://github.com/Nicconike
 PublisherSupportUrl: https://github.com/Nicconike/LocalTelemetry/issues
 PackageName: LocalTelemetry
 PackageUrl: https://github.com/Nicconike/LocalTelemetry
+PrivacyUrl: https://github.com/Nicconike/LocalTelemetry/blob/master/.github/PRIVACY.md
 License: GPL-3.0-or-later
 LicenseUrl: https://github.com/Nicconike/LocalTelemetry/blob/master/LICENSE
-Copyright: Copyright (c) 2026 Nicconike
+Copyright: Copyright (c) 2026-2027 Nicconike
 ShortDescription: Real-time hardware telemetry displayed directly on the Windows taskbar.
 Description: Windows taskbar hardware monitor. Displays real-time CPU, GPU, RAM, network bandwidth, disk, and battery telemetry directly on your taskbar with customizable themes and game-safe alerts.
 Moniker: localtelemetry

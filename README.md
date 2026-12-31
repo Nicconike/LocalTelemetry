@@ -85,7 +85,7 @@
 
 Typical vendor software suites consume hundreds of megabytes of RAM across multiple background services. Windows 11 also removed support for legacy taskbar deskbands.
 
-LocalTelemetry provides hardware monitoring in the taskbar: lightweight, native, and completely offline.
+LocalTelemetry provides hardware monitoring in the taskbar: lightweight, native, local-first, and private.
 
 ### Feature Comparison
 
@@ -96,7 +96,7 @@ LocalTelemetry provides hardware monitoring in the taskbar: lightweight, native,
 | **Background RAM Usage** | **~15–30 MB** (~40–60 MB with Settings open) | 300–800+ MB across background services |
 | **In-Game FPS & Frame Pacing** | Live FPS, 1% / 0.1% lows & frame-time graph | Basic FPS counter or heavy overlay suite |
 | **Network Traffic History** | Daily calendar + Windows SRUM history backfill | Session counter only or none |
-| **Privacy & Telemetry** | 100% offline, zero accounts, zero tracking | Cloud logins, ads, or usage telemetry |
+| **Privacy & Telemetry** | Local-first, zero accounts, zero tracking | Cloud logins, ads, or usage telemetry |
 | **Game-Safe Alerts** | Non-focus-stealing toasts & taskbar highlights | Popups that can steal window focus |
 
 ---
@@ -113,7 +113,7 @@ LocalTelemetry provides hardware monitoring in the taskbar: lightweight, native,
 | **Gapless Network History** | Logs daily upload and download totals locally on a monthly heatmap and backfills past usage from Windows SRUM history. |
 | **18 Themes + Brand Colors** | Automatically applies matching hardware vendor colors alongside 18 dark and light window themes. |
 | **Game-Safe Alerts** | Uses sustained breach filtering, hysteresis, taskbar warning highlights, and non-activating desktop toasts. |
-| **100% Offline & Diagnostic-Ready** | Zero cloud calls, zero trackers, one-click sanitized diagnostic reports, and `--demo` mode for hardware-free previews. |
+| **Local-First & Diagnostic-Ready** | No cloud accounts or usage trackers (optional GitHub update checks only), one-click sanitized diagnostic reports, and `--demo` mode for hardware-free previews. |
 
 ---
 
@@ -220,6 +220,6 @@ LocalTelemetry is free and open-source. Kernel sensor access is already handled 
 
 ---
 
-## License
+## License & Privacy
 
-This project is licensed under the terms described in the [LICENSE](LICENSE) file.
+This project is licensed under the terms described in the [LICENSE](LICENSE) file. For details on local data storage and optional GitHub update checks, see the [Privacy Policy](.github/PRIVACY.md).

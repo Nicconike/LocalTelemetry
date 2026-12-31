@@ -10,7 +10,7 @@ This page details system requirements, installation methods, administrative perm
 | **Architecture** | x86-64 / AMD64 (Intel or AMD) | x86-64 / AMD64 |
 | **Permissions** | Administrator (required for hardware sensors) | Administrator (silent boot via Task Scheduler) |
 | **Memory (RAM)** | 2 GB (Windows 10) / 4 GB (Windows 11) | 8 GB or higher |
-| **App Footprint** | ~15–20 MB RAM (taskbar monitor only) | ~15–20 MB RAM |
+| **App Footprint** | ~15-20 MB RAM (taskbar monitor only) | ~15-20 MB RAM |
 | **Disk Space** | ~35 MB install footprint | 70 MB+ (for traffic history and logs) |
 | **.NET Runtime** | Microsoft .NET 11 Desktop Runtime (x64) | .NET 11 Desktop Runtime (installed automatically) |
 | **UI Runtime** | Microsoft Edge WebView2 Runtime | WebView2 Runtime (pre-installed on Windows 11) |

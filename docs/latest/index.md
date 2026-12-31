@@ -41,8 +41,8 @@ features:
       details: Direct kernel polling for Intel, AMD, and NVIDIA. Tracks temperatures, wattage, clocks, VRAM, disk I/O, and battery.
 
     - icon: ":shield-check:"
-      title: 100% Private & Local
-      details: Operates completely offline with zero analytics, no cloud accounts, and no external telemetry.
+      title: Local-First & Private
+      details: Zero analytics, no cloud accounts, and no usage telemetry <em>(optional GitHub update checks only)</em>.
 ---
 
 <div class="home-cta-box">

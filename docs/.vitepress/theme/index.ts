@@ -133,7 +133,38 @@ export default {
     Layout() {
         return h(DefaultTheme.Layout, null, {
             'doc-before': () => h(VersionBanner),
-            'doc-after': () => h(PageFeedback),
+            'doc-after': () => [
+                h(PageFeedback),
+                h('footer', { class: 'doc-privacy-footer' }, [
+                    h('div', [
+                        h('span', 'Released under the '),
+                        h(
+                            'a',
+                            {
+                                href: 'https://github.com/Nicconike/LocalTelemetry/blob/master/LICENSE',
+                                target: '_blank',
+                                rel: 'noreferrer'
+                            },
+                            'GNU General Public License v3.0'
+                        )
+                    ]),
+                    h('div', { class: 'doc-privacy-copyright' }, [
+                        h(
+                            'span',
+                            `Copyright © ${new Date().getFullYear() > 2026 ? `2026-${new Date().getFullYear()}` : '2026'} Nicconike · `
+                        ),
+                        h(
+                            'a',
+                            {
+                                href: 'https://github.com/Nicconike/LocalTelemetry/blob/master/.github/PRIVACY.md',
+                                target: '_blank',
+                                rel: 'noreferrer'
+                            },
+                            'Privacy Policy'
+                        )
+                    ])
+                ])
+            ],
             'layout-bottom': () => [h(BackToTop), h(MermaidViewer)]
         });
     },

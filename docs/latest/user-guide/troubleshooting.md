@@ -20,7 +20,7 @@ On a fresh installation, the taskbar overlay is hidden by default:
 No. Background resource usage is minimal:
 
 - Hardware sensors poll on asynchronous background worker threads.
-- In background mode (overlay only), RAM usage is approximately **15–30 MB**.
+- In background mode (overlay only), RAM usage is approximately **15-30 MB**.
 - When the Settings window is open, Microsoft WebView2 loads the Svelte 5 UI with active memory trimming.
 - Closing the Settings window unloads WebView2 and returns memory usage to baseline.
 
