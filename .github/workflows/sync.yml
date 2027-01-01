@@ -16,6 +16,10 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: sync-prs-${{ github.ref }}
+    cancel-in-progress: false
+
 jobs:
     sync:
         name: Sync & Merge
@@ -250,13 +254,20 @@ jobs:
                       fi
 
                       echo "Checking open PRs targeting $base_branch..."
-                      prs=$(gh pr list --repo "$REPO" --base "$base_branch" --state open --json number,author,title,baseRefName,headRefName,mergeStateStatus,reviewDecision --jq '.[]')
+                      prs=$(gh pr list --repo "$REPO" --base "$base_branch" --state open --json number,author,title,baseRefName,headRefName,mergeStateStatus,reviewDecision,autoMergeRequest --jq 'sort_by(.number) | .[]')
                       if [ -z "$prs" ]; then
                           echo "No open pull requests found."
                           exit 0
                       fi
 
-                      echo "$prs" | jq -c '.' | while read -r pr; do
+                      # Ensure at most one PR is queued for auto-merge at a time
+                      active_auto_merge=$(echo "$prs" | jq -r 'select(.autoMergeRequest != null) | .number' | head -n 1)
+                      if [ -n "$active_auto_merge" ]; then
+                          echo "PR #$active_auto_merge already has auto-merge enabled. Waiting for it to complete before syncing/merging another PR."
+                          exit 0
+                      fi
+
+                      while read -r pr; do
                           pr_num=$(echo "$pr" | jq -r '.number')
                           pr_author=$(echo "$pr" | jq -r '.author.login')
                           pr_title=$(echo "$pr" | jq -r '.title')
@@ -274,10 +285,14 @@ jobs:
                           clean_title=$(normalize_and_sanitize_pr "$pr_num" "$pr_author" "$pr_title" | tail -n 1)
                           if [ "$merge_state" = "BEHIND" ] || [ "$merge_state" = "DIRTY" ] || [ "$merge_state" = "UNKNOWN" ]; then
                               update_pr_branch "$pr_num" "$pr_author"
-                          else
+                              echo "Processed 1 PR (#$pr_num). Remaining PRs will sync after this update completes."
+                              break
+                          elif [ "$review_decision" = "APPROVED" ]; then
                               try_merge_approved_pr "$pr_num" "$clean_title" "$merge_state" "$head_ref" "$base_ref" "$review_decision" "$pr_author"
+                              echo "Processed 1 approved PR (#$pr_num). Remaining PRs will proceed after merge."
+                              break
                           fi
-                      done
+                      done < <(echo "$prs" | jq -c '.')
                       exit 0
                   fi
 
@@ -307,6 +322,12 @@ jobs:
                   clean_title=$(normalize_and_sanitize_pr "$pr_num" "$pr_author" "$pr_title" | tail -n 1)
 
                   if [ "$EVENT_NAME" = "pull_request_target" ]; then
+                      exit 0
+                  fi
+
+                  other_auto_merge=$(gh pr list --repo "$REPO" --base "$base_ref" --state open --json number,autoMergeRequest --jq "[.[] | select(.autoMergeRequest != null and .number != $pr_num) | .number][0] // empty")
+                  if [ -n "$other_auto_merge" ]; then
+                      echo "PR #$other_auto_merge already has auto-merge enabled targeting $base_ref. Deferring merge of PR #$pr_num."
                       exit 0
                   fi
 

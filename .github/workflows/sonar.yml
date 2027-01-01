@@ -13,17 +13,13 @@ on:
             - ".github/workflows/sonar.yml"
     pull_request:
         types: [opened, synchronize, reopened]
-        paths:
-            - "src/**"
-            - "tests/**"
-            - ".github/release/**"
-            - "Directory.Build.props"
-            - "global.json"
-            - "LocalTelemetry.slnx"
-            - ".github/workflows/sonar.yml"
 
 permissions:
     contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/develop' }}
 
 jobs:
     analyze:
@@ -33,26 +29,46 @@ jobs:
             DOTNET_CLI_TELEMETRY_OPTOUT: "1"
             DOTNET_NOLOGO: "true"
         steps:
+            - name: Check Eligibility
+              id: eligible
+              shell: pwsh
+              env:
+                  IS_PR: ${{ github.event_name == 'pull_request' }}
+                  ACTOR: ${{ github.actor }}
+                  IS_FORK: ${{ github.event.pull_request.head.repo.fork || false }}
+              run: |
+                  if ($env:IS_PR -eq 'true' -and ($env:ACTOR -eq 'dependabot[bot]' -or $env:IS_FORK -eq 'true')) {
+                      Write-Host "Skipping Sonar Analysis for bot or fork PR"
+                      "run=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+                  } else {
+                      "run=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+                  }
+
             - name: Checkout Repository
+              if: steps.eligible.outputs.run == 'true'
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   fetch-depth: 0
 
             - name: Setup Java
+              if: steps.eligible.outputs.run == 'true'
               uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
               with:
                   java-version: 21
                   distribution: "zulu"
 
             - name: Setup .NET
+              if: steps.eligible.outputs.run == 'true'
               uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
               with:
                   dotnet-version: "11.0.x"
 
             - name: Setup Bun
+              if: steps.eligible.outputs.run == 'true'
               uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
             - name: Cache Tools & NuGet
+              if: steps.eligible.outputs.run == 'true'
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: |
@@ -65,6 +81,7 @@ jobs:
                       ${{ runner.os }}-sonar-
 
             - name: Build & Test Frontend
+              if: steps.eligible.outputs.run == 'true'
               run: |
                   bun install --frozen-lockfile --ignore-scripts
                   bun run build
@@ -73,22 +90,32 @@ jobs:
               working-directory: src/LocalTelemetry.App/Settings/wwwroot
 
             - name: Test Release Tooling
+              if: steps.eligible.outputs.run == 'true'
               run: |
                   bun install --frozen-lockfile --ignore-scripts
                   bun run test:coverage
               working-directory: .github/release
 
             - name: Install SonarScanner
+              if: steps.eligible.outputs.run == 'true'
               shell: pwsh
-              run: dotnet tool update --global dotnet-sonarscanner
+              run: |
+                  if (-not (Get-Command dotnet-sonarscanner -ErrorAction SilentlyContinue)) {
+                      dotnet tool install --global dotnet-sonarscanner
+                  }
 
             - name: Run Analysis
+              if: steps.eligible.outputs.run == 'true'
               shell: pwsh
               env:
                   SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
               run: |
                   $ErrorActionPreference = "Stop"
                   $PSNativeCommandUseErrorActionPreference = $true
+                  if ([string]::IsNullOrWhiteSpace($env:SONAR_TOKEN)) {
+                      Write-Host "SONAR_TOKEN is not available. Skipping SonarQube Analysis."
+                      exit 0
+                  }
 
                   dotnet-sonarscanner begin `
                       /k:"LocalTelemetry" `
