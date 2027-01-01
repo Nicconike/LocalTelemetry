@@ -82,7 +82,7 @@ jobs:
               working-directory: tests/LocalTelemetry.App.Tests/Settings/wwwroot
 
             - name: Upload Frontend Coverage
-              uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+              uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   slug: Nicconike/LocalTelemetry
@@ -108,7 +108,7 @@ jobs:
               working-directory: .github/release
 
             - name: Upload Release Coverage
-              uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+              uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   slug: Nicconike/LocalTelemetry
@@ -171,7 +171,7 @@ jobs:
               run: dotnet test --project tests/LocalTelemetry.Core.Tests/LocalTelemetry.Core.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --results-directory TestResults/core
 
             - name: Upload Core Coverage
-              uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+              uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   slug: Nicconike/LocalTelemetry
@@ -184,7 +184,7 @@ jobs:
               run: dotnet test --project tests/LocalTelemetry.Notifier.Tests/LocalTelemetry.Notifier.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --results-directory TestResults/notifier
 
             - name: Upload Notifier Coverage
-              uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+              uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   slug: Nicconike/LocalTelemetry
@@ -197,7 +197,7 @@ jobs:
               run: dotnet test --project tests/LocalTelemetry.App.Tests/LocalTelemetry.App.Tests.csproj --configuration Debug --no-build -p:Platform=x64 -- --coverlet --coverlet-output-format cobertura --coverlet-include "[LocalTelemetry]*" --coverlet-exclude "[LocalTelemetry.Core]*" --results-directory TestResults/app
 
             - name: Upload App Coverage
-              uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+              uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
               with:
                   token: ${{ secrets.CODECOV_TOKEN }}
                   slug: Nicconike/LocalTelemetry
