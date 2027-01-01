@@ -317,8 +317,17 @@ jobs:
                                                   id
                                                   name
                                                   configuration {
+                                                      duration
+                                                      startDate
                                                       iterations {
                                                           id
+                                                          title
+                                                          startDate
+                                                          duration
+                                                      }
+                                                      completedIterations {
+                                                          id
+                                                          title
                                                           startDate
                                                           duration
                                                       }
@@ -454,20 +463,123 @@ jobs:
                           }
                       };
 
-                      const updateSprintField = async (targetItemId, itemLabel) => {
+                      const ensureCurrentYearSprints = async (iterationField, todayStr) => {
+                          const existing = iterationField.configuration.iterations || [];
+                          const completed = iterationField.configuration.completedIterations || [];
+                          const allKnown = [...completed, ...existing];
+                          const duration = iterationField.configuration.duration || 14;
+                          const dayMs = 86400000;
+
+                          // Find the latest end date across all known iterations so cadence stays contiguous
+                          let nextStartMs = new Date(`${todayStr}T00:00:00Z`).getTime();
+                          if (allKnown.length > 0) {
+                              const latestEndMs = Math.max(...allKnown.map(i =>
+                                  new Date(`${i.startDate}T00:00:00Z`).getTime() + (i.duration || duration) * dayMs
+                              ));
+                              const todayMs = nextStartMs;
+                              let cursor = latestEndMs;
+                              while (cursor + duration * dayMs <= todayMs) {
+                                  cursor += duration * dayMs;
+                              }
+                              nextStartMs = cursor;
+                          }
+
+                          const targetYear = new Date(nextStartMs).getUTCFullYear();
+                          const preserved = existing.map(i => ({
+                              id: i.id,
+                              title: i.title,
+                              startDate: i.startDate,
+                              duration: i.duration || duration
+                          }));
+
+                          // Generate 26 two-week sprints for the year only when no active/upcoming sprint exists
+                          const newSprints = [];
+                          for (let n = 1; n <= 26; n++) {
+                              const startDate = new Date(nextStartMs + (n - 1) * duration * dayMs).toISOString().split('T')[0];
+                              newSprints.push({
+                                  title: `${targetYear} Sprint ${n}`,
+                                  startDate,
+                                  duration
+                              });
+                          }
+
+                          const configStartDate = preserved.length > 0
+                              ? preserved[0].startDate
+                              : newSprints[0].startDate;
+
+                          const updateFieldMutation = `
+                              mutation($fieldId: ID!, $duration: Int!, $startDate: Date!, $iterations: [ProjectV2Iteration!]!) {
+                                  updateProjectV2Field(input: {
+                                      fieldId: $fieldId,
+                                      iterationConfiguration: {
+                                          duration: $duration,
+                                          startDate: $startDate,
+                                          iterations: $iterations
+                                      }
+                                  }) {
+                                      projectV2Field {
+                                          ... on ProjectV2IterationField {
+                                              configuration {
+                                                  duration
+                                                  startDate
+                                                  iterations {
+                                                      id
+                                                      title
+                                                      startDate
+                                                      duration
+                                                  }
+                                              }
+                                          }
+                                      }
+                                  }
+                              }
+                          `;
+
+                          const res = await graphqlWithPat(updateFieldMutation, {
+                              fieldId: iterationField.id,
+                              duration,
+                              startDate: configStartDate,
+                              iterations: [...preserved, ...newSprints]
+                          });
+
+                          const updatedIters = res?.updateProjectV2Field?.projectV2Field?.configuration?.iterations;
+                          if (Array.isArray(updatedIters) && updatedIters.length > 0) {
+                              iterationField.configuration.iterations = updatedIters;
+                              console.log(`Created 26 sprints for ${targetYear} in Project.`);
+                              return updatedIters;
+                          }
+                          return existing;
+                      };
+
+                      const updateSprintField = async (targetItemId, itemLabel, targetDateStr = null) => {
                           const iterationField = allFields.find(f => f.configuration && f.configuration.iterations);
                           if (iterationField) {
-                              const todayStr = new Date().toISOString().split('T')[0];
-                              const iterations = iterationField.configuration.iterations;
-                              let activeIteration = iterations.find(iter => {
-                                  const startStr = iter.startDate;
-                                  const endDate = new Date(new Date(iter.startDate).getTime() + iter.duration * 86400000);
-                                  const endStr = endDate.toISOString().split('T')[0];
-                                  return todayStr >= startStr && todayStr < endStr;
-                              });
-                              if (!activeIteration) {
-                                  activeIteration = iterations.find(iter => iter.startDate > todayStr);
+                              const refDateStr = targetDateStr || new Date().toISOString().split('T')[0];
+                              let iterations = iterationField.configuration.iterations;
+                              const completed = iterationField.configuration.completedIterations || [];
+                              const findMatchingIteration = (list, allowUpcoming) => {
+                                  let match = list.find(iter => {
+                                      const startStr = iter.startDate;
+                                      const endDate = new Date(new Date(iter.startDate).getTime() + iter.duration * 86400000);
+                                      const endStr = endDate.toISOString().split('T')[0];
+                                      return refDateStr >= startStr && refDateStr < endStr;
+                                  });
+                                  if (!match && allowUpcoming) {
+                                      match = list.find(iter => iter.startDate > refDateStr);
+                                  }
+                                  return match;
+                              };
+
+                              let activeIteration = findMatchingIteration([...completed, ...iterations], !targetDateStr);
+                              if (!activeIteration && !targetDateStr) {
+                                  try {
+                                      iterations = await ensureCurrentYearSprints(iterationField, refDateStr);
+                                      activeIteration = findMatchingIteration(iterations, true);
+                                  } catch (err) {
+                                      console.warn(`Skipped auto-creating sprints: ${err.message}`);
+                                  }
                               }
+
                               if (activeIteration) {
                                   const updateSprintMutation = `
                                       mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $iterationId: String!) {
@@ -487,7 +599,7 @@ jobs:
                                       fieldId: iterationField.id,
                                       iterationId: activeIteration.id
                                   });
-                                  console.log(`Assigned ${itemLabel} to current sprint.`);
+                                  console.log(`Assigned ${itemLabel} to sprint (${activeIteration.title || activeIteration.startDate}).`);
                               }
                           }
                       };
@@ -510,6 +622,12 @@ jobs:
                           if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.App/Overlay/'))) {
                               return { scopeName: 'Overlay', scopeLabel: 'scope:overlay' };
                           }
+                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.OsdHook/'))) {
+                              return { scopeName: 'Overlay', scopeLabel: 'scope:osd' };
+                          }
+                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.Notifier/'))) {
+                              return { scopeName: 'App', scopeLabel: 'scope:notifier' };
+                          }
                           if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.Core/Hardware/'))) {
                               return { scopeName: 'Monitor', scopeLabel: 'scope:monitor' };
                           }
@@ -519,8 +637,11 @@ jobs:
                           if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.Core/'))) {
                               return { scopeName: 'Core', scopeLabel: 'scope:core' };
                           }
-                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.App/') || f.startsWith('src/LocalTelemetry.Notifier/'))) {
+                          if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.App/'))) {
                               return { scopeName: 'App', scopeLabel: 'scope:app' };
+                          }
+                          if (changedFiles.some(f => f === 'setup.iss' || f.startsWith('packaging/'))) {
+                              return { scopeName: 'CI', scopeLabel: 'packaging' };
                           }
                           if (changedFiles.some(f => f.startsWith('.github/') || f === 'global.json')) {
                               return { scopeName: 'CI', scopeLabel: 'scope:ci' };
@@ -700,12 +821,21 @@ jobs:
                                   }
                               }
 
-                              // Tech Stack Labels
+                              // Tech Stack & Domain Labels
                               if (['Core', 'Config', 'Monitor'].includes(scopeName) || combinedText.includes('c#') || combinedText.includes('.net') || hasLabel('csharp')) {
                                   labelsToAdd.add('csharp');
                               }
                               if (['App', 'Overlay'].includes(scopeName) || combinedText.includes('svelte') || combinedText.includes('css') || combinedText.includes('frontend') || hasLabel('frontend')) {
                                   labelsToAdd.add('frontend');
+                              }
+                              if (changedFiles.some(f => f.startsWith('src/LocalTelemetry.OsdHook/')) || /\b(osdhook|vulkan|opengl|directx|dx9|dx11|dx12|c\+\+|cpp)\b/.test(combinedText)) {
+                                  labelsToAdd.add('cpp');
+                              }
+                              if (/\b(pawnio|nvml|adl|igcl|wddm|driver|drivers|msr)\b/.test(combinedText)) {
+                                  labelsToAdd.add('driver');
+                              }
+                              if (/\b(security|vulnerability|cve|pull_request_target|codeql|injection)\b/.test(combinedText)) {
+                                  labelsToAdd.add('security');
                               }
                           }
 
@@ -739,6 +869,7 @@ jobs:
                                                           body
                                                           state
                                                           stateReason
+                                                          closedAt
                                                           author { login }
                                                           assignees(first: 5) { totalCount }
                                                           labels(first: 10) { nodes { name } }
@@ -750,6 +881,8 @@ jobs:
                                                           body
                                                           state
                                                           merged
+                                                          mergedAt
+                                                          closedAt
                                                           isDraft
                                                           author { login }
                                                           labels(first: 10) { nodes { name } }
@@ -764,6 +897,12 @@ jobs:
                                                           ... on ProjectV2ItemFieldNumberValue {
                                                               field { ... on ProjectV2Field { name } }
                                                               number
+                                                          }
+                                                          ... on ProjectV2ItemFieldIterationValue {
+                                                              field { ... on ProjectV2IterationField { name } }
+                                                              iterationId
+                                                              startDate
+                                                              duration
                                                           }
                                                       }
                                                   }
@@ -832,6 +971,28 @@ jobs:
                               }
                               if (!currentPriority && meta.priorityName) {
                                   await updateSingleSelectField(pItem.id, itemLabel, 'Priority', meta.priorityName);
+                              }
+
+                              // Open items: roll over if Sprint is unset or expired; Closed/Merged items: backfill from close/merge date only if unset
+                              const currentSprint = pItem.fieldValues.nodes.find(v => v.iterationId);
+                              if (content.state === 'OPEN') {
+                                  const todayStr = new Date().toISOString().split('T')[0];
+                                  let needsRollover = !currentSprint;
+                                  if (currentSprint && currentSprint.startDate && currentSprint.duration) {
+                                      const endStr = new Date(new Date(currentSprint.startDate).getTime() + currentSprint.duration * 86400000)
+                                          .toISOString().split('T')[0];
+                                      if (todayStr >= endStr) {
+                                          needsRollover = true;
+                                      }
+                                  }
+                                  if (needsRollover) {
+                                      await updateSprintField(pItem.id, itemLabel);
+                                  }
+                              } else if (!currentSprint) {
+                                  const closeIso = content.mergedAt || content.closedAt;
+                                  if (closeIso) {
+                                      await updateSprintField(pItem.id, itemLabel, closeIso.split('T')[0]);
+                                  }
                               }
                           }
                           console.log("Reconciliation completed.");

@@ -18,6 +18,28 @@
     - changed-files:
           - any-glob-to-any-file: ["src/LocalTelemetry.App/Overlay/**"]
 
+"scope:notifier":
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.Notifier/**"]
+
+"scope:osd":
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.OsdHook/**"]
+
+cpp:
+    - changed-files:
+          - any-glob-to-any-file: ["src/LocalTelemetry.OsdHook/**"]
+
+csharp:
+    - changed-files:
+          - any-glob-to-any-file:
+                [
+                    "src/**/*.cs",
+                    "src/**/*.csproj",
+                    "tests/**/*.cs",
+                    "tests/**/*.csproj",
+                ]
+
 frontend:
     - changed-files:
           - any-glob-to-any-file: ["src/LocalTelemetry.App/Settings/wwwroot/**"]
@@ -26,10 +48,18 @@ testing:
     - changed-files:
           - any-glob-to-any-file: ["tests/**"]
 
+packaging:
+    - changed-files:
+          - any-glob-to-any-file: ["setup.iss", "packaging/**"]
+
 "scope:ci":
     - changed-files:
           - any-glob-to-any-file: [".github/**"]
 
+actions:
+    - changed-files:
+          - any-glob-to-any-file: [".github/workflows/**"]
+
 documentation:
     - changed-files:
-          - any-glob-to-any-file: ["docs/**", "*.md"]
+          - any-glob-to-any-file: ["docs/**", "*.md", ".github/*.md"]

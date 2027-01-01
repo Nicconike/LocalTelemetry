@@ -67,6 +67,21 @@ jobs:
 
                   update_pr_branch() {
                       local pr_num="$1"
+                      local pr_author="${2:-}"
+
+                      if [ "$pr_author" = "dependabot" ] || [ "$pr_author" = "dependabot[bot]" ] || [ "$pr_author" = "app/dependabot" ]; then
+                          local last_comment
+                          last_comment=$(gh pr view "$pr_num" --repo "$REPO" --json comments --jq '.comments[-1].body // ""' 2>/dev/null || true)
+                          if [ "$last_comment" = "@dependabot rebase" ]; then
+                              echo "Dependabot rebase already requested for PR #$pr_num."
+                              return 0
+                          fi
+                          echo "Requesting Dependabot rebase for PR #$pr_num..."
+                          GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh pr comment "$pr_num" --repo "$REPO" --body "@dependabot rebase" || \
+                              echo "Skipped Dependabot rebase comment for PR #$pr_num."
+                          return 0
+                      fi
+
                       echo "Updating PR #$pr_num onto base branch..."
                       if ! gh pr update-branch "$pr_num" --repo "$REPO" --rebase && \
                          ! gh pr update-branch "$pr_num" --repo "$REPO"; then
