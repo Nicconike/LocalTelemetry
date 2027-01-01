@@ -15,8 +15,8 @@
         "dayjs": "^1.11.23",
         "debug": "^4.4.3",
         "fastdom": "^1.0.12",
-        "mermaid": "^12.4.0",
-        "typescript": "^7.0.2",
+        "mermaid": "^13.0.0",
+        "typescript": "^7.1.2",
         "vitepress": "^1.6.4",
         "vitepress-plugin-mermaid": "^2.0.17"
     },
