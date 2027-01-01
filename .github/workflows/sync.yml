@@ -3,14 +3,6 @@ name: Sync PRs
 on:
     push:
         branches: [master, develop]
-        paths:
-            - ".github/**"
-            - "src/**"
-            - "tests/**"
-            - "Directory.Build.props"
-            - "global.json"
-            - "LocalTelemetry.slnx"
-            - "setup.iss"
     pull_request_target:
         types: [opened, synchronize, reopened]
     pull_request_review:
@@ -73,44 +65,43 @@ jobs:
                       fi
                   }
 
-                  normalize_title() {
-                      local pr_num="$1"
-                      local current_title="$2"
-                      local cleaned
-                      cleaned=$(clean_pr_title "$current_title")
-                      if [ "$cleaned" != "$current_title" ]; then
-                          echo "Updating PR #$pr_num title to '$cleaned'..." >&2
-                          GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f title="$cleaned" --silent || true
-                      fi
-                      echo "$cleaned"
-                  }
-
                   update_pr_branch() {
                       local pr_num="$1"
                       echo "Updating PR #$pr_num onto base branch..."
-                      if ! gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" -f update_method=rebase --silent 2>/dev/null && \
-                         ! gh api --method PUT "repos/$REPO/pulls/$pr_num/update-branch" --silent 2>/dev/null; then
+                      if ! gh pr update-branch "$pr_num" --repo "$REPO" --rebase && \
+                         ! gh pr update-branch "$pr_num" --repo "$REPO"; then
                           echo "Skipped branch update for PR #$pr_num (insufficient permissions or conflict)."
                       fi
                   }
 
-                  sanitize_dependabot_body() {
+                  normalize_and_sanitize_pr() {
                       local pr_num="$1"
-                      local author="$2"
-                      local title="$3"
-                      if [ "$author" != "dependabot" ] && [ "$author" != "dependabot[bot]" ] && [ "$author" != "app/dependabot" ]; then
+                      local pr_author="$2"
+                      local current_title="$3"
+
+                      if [ "$pr_author" != "dependabot" ] && [ "$pr_author" != "dependabot[bot]" ] && [ "$pr_author" != "app/dependabot" ]; then
+                          local cleaned
+                          cleaned=$(clean_pr_title "$current_title")
+                          if [ "$cleaned" != "$current_title" ]; then
+                              echo "Updating PR #$pr_num title to '$cleaned'..." >&2
+                              GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f title="$cleaned" --silent || true
+                          fi
+                          echo "$cleaned"
                           return 0
                       fi
 
-                      local current_body clean_body
+                      local current_body fallback_title result new_title clean_body
                       current_body=$(gh pr view "$pr_num" --repo "$REPO" --json body --jq '.body')
-                      clean_body=$(CURRENT_BODY="$current_body" CLEAN_TITLE="$title" node -e '
+                      fallback_title=$(clean_pr_title "$current_title")
+                      result=$(CURRENT_BODY="$current_body" CURRENT_TITLE="$current_title" FALLBACK_TITLE="$fallback_title" node -e '
                           const body = process.env.CURRENT_BODY || "";
-                          const title = process.env.CLEAN_TITLE || "";
+                          const curTitle = process.env.CURRENT_TITLE || "";
+                          const fallbackTitle = process.env.FALLBACK_TITLE || curTitle;
 
                           const updateRe = /(?:Updates|Updated|Bumps)\s+(?:\[([^\]]+)\]\([^)]+\)|`([^`]+)`|(\S+))\s+from\s+`?([^\s`]+)`?\s+to\s+`?([^\s`]+)`?/g;
                           const pinRe = /Pinned\s+(?:\[([^\]]+)\]\([^)]+\)|`([^`]+)`|(\S+))\s+at\s+`?([^\s`]+)`?/g;
 
+                          const pkgs = [];
                           const lines = [];
                           const seen = new Set();
 
@@ -121,6 +112,7 @@ jobs:
                               const key = `update:${pkg}:${oldVer}:${newVer}`;
                               if (!seen.has(key)) {
                                   seen.add(key);
+                                  pkgs.push({ pkg, oldVer, newVer, kind: "update" });
                                   lines.push(`Updates \`${pkg}\` from \`${oldVer}\` to \`${newVer}\`.`);
                               }
                           }
@@ -131,23 +123,69 @@ jobs:
                               const key = `pin:${pkg}:${ver}`;
                               if (!seen.has(key)) {
                                   seen.add(key);
+                                  pkgs.push({ pkg, oldVer: "", newVer: ver, kind: "pin" });
                                   lines.push(`Pins \`${pkg}\` at \`${ver}\`.`);
                               }
                           }
 
-                          if (lines.length === 1) {
-                              console.log(lines[0]);
-                          } else if (lines.length > 1) {
-                              console.log(lines.map(l => `- ${l}`).join("\n"));
-                          } else {
-                              console.log(`Updates dependencies (${title}).`);
+                          const prefixMatch = /^([a-zA-Z0-9_()-]+:\s*)/.exec(fallbackTitle);
+                          const prefix = prefixMatch ? prefixMatch[1] : "build(deps): ";
+                          const groupMatch = /(?:bump\s+(?:the\s+)?([a-zA-Z0-9_-]+?)(?:-deps)?\s+(?:group|dependencies))/i.exec(curTitle)
+                              || /(?:bump\s+([a-zA-Z0-9_-]+)\s+dependencies)/i.exec(fallbackTitle);
+                          const group = groupMatch ? groupMatch[1].replace(/-deps$/i, "") : "";
+                          const groupSuffix = group ? ` ${group} deps` : " deps";
+
+                          let title = fallbackTitle;
+                          if (pkgs.length === 1) {
+                              const p = pkgs[0];
+                              const verb = p.kind === "pin" ? "pin" : "bump";
+                              const full = p.kind === "pin"
+                                  ? `${prefix}${verb} ${p.pkg} at ${p.newVer}`
+                                  : `${prefix}${verb} ${p.pkg} from ${p.oldVer} to ${p.newVer}`;
+                              const short = `${prefix}${verb} ${p.pkg} to ${p.newVer}`;
+                              title = full.length <= 100 ? full : (short.length <= 100 ? short : fallbackTitle);
+                          } else if (pkgs.length === 2) {
+                              const two = `${prefix}bump ${pkgs[0].pkg} and ${pkgs[1].pkg}`;
+                              title = two.length <= 100 ? two : fallbackTitle;
+                          } else if (pkgs.length >= 3) {
+                              const rest2 = pkgs.length - 2;
+                              const twoAndMore = `${prefix}bump ${pkgs[0].pkg}, ${pkgs[1].pkg}, and ${rest2} more${groupSuffix}`;
+                              const oneAndMore = `${prefix}bump ${pkgs[0].pkg} and ${pkgs.length - 1} more${groupSuffix}`;
+                              if (twoAndMore.length <= 100) {
+                                  title = twoAndMore;
+                              } else if (oneAndMore.length <= 100) {
+                                  title = oneAndMore;
+                              } else {
+                                  title = fallbackTitle;
+                              }
                           }
+
+                          let cleanBody = "";
+                          if (lines.length === 1) {
+                              cleanBody = lines[0];
+                          } else if (lines.length > 1) {
+                              cleanBody = lines.map(l => `- ${l}`).join("\n");
+                          } else {
+                              cleanBody = `Updates dependencies (${title}).`;
+                          }
+
+                          console.log(JSON.stringify({ title, cleanBody }));
                       ')
+
+                      new_title=$(echo "$result" | jq -r '.title')
+                      clean_body=$(echo "$result" | jq -r '.cleanBody')
+
+                      if [ -n "$new_title" ] && [ "$new_title" != "$current_title" ]; then
+                          echo "Updating PR #$pr_num title to '$new_title'..." >&2
+                          GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f title="$new_title" --silent || true
+                      fi
 
                       if [ -n "$clean_body" ] && [ "$clean_body" != "$current_body" ]; then
                           echo "Simplifying Dependabot PR #$pr_num description..." >&2
                           GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh api --method PATCH "repos/$REPO/pulls/$pr_num" -f body="$clean_body" --silent || true
                       fi
+
+                      echo "$new_title"
                   }
 
                   try_merge_approved_pr() {
@@ -157,6 +195,7 @@ jobs:
                       local head_ref="$4"
                       local base_ref="$5"
                       local review_decision="$6"
+                      local pr_author="${7:-}"
 
                       if { [ "$head_ref" = "develop" ] && [ "$base_ref" = "master" ]; } || \
                          { [ "$head_ref" = "master" ] && [ "$base_ref" = "develop" ]; }; then
@@ -172,7 +211,7 @@ jobs:
                       echo "PR #$pr_num is approved (mergeStateStatus: $merge_state)."
 
                       if [ "$merge_state" = "BEHIND" ] || [ "$merge_state" = "UNKNOWN" ]; then
-                          update_pr_branch "$pr_num"
+                          update_pr_branch "$pr_num" "$pr_author"
                           gh pr merge "$pr_num" --repo "$REPO" --auto --squash --subject "$clean_title" --body "" || \
                               echo "Auto-merge enable deferred for PR #$pr_num after branch update."
                           return 0
@@ -217,12 +256,11 @@ jobs:
                               continue
                           fi
 
-                          clean_title=$(normalize_title "$pr_num" "$pr_title" | tail -n 1)
-                          sanitize_dependabot_body "$pr_num" "$pr_author" "$clean_title"
+                          clean_title=$(normalize_and_sanitize_pr "$pr_num" "$pr_author" "$pr_title" | tail -n 1)
                           if [ "$merge_state" = "BEHIND" ] || [ "$merge_state" = "DIRTY" ] || [ "$merge_state" = "UNKNOWN" ]; then
-                              update_pr_branch "$pr_num"
+                              update_pr_branch "$pr_num" "$pr_author"
                           else
-                              try_merge_approved_pr "$pr_num" "$clean_title" "$merge_state" "$head_ref" "$base_ref" "$review_decision"
+                              try_merge_approved_pr "$pr_num" "$clean_title" "$merge_state" "$head_ref" "$base_ref" "$review_decision" "$pr_author"
                           fi
                       done
                       exit 0
@@ -251,11 +289,10 @@ jobs:
                   merge_state=$(echo "$pr_json" | jq -r '.mergeStateStatus')
                   review_decision=$(echo "$pr_json" | jq -r '.reviewDecision')
 
-                  clean_title=$(normalize_title "$pr_num" "$pr_title" | tail -n 1)
-                  sanitize_dependabot_body "$pr_num" "$pr_author" "$clean_title"
+                  clean_title=$(normalize_and_sanitize_pr "$pr_num" "$pr_author" "$pr_title" | tail -n 1)
 
                   if [ "$EVENT_NAME" = "pull_request_target" ]; then
                       exit 0
                   fi
 
-                  try_merge_approved_pr "$pr_num" "$clean_title" "$merge_state" "$head_ref" "$base_ref" "$review_decision"
+                  try_merge_approved_pr "$pr_num" "$clean_title" "$merge_state" "$head_ref" "$base_ref" "$review_decision" "$pr_author"

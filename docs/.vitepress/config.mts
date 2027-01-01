@@ -309,11 +309,6 @@ export default defineConfig({
             { icon: 'github', link: 'https://github.com/Nicconike/LocalTelemetry' },
             { icon: 'discord', link: 'https://discord.gg/M2QevSgW3S' },
             { icon: 'x', link: 'https://x.com/Nicco_nike' }
-        ],
-
-        footer: {
-            message: 'Released under the <a href="https://github.com/Nicconike/LocalTelemetry/blob/master/LICENSE" target="_blank" rel="noreferrer">GNU General Public License v3.0</a>',
-            copyright: `Copyright © ${new Date().getFullYear() > 2026 ? `2026-${new Date().getFullYear()}` : '2026'} Nicconike · <a href="https://github.com/Nicconike/LocalTelemetry/blob/master/.github/PRIVACY.md" target="_blank" rel="noreferrer">Privacy Policy</a>`
-        }
+        ]
     }
 });

@@ -1,6 +1,6 @@
 import { h, nextTick } from 'vue';
 import DefaultTheme from 'vitepress/theme';
-import { inBrowser, type EnhanceAppContext } from 'vitepress';
+import { inBrowser, useData, type EnhanceAppContext } from 'vitepress';
 import PageFeedback from './PageFeedback.vue';
 import BackToTop from './BackToTop.vue';
 import VersionBanner from './VersionBanner.vue';
@@ -128,44 +128,58 @@ async function checkAndTrack404(path: string, router: EnhanceAppContext['router'
     }
 }
 
+function getCopyrightPrefix(): string {
+    const year = new Date().getFullYear();
+    return `Copyright © ${year > 2026 ? `2026 - ${year}` : '2026'} Nicconike · `;
+}
+
+function renderFooterLinks(isHome: boolean) {
+    const licenseLink = h(
+        'a',
+        {
+            href: 'https://github.com/Nicconike/LocalTelemetry/blob/master/LICENSE',
+            target: '_blank',
+            rel: 'noreferrer'
+        },
+        'GNU General Public License v3.0'
+    );
+    const privacyLink = h(
+        'a',
+        {
+            href: 'https://github.com/Nicconike/LocalTelemetry/blob/master/.github/PRIVACY.md',
+            target: '_blank',
+            rel: 'noreferrer'
+        },
+        'Privacy Policy'
+    );
+
+    if (isHome) {
+        return h('footer', { class: 'home-privacy-footer' }, [
+            h('div', { class: 'home-privacy-container' }, [
+                h('p', { class: 'home-privacy-message' }, [h('span', 'Released under the '), licenseLink]),
+                h('p', { class: 'home-privacy-copyright' }, [h('span', getCopyrightPrefix()), privacyLink])
+            ])
+        ]);
+    }
+
+    return h('footer', { class: 'doc-privacy-footer' }, [
+        h('div', [h('span', 'Released under the '), licenseLink]),
+        h('div', { class: 'doc-privacy-copyright' }, [h('span', getCopyrightPrefix()), privacyLink])
+    ]);
+}
+
 export default {
     extends: DefaultTheme,
     Layout() {
+        const { frontmatter } = useData();
         return h(DefaultTheme.Layout, null, {
             'doc-before': () => h(VersionBanner),
-            'doc-after': () => [
-                h(PageFeedback),
-                h('footer', { class: 'doc-privacy-footer' }, [
-                    h('div', [
-                        h('span', 'Released under the '),
-                        h(
-                            'a',
-                            {
-                                href: 'https://github.com/Nicconike/LocalTelemetry/blob/master/LICENSE',
-                                target: '_blank',
-                                rel: 'noreferrer'
-                            },
-                            'GNU General Public License v3.0'
-                        )
-                    ]),
-                    h('div', { class: 'doc-privacy-copyright' }, [
-                        h(
-                            'span',
-                            `Copyright © ${new Date().getFullYear() > 2026 ? `2026-${new Date().getFullYear()}` : '2026'} Nicconike · `
-                        ),
-                        h(
-                            'a',
-                            {
-                                href: 'https://github.com/Nicconike/LocalTelemetry/blob/master/.github/PRIVACY.md',
-                                target: '_blank',
-                                rel: 'noreferrer'
-                            },
-                            'Privacy Policy'
-                        )
-                    ])
-                ])
-            ],
-            'layout-bottom': () => [h(BackToTop), h(MermaidViewer)]
+            'doc-after': () => [h(PageFeedback), renderFooterLinks(false)],
+            'layout-bottom': () => [
+                frontmatter.value.layout === 'home' ? renderFooterLinks(true) : null,
+                h(BackToTop),
+                h(MermaidViewer)
+            ]
         });
     },
     enhanceApp({ app, router, siteData }: EnhanceAppContext) {

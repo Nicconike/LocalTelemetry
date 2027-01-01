@@ -915,3 +915,35 @@ html:not(.dark) .vp-doc .mermaid g rect[fill="#11322b"] {
 .doc-privacy-copyright {
     margin-top: 2px;
 }
+
+.home-privacy-footer {
+    position: relative;
+    z-index: var(--vp-z-index-footer);
+    border-top: 1px solid var(--vp-c-divider);
+    padding: 18px 24px;
+    background-color: var(--vp-c-bg);
+    text-align: center;
+}
+
+.home-privacy-container {
+    margin: 0 auto;
+    max-width: var(--vp-layout-max-width);
+}
+
+.home-privacy-message,
+.home-privacy-copyright {
+    margin: 0;
+    line-height: 24px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--vp-c-text-2);
+}
+
+.home-privacy-footer a {
+    color: var(--vp-c-brand-1);
+    text-decoration: none;
+}
+
+.home-privacy-footer a:hover {
+    text-decoration: underline;
+}
