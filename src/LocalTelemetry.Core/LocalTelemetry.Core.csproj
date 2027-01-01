@@ -31,7 +31,7 @@
     </ItemGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.Database.ManagedEsent" Version="3.2.0" />
-        <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.1.21" />
+        <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
         <PackageReference Include="Microsoft.Win32.SystemEvents" Version="11.0.0" />
         <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="11.0.0" />
         <PackageReference Include="System.Management" Version="11.0.0" />
