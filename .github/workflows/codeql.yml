@@ -12,13 +12,6 @@ on:
             - ".github/workflows/codeql.yml"
     pull_request:
         branches: [master, develop]
-        paths:
-            - "src/**"
-            - "tests/**"
-            - "Directory.Build.props"
-            - "global.json"
-            - "LocalTelemetry.slnx"
-            - ".github/workflows/codeql.yml"
 
 permissions:
     contents: read
@@ -28,8 +21,36 @@ concurrency:
     cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/develop' }}
 
 jobs:
+    changes:
+        name: Detect Changes
+        runs-on: ubuntu-latest
+        outputs:
+            code: ${{ steps.filter.outputs.code }}
+        steps:
+            - name: Checkout Repository
+              if: github.event_name == 'pull_request'
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+
+            - name: Check Changed Paths
+              id: filter
+              run: |
+                  if [ "${{ github.event_name }}" != "pull_request" ]; then
+                      echo "code=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  changed=$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}" || true)
+                  if echo "$changed" | grep -qE '^(src/|tests/|Directory\.Build\.props$|global\.json$|LocalTelemetry\.slnx$|\.github/workflows/codeql\.yml$)'; then
+                      echo "code=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "code=false" >> "$GITHUB_OUTPUT"
+                  fi
+
     analyze:
         name: CodeQL Analysis
+        needs: changes
+        if: needs.changes.outputs.code == 'true'
         runs-on: windows-latest
         permissions:
             security-events: write
@@ -76,4 +97,23 @@ jobs:
               run: dotnet build --configuration Debug
 
             - name: Analyze CodeQL
+              uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+
+    analyze-actions:
+        name: CodeQL Actions Analysis
+        needs: changes
+        if: github.event_name == 'pull_request' && needs.changes.outputs.code != 'true'
+        runs-on: ubuntu-latest
+        permissions:
+            security-events: write
+        steps:
+            - name: Checkout Repository
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - name: Init CodeQL (Actions)
+              uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+              with:
+                  languages: "actions"
+
+            - name: Analyze CodeQL (Actions)
               uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

@@ -74,10 +74,10 @@ jobs:
                       local pr_author="${2:-}"
 
                       if [ "$pr_author" = "dependabot" ] || [ "$pr_author" = "dependabot[bot]" ] || [ "$pr_author" = "app/dependabot" ]; then
-                          local last_comment
-                          last_comment=$(gh pr view "$pr_num" --repo "$REPO" --json comments --jq '.comments[-1].body // ""' 2>/dev/null || true)
-                          if [ "$last_comment" = "@dependabot rebase" ]; then
-                              echo "Dependabot rebase already requested for PR #$pr_num."
+                          local rebase_requested
+                          rebase_requested=$(gh pr view "$pr_num" --repo "$REPO" --json commits,comments --jq '(.commits[-1].committedDate // "") as $c | [.comments[] | select(.body == "@dependabot rebase" and .createdAt > $c)] | length' 2>/dev/null || echo "0")
+                          if [ "${rebase_requested:-0}" -gt 0 ]; then
+                              echo "Dependabot rebase already requested for PR #$pr_num since latest commit."
                               return 0
                           fi
                           echo "Requesting Dependabot rebase for PR #$pr_num..."
@@ -261,9 +261,23 @@ jobs:
                       fi
 
                       # Ensure at most one PR is queued for auto-merge at a time
-                      active_auto_merge=$(echo "$prs" | jq -r 'select(.autoMergeRequest != null) | .number' | head -n 1)
+                      active_auto_merge=$(echo "$prs" | jq -c 'select(.autoMergeRequest != null)' | head -n 1)
                       if [ -n "$active_auto_merge" ]; then
-                          echo "PR #$active_auto_merge already has auto-merge enabled. Waiting for it to complete before syncing/merging another PR."
+                          am_num=$(echo "$active_auto_merge" | jq -r '.number')
+                          am_author=$(echo "$active_auto_merge" | jq -r '.author.login')
+                          am_title=$(echo "$active_auto_merge" | jq -r '.title')
+                          am_base=$(echo "$active_auto_merge" | jq -r '.baseRefName')
+                          am_head=$(echo "$active_auto_merge" | jq -r '.headRefName')
+                          am_state=$(echo "$active_auto_merge" | jq -r '.mergeStateStatus')
+                          am_review=$(echo "$active_auto_merge" | jq -r '.reviewDecision')
+                          if [ "$am_state" = "CLEAN" ] && [ "$am_review" = "APPROVED" ]; then
+                              am_clean=$(normalize_and_sanitize_pr "$am_num" "$am_author" "$am_title" | tail -n 1)
+                              try_merge_approved_pr "$am_num" "$am_clean" "$am_state" "$am_head" "$am_base" "$am_review" "$am_author"
+                          elif [ "$am_state" = "BEHIND" ] || [ "$am_state" = "DIRTY" ] || [ "$am_state" = "UNKNOWN" ]; then
+                              update_pr_branch "$am_num" "$am_author"
+                          else
+                              echo "PR #$am_num already has auto-merge enabled (state: $am_state). Waiting for it to complete before syncing/merging another PR."
+                          fi
                           exit 0
                       fi
 
