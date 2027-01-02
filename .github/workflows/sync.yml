@@ -75,13 +75,13 @@ jobs:
 
                       if [ "$pr_author" = "dependabot" ] || [ "$pr_author" = "dependabot[bot]" ] || [ "$pr_author" = "app/dependabot" ]; then
                           local rebase_requested
-                          rebase_requested=$(gh pr view "$pr_num" --repo "$REPO" --json commits,comments --jq '(.commits[-1].committedDate // "") as $c | [.comments[] | select(.body == "@dependabot rebase" and .createdAt > $c)] | length' 2>/dev/null || echo "0")
+                          rebase_requested=$(gh pr view "$pr_num" --repo "$REPO" --json commits,comments --jq '(.commits[-1].committedDate // "") as $c | [.comments[] | select(.body == "@dependabot rebase" and .createdAt > $c and .author.login != "github-actions")] | length' 2>/dev/null || echo "0")
                           if [ "${rebase_requested:-0}" -gt 0 ]; then
                               echo "Dependabot rebase already requested for PR #$pr_num since latest commit."
                               return 0
                           fi
                           echo "Requesting Dependabot rebase for PR #$pr_num..."
-                          GH_TOKEN="${GITHUB_TOKEN:-$GH_TOKEN}" gh pr comment "$pr_num" --repo "$REPO" --body "@dependabot rebase" || \
+                          GH_TOKEN="$GH_TOKEN" gh pr comment "$pr_num" --repo "$REPO" --body "@dependabot rebase" || \
                               echo "Skipped Dependabot rebase comment for PR #$pr_num."
                           return 0
                       fi
